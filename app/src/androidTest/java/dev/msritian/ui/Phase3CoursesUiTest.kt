@@ -1,0 +1,694 @@
+package dev.msritian.ui
+
+import android.app.Application
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.datastore.preferences.core.edit
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.msritian.MainActivity
+import dev.msritian.R
+import dev.msritian.data.AcademicBatch
+import dev.msritian.data.Assessment
+import dev.msritian.data.AttendanceSlot
+import dev.msritian.data.Course
+import dev.msritian.data.CourseSnapshot
+import dev.msritian.data.CourseType
+import dev.msritian.data.Profile
+import dev.msritian.data.Publication
+import dev.msritian.data.courseKey
+import dev.msritian.portal.PortalAccountStore
+import dev.msritian.portal.PortalSyncEnvironment
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.fail
+import org.junit.Test
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class Phase3CoursesUiTest {
+    private val runner = InstrumentationRegistry.getInstrumentation()
+    private val app = runner.targetContext.applicationContext as Application
+
+    private fun findNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
+        val root = runner.uiAutomation.rootInActiveWindow ?: return emptyList()
+        val result = mutableListOf<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+            if (node.packageName == app.packageName && predicate(node)) {
+                result += node
+            }
+        }
+        return result
+    }
+
+    private fun countVisibleLabels(label: String): Int =
+        findNodes {
+            it.isVisibleToUser &&
+                (it.text?.toString() == label || it.contentDescription?.toString() == label)
+        }.size
+
+    private fun assertNoLabel(label: String) {
+        runner.uiAutomation.waitForIdle(300, 5000)
+        runner.uiAutomation.clearCache()
+        assertEquals("Unexpected UI label found: $label", 0, countVisibleLabels(label))
+    }
+
+    private var scrollForwardNext = true
+
+    private fun scrollIntoView(target: AccessibilityNodeInfo?) {
+        if (target != null && target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)) {
+            return
+        }
+        val action = if (scrollForwardNext) {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+        } else {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id
+        }
+        var moved = false
+        findNodes { it.isScrollable && it.isVisibleToUser }.forEach { container ->
+            if (container.performAction(action)) moved = true
+        }
+        if (!moved) scrollForwardNext = !scrollForwardNext
+    }
+
+    private fun awaitNode(
+        description: String,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
+            if (match != null) return match
+            scrollIntoView(findNodes(predicate).firstOrNull())
+            SystemClock.sleep(150)
+        }
+        fail("Timed out waiting for synthetic Phase 3 UI: $description")
+        error("Unreachable")
+    }
+
+    private fun clickNode(
+        description: String,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
+            if (match != null) {
+                var action: AccessibilityNodeInfo? = match
+                while (action != null && !action.isClickable) action = action.parent
+                if (action?.isEnabled == true && action.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+            } else {
+                scrollIntoView(findNodes(predicate).firstOrNull())
+            }
+            SystemClock.sleep(150)
+        }
+        fail("Timed out clicking synthetic Phase 3 UI: $description")
+    }
+
+    private fun awaitLabel(label: String) {
+        awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+    }
+
+    private fun awaitLabelContaining(substring: String) {
+        awaitNode(substring) {
+            it.text?.toString()?.contains(substring) == true ||
+                it.contentDescription?.toString()?.contains(substring) == true
+        }
+    }
+
+    private fun click(label: String) =
+        clickNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+
+    // A course badge can have the same text as a filter chip.
+    private fun clickFilter(label: String) = clickNode("filter $label") { node ->
+        node.text?.toString() == label &&
+            generateSequence(node) { it.parent }.any { it.isCheckable }
+    }
+
+    private fun clickByContentDescriptionPrefix(prefix: String) {
+        clickNode("desc:$prefix") { it.contentDescription?.toString()?.startsWith(prefix) == true }
+    }
+
+    private fun setEditableField(index: Int, value: String) {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val editables = findNodes { it.isEditable }
+            if (index >= editables.size) scrollIntoView(null)
+            val target = editables.getOrNull(index)
+            if (target != null) {
+                if (!target.isVisibleToUser) {
+                    scrollIntoView(target)
+                    SystemClock.sleep(120)
+                }
+                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                runner.waitForIdleSync()
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                }
+                if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    runner.uiAutomation.waitForIdle(300, 5000)
+                    if (runner.uiAutomation.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+                        runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                        runner.uiAutomation.waitForIdle(300, 5000)
+                    }
+                    return
+                }
+            }
+            SystemClock.sleep(150)
+        }
+        fail("Timed out setting editable field index $index")
+    }
+
+    private fun setSliderProgress(targetValue: Float) {
+        val setProgressId = AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id
+        val slider = awaitNode("goal slider") {
+            it.actionList.any { action -> action.id == setProgressId } &&
+                (it.contentDescription?.toString()?.startsWith("Personal attendance goal") == true || it.rangeInfo != null)
+        }
+        val args = Bundle().apply {
+            putFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, targetValue)
+        }
+        if (!slider.performAction(setProgressId, args)) {
+            fail("Could not set slider progress to $targetValue")
+        }
+        runner.waitForIdleSync()
+    }
+
+    private fun launch() = runner.startActivitySync(
+        Intent(app, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+    )
+
+    @Test
+    fun coursesFiltersCalendarBenchmarksGoalsSimulationsAndOfflinePreservation() {
+        val dbName = "test-phase3-ui.db"
+        PortalSyncEnvironment.configureTestEnvironment(dbName) {
+            error("Offline Phase 3 verification must not launch browser sync")
+        }
+        fun reset() {
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(dbName)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        }
+        reset()
+
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 1))
+        val profileId = "portal-${account.id}-4"
+        val profile = Profile(profileId, "Mira Example", 4)
+        val repo = DashboardModel.sharedRepository(app)
+
+        val cs301Id = courseKey(profileId, "CS301")
+        val cs302Id = courseKey(profileId, "CS302")
+        val csl303Id = courseKey(profileId, "CSL303")
+        val cs304Id = courseKey(profileId, "CS304")
+        val hs305Id = courseKey(profileId, "HS305")
+        val me306Id = courseKey(profileId, "ME306")
+
+        val batch = AcademicBatch(
+            profile = profile,
+            courses = listOf(
+                CourseSnapshot(
+                    course = Course(
+                        id = cs301Id,
+                        profileId = profileId,
+                        code = "CS301",
+                        name = "Synthetic Data Structures",
+                        type = CourseType.THEORY,
+                        present = 33,
+                        absent = 4,
+                        conducted = 37,
+                        reportedPercent = 89.19,
+                        threshold = 85.0,
+                        equalWeight = true,
+                        finalCie = 47.0,
+                        maxCie = 50.0,
+                        sourceDate = "2026-05-10",
+                    ),
+                    assessments = listOf(
+                        Assessment(cs301Id, "quiz", "Quiz 1", "Quiz", Publication.PUBLISHED, 0.0, 10.0),
+                        Assessment(cs301Id, "t2", "Test 2", "Test", Publication.PENDING, maximum = 30.0),
+                    ),
+                    slots = listOf(
+                        AttendanceSlot(cs301Id, "2026-05-05", 540, 595, true),
+                        AttendanceSlot(cs301Id, "2026-05-05", 840, 895, false),
+                        AttendanceSlot(cs301Id, "2026-05-06", 600, 710, true),
+                    ),
+                ),
+                CourseSnapshot(
+                    course = Course(
+                        id = cs302Id,
+                        profileId = profileId,
+                        code = "CS302",
+                        name = "Synthetic Algorithms",
+                        type = CourseType.THEORY,
+                        present = 16,
+                        absent = 4,
+                        conducted = 20,
+                        reportedPercent = 80.0,
+                        threshold = 85.0,
+                        equalWeight = true,
+                    ),
+                ),
+                CourseSnapshot(
+                    course = Course(
+                        id = csl303Id,
+                        profileId = profileId,
+                        code = "CSL303",
+                        name = "Synthetic Systems Lab",
+                        type = CourseType.LAB,
+                        present = 8,
+                        absent = 2,
+                        conducted = 10,
+                        reportedPercent = 82.5,
+                        threshold = 85.0,
+                        equalWeight = false,
+                    ),
+                ),
+                CourseSnapshot(
+                    course = Course(
+                        id = cs304Id,
+                        profileId = profileId,
+                        code = "CS304",
+                        name = "Synthetic Networks",
+                        type = CourseType.THEORY,
+                        present = 14,
+                        absent = 6,
+                        conducted = 20,
+                        reportedPercent = 70.0,
+                        threshold = 85.0,
+                        equalWeight = true,
+                    ),
+                ),
+                CourseSnapshot(
+                    course = Course(
+                        id = hs305Id,
+                        profileId = profileId,
+                        code = "HS305",
+                        name = "Synthetic Seminar",
+                        type = CourseType.OTHER,
+                        conducted = 0,
+                        threshold = 85.0,
+                    ),
+                ),
+                CourseSnapshot(
+                    course = Course(
+                        id = me306Id,
+                        profileId = profileId,
+                        code = "ME306",
+                        name = "Synthetic Elective",
+                        type = CourseType.OTHER,
+                        present = null,
+                        absent = null,
+                        conducted = null,
+                        reportedPercent = null,
+                        threshold = 85.0,
+                    ),
+                ),
+            ),
+        )
+
+        runBlocking {
+            repo.savePortalBatch(batch, System.currentTimeMillis())
+        }
+        val initialSaved = runBlocking { repo.courses(profileId).first() }
+
+        var activity = launch()
+        try {
+            awaitLabel("Welcome back")
+            click("Academics")
+            awaitLabel("Attendance by subject")
+            assertNoLabel("Swipe across subjects · Tap a bar for details")
+            assertNoLabel("Tap a bar for details")
+            clickByContentDescriptionPrefix("CS301 · Synthetic Data Structures · 89.19%")
+            awaitLabel("Synthetic Data Structures · 89.19% · 85% or higher")
+
+            // Keep the filters and one actionable attendance line per course.
+            awaitLabel("Synthetic Data Structures")
+            awaitLabel("Synthetic Algorithms")
+            awaitLabel("Synthetic Systems Lab")
+            awaitLabel("Synthetic Networks")
+            awaitLabel("Synthetic Seminar")
+            awaitLabel("Below 75%")
+            assertNoLabel("75–<85%")
+            assertNoLabel("≥85%")
+            assertNoLabel("Count estimate · weights unknown")
+            awaitLabelContaining("Attend 4 to reach 75%")
+            awaitLabelContaining("Attend 7 to reach 85%")
+            awaitLabelContaining("Can miss 1 for 85%")
+
+            clickFilter(app.getString(R.string.courses_filter_theory))
+            awaitLabel("Synthetic Algorithms")
+            assertNoLabel("Synthetic Systems Lab")
+            assertNoLabel("Synthetic Seminar")
+
+            clickFilter(app.getString(R.string.courses_filter_lab))
+            awaitLabel("Synthetic Systems Lab")
+            assertNoLabel("Synthetic Data Structures")
+
+            clickFilter(app.getString(R.string.courses_filter_below_75))
+            awaitLabel("Synthetic Networks")
+            assertNoLabel("Synthetic Algorithms")
+
+            clickFilter(app.getString(R.string.courses_filter_below_target))
+            awaitLabel("Synthetic Algorithms")
+            awaitLabel("Synthetic Systems Lab")
+            awaitLabel("Synthetic Networks")
+            assertNoLabel("Synthetic Data Structures")
+
+            clickFilter(app.getString(R.string.courses_filter_all))
+            awaitLabel("Synthetic Data Structures")
+
+            // Component scores appear only inside the marks detail sheet.
+            click(app.getString(R.string.academics_segment_marks))
+            awaitLabel("Final CIE by subject")
+            clickByContentDescriptionPrefix("CS301 · Synthetic Data Structures · 47/50")
+            awaitLabel("Synthetic Data Structures · 47/50")
+            awaitLabel("47 / 50")
+            assertNoLabel("0 / 10")
+            click("Synthetic Data Structures")
+            awaitLabel("Components")
+            awaitLabel("0 / 10")
+            awaitLabel("Pending")
+            click("Done")
+            awaitLabel("Final CIE by subject")
+            click(app.getString(R.string.academics_segment_courses))
+            awaitLabel("Attendance by subject")
+
+            // Open CS302 (16/20 = 80%) to test streamlined hierarchy, 75/85/90 + slider, next absence, what-if
+            click("Synthetic Algorithms")
+            assertNoLabel("75% & 85% benchmarks")
+            assertNoLabel("Remaining classes (optional)")
+            awaitLabel("Below 85% target")
+            assertNoLabel("75 to <85%")
+            awaitLabelContaining("Attend the next 7 classes to reach 85%")
+            awaitLabelContaining("76.19%")
+
+            click("75%")
+            awaitLabelContaining("Can miss 1 class at 75%")
+
+            click("90%")
+            awaitLabelContaining("Attend the next 20 classes to reach 90%")
+
+            setSliderProgress(100f)
+            awaitLabelContaining("100% is unreachable")
+
+            click("Use default 85%")
+            awaitLabelContaining("Attend the next 7 classes to reach 85%")
+
+            repeat(7) {
+                clickNode("increase future attended") {
+                    it.contentDescription?.toString() == "Increase Future attended"
+                }
+                runner.waitForIdleSync()
+            }
+            awaitLabel("85.19%")
+            awaitLabel("23 / 27 classes")
+            click(app.getString(R.string.course_detail_reset))
+            awaitLabel("16 / 20 classes")
+
+            // Back returns to Courses list
+            click(app.getString(R.string.course_detail_back))
+            awaitLabel("Synthetic Data Structures")
+
+            // Open CS301 and inspect multiple sessions on 2026-05-05
+            click("Synthetic Data Structures")
+            val may2026Label = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+                .format(LocalDate.of(2026, 5, 1))
+            val may5Prefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
+                .format(LocalDate.of(2026, 5, 5))
+            awaitLabelContaining(may2026Label)
+            clickByContentDescriptionPrefix(may5Prefix)
+            awaitLabel("09:00 – 09:55")
+            awaitLabel("14:00 – 14:55")
+            awaitLabel("Present")
+            awaitLabel("Absent")
+            click(app.getString(R.string.course_detail_back))
+            awaitLabel("Synthetic Systems Lab")
+
+            // Open differing-percent lab (CSL303: 8/10 = 80%, portal 82.5%): count estimate simulator works
+            click("Synthetic Systems Lab")
+            assertNoLabel("Targets & simulations unavailable")
+            assertNoLabel("75% & 85% benchmarks")
+            awaitLabel("82.5%")
+            awaitLabelContaining("Count estimate · 8/10 (80%) vs 82.5% portal")
+            awaitLabelContaining("Attend the next 4 classes to reach 85% (est.)")
+            repeat(4) {
+                clickNode("increase future attended") {
+                    it.contentDescription?.toString() == "Increase Future attended"
+                }
+                runner.waitForIdleSync()
+            }
+            awaitLabel("85.71%")
+            awaitLabel("12 / 14 classes (est.)")
+            click(app.getString(R.string.course_detail_back))
+
+            // Open zero-conducted seminar (HS305): 0/0 baseline simulates future classes without fabricated %
+            click("Synthetic Seminar")
+            assertNoLabel("Targets & simulations unavailable")
+            awaitLabelContaining("0 conducted so far")
+            awaitLabel("0 / 0 classes")
+            repeat(4) {
+                clickNode("increase future attended") {
+                    it.contentDescription?.toString() == "Increase Future attended"
+                }
+                runner.waitForIdleSync()
+            }
+            clickNode("increase future missed") {
+                it.contentDescription?.toString() == "Increase Future missed"
+            }
+            runner.waitForIdleSync()
+            awaitLabel("80%")
+            awaitLabel("4 / 5 classes")
+            click(app.getString(R.string.course_detail_reset))
+            awaitLabel("0 / 0 classes")
+            click(app.getString(R.string.course_detail_back))
+
+            // Open genuinely missing counts (ME306): manual what-if counts validated with zero fabricated defaults
+            click("Synthetic Elective")
+            awaitLabelContaining("Counts unavailable")
+            awaitLabel("Attended")
+            assertNoLabel("Enter valid attended and conducted counts above to simulate.")
+            setEditableField(0, "25")
+            setEditableField(1, "20")
+            awaitLabel("Cannot exceed conducted")
+            setEditableField(0, "16")
+            awaitLabel("80%")
+            awaitLabel("16 / 20 classes (manual)")
+            awaitLabelContaining("Attend the next 7 classes to reach 85%")
+            repeat(7) {
+                clickNode("increase future attended") {
+                    it.contentDescription?.toString() == "Increase Future attended"
+                }
+                runner.waitForIdleSync()
+            }
+            awaitLabel("85.19%")
+            awaitLabel("23 / 27 classes (manual)")
+            click(app.getString(R.string.course_detail_reset))
+            awaitLabel("Attended")
+            assertNoLabel("Enter valid attended and conducted counts above to simulate.")
+            click(app.getString(R.string.course_detail_back))
+
+            // Verify zero data mutation in Room
+            assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
+
+            // Verify offline reopening and account isolation
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            activity = launch()
+            awaitLabel("Welcome back")
+            click("Academics")
+            awaitLabel("Synthetic Data Structures")
+
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            store.configure("1MS24ZZ001", LocalDate.of(2001, 2, 2))
+            activity = launch()
+            awaitLabel(app.getString(R.string.home_no_synced_semester))
+            click("Academics")
+            assertNoLabel("Synthetic Data Structures")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            reset()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun plannerAgendaHomeAndWeekPersistOffline() {
+        val dbName = "test-planner.db"
+        PortalSyncEnvironment.configureTestEnvironment(dbName) {
+            error("Offline test must not launch browser sync")
+        }
+        fun reset() {
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(dbName)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        }
+        reset()
+
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ002", LocalDate.of(2000, 5, 5))
+        val profileId = "portal-${account.id}-4"
+        val profile = Profile(profileId, "Mira Example", 4)
+        val repo = DashboardModel.sharedRepository(app)
+
+        runBlocking {
+            repo.savePortalBatch(
+                AcademicBatch(
+                    profile = profile,
+                    courses = listOf(
+                        CourseSnapshot(
+                            Course(
+                                id = courseKey(profileId, "GEN101"),
+                                profileId = profileId,
+                                code = "GEN101",
+                                name = "General Subject",
+                                type = CourseType.OTHER,
+                                present = 18,
+                                absent = 2,
+                                conducted = 20,
+                                reportedPercent = 90.0,
+                                equalWeight = false,
+                            ),
+                        ),
+                    ),
+                ),
+                System.currentTimeMillis(),
+            )
+        }
+
+        var activity = launch()
+        try {
+            awaitLabel("Welcome back")
+            click("Planner")
+            click("Add item")
+            awaitLabel("New item")
+            setEditableField(0, "Revision")
+            click("Exam")
+            click("Choose course (optional)")
+            click("GEN101 · General Subject")
+            click("Save item")
+            awaitLabel("Revision")
+            awaitLabelContaining("Exam · GEN101 · Today")
+            click("Home")
+            awaitLabel("Revision")
+            click("Revision")
+            awaitLabel("Agenda")
+            click("Revision")
+            awaitLabel("Edit item")
+            setEditableField(0, "Final revision")
+            click("Save item")
+            awaitLabel("Final revision")
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            activity = launch()
+            awaitLabel("Final revision")
+            click("Planner")
+            clickByContentDescriptionPrefix("Complete Final revision")
+            awaitLabel("Your agenda is clear")
+            click("Done")
+            awaitLabel("Final revision")
+            click("Final revision")
+            click("Delete item")
+            click("Delete")
+            awaitLabel("Nothing completed yet")
+            click("Week")
+            awaitLabel("No weekly classes yet.")
+            click("Add class")
+            awaitLabelContaining("General Subject")
+            click("Save class")
+            awaitLabel("09:00 – 09:55")
+            click("General Subject")
+            awaitLabel("Edit class")
+            click("Delete class")
+            awaitLabel("Delete class?")
+            click("Delete")
+            awaitLabel("No weekly classes yet.")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            reset()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun hidesTheoryAndLabFiltersWhenAllCoursesHaveOtherType() {
+        val dbName = "test-phase3-other-only.db"
+        PortalSyncEnvironment.configureTestEnvironment(dbName) {
+            error("Offline test must not launch browser sync")
+        }
+        fun reset() {
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(dbName)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        }
+        reset()
+
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ002", LocalDate.of(2000, 5, 5))
+        val profileId = "portal-${account.id}-4"
+        val profile = Profile(profileId, "Mira Example", 4)
+        val repo = DashboardModel.sharedRepository(app)
+
+        runBlocking {
+            repo.savePortalBatch(
+                AcademicBatch(
+                    profile = profile,
+                    courses = listOf(
+                        CourseSnapshot(
+                            Course(
+                                id = courseKey(profileId, "GEN101"),
+                                profileId = profileId,
+                                code = "GEN101",
+                                name = "General Subject",
+                                type = CourseType.OTHER,
+                                present = 18,
+                                absent = 2,
+                                conducted = 20,
+                                reportedPercent = 90.0,
+                                equalWeight = false,
+                            ),
+                        ),
+                    ),
+                ),
+                System.currentTimeMillis(),
+            )
+        }
+
+        val activity = launch()
+        try {
+            awaitLabel("Welcome back")
+            click("Academics")
+            awaitLabel("General Subject")
+            awaitLabel(app.getString(R.string.courses_filter_all))
+            awaitLabel(app.getString(R.string.courses_filter_below_target))
+            awaitLabel(app.getString(R.string.courses_filter_below_75))
+            assertNoLabel(app.getString(R.string.courses_filter_theory))
+            assertNoLabel(app.getString(R.string.courses_filter_lab))
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            reset()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+}

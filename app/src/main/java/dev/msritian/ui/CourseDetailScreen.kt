@@ -1,0 +1,1406 @@
+package dev.msritian.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import dev.msritian.R
+import dev.msritian.data.AttendanceBenchmarkBand
+import dev.msritian.data.AttendanceEligibilityReason
+import dev.msritian.data.AttendanceSlot
+import dev.msritian.data.Course
+import dev.msritian.data.CourseAttendancePartition
+import dev.msritian.data.CourseDayAttendance
+import dev.msritian.data.CourseSnapshot
+import dev.msritian.data.CourseType
+import dev.msritian.data.DayAttendanceStatus
+import dev.msritian.data.MAX_WHATIF_COUNT
+import dev.msritian.data.SimulationBaselineMode
+import dev.msritian.data.attendanceBenchmarkBand
+import dev.msritian.data.computeAttendanceTargetStats
+import dev.msritian.data.computeWhatIfProjection
+import dev.msritian.data.dayOfWeekShortName
+import dev.msritian.data.formatTimeMinute
+import dev.msritian.data.groupCourseSlotsByDate
+import dev.msritian.data.initialCourseCalendarDate
+import dev.msritian.data.isBelowTarget
+import dev.msritian.data.meetsTargetCounts
+import dev.msritian.data.monthAttendanceSummary
+import dev.msritian.data.monthGridWeeks
+import dev.msritian.data.parseSlotDateOrNull
+import dev.msritian.data.partitionAttendance
+import dev.msritian.data.simulationBaseline
+import dev.msritian.data.validateManualWhatIfCounts
+import dev.msritian.portal.PortalSyncEnvironment
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+private val GOAL_PRESETS = listOf(75.0, 85.0, 90.0)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun CourseDetailScreen(
+    snapshot: CourseSnapshot,
+    today: LocalDate = PortalSyncEnvironment.currentDate(),
+    onBack: () -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    val partition = remember(snapshot, today) { snapshot.partitionAttendance(today) }
+    val course = partition.throughTodayCourse
+
+    BackHandler(onBack = onBack)
+
+    // Back navigation bar
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TertiaryButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier
+                .testTag("course_detail_back_button")
+                .semantics { contentDescription = "Back to courses" },
+        ) {
+            BackChevronGlyph(tint = colors.accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.course_detail_back), color = colors.accent)
+        }
+    }
+
+    // Course header
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = course.code,
+                style = MsritianTheme.typography.captionMedium,
+                color = colors.muted,
+            )
+            if (course.type != CourseType.OTHER) {
+                Surface(
+                    shape = MsritianTheme.shapes.badge,
+                    color = colors.highlight,
+                    contentColor = colors.text,
+                ) {
+                    Text(
+                        text = course.type.label,
+                        style = MsritianTheme.typography.captionMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+        Title(course.name)
+        course.sourceDate?.let { date ->
+            Text(
+                text = "Source date $date",
+                style = MsritianTheme.typography.caption,
+                color = colors.muted,
+            )
+        }
+    }
+
+    CourseOverviewCard(partition = partition)
+
+    CourseCalendarCard(
+        course = partition.portalCourse,
+        slots = snapshot.slots,
+        today = today,
+    )
+
+    CourseSimulationsSection(partition = partition)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CourseOverviewCard(partition: CourseAttendancePartition) {
+    val colors = MsritianTheme.colors
+    val course = partition.throughTodayCourse
+    val percent = course.shownPercent
+    val band = remember(percent) { attendanceBenchmarkBand(percent) }
+    val belowTarget = course.isBelowTarget()
+    val nearTarget = percent != null && !belowTarget && (percent - course.threshold < 3.0)
+    val eligibility = partition.throughTodayEligibility
+
+    val statusLabel = when {
+        percent == null -> "Target ${number(course.threshold)}%"
+        belowTarget -> "Below ${number(course.threshold)}% target"
+        nearTarget -> "Near ${number(course.threshold)}% target"
+        else -> "Meets ${number(course.threshold)}% target"
+    }
+    val provenanceLabel = when {
+        course.reportedPercent != null && partition.hasAdvanceEntries && eligibility == AttendanceEligibilityReason.COMPATIBLE ->
+            "Reported by portal · ${partition.advanceCount} in advance excluded"
+        course.reportedPercent != null && partition.hasAdvanceEntries && eligibility == AttendanceEligibilityReason.ZERO_CONDUCTED ->
+            "Reported by portal · ${partition.advanceCount} in advance"
+        course.reportedPercent != null && eligibility == AttendanceEligibilityReason.COMPATIBLE ->
+            "Reported by portal"
+        course.reportedPercent != null ->
+            "Reported by portal · counts differ from %"
+        course.calculatedPercent != null ->
+            "Calculated from counts"
+        course.conducted == 0 ->
+            "No classes conducted yet"
+        else ->
+            "Attendance unavailable"
+    }
+
+    GroupedCard(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (percent != null && band != null) {
+                AttendanceRing(
+                    percent = percent,
+                    threshold = course.threshold,
+                    size = 68.dp,
+                    strokeWidth = 5.5.dp,
+                    strokeColor = benchmarkRingColor(band, belowTarget, colors),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = percent?.let { "${number(it)}%" } ?: "Unavailable",
+                    style = MsritianTheme.typography.numericHero,
+                    color = if (band == AttendanceBenchmarkBand.BELOW_75 || belowTarget) colors.error else colors.text,
+                    modifier = Modifier.testTag("course_detail_percent"),
+                )
+                Text(
+                    text = statusLabel,
+                    style = MsritianTheme.typography.subheadline,
+                    color = if (belowTarget) colors.error else colors.text,
+                )
+                Text(
+                    text = provenanceLabel,
+                    style = MsritianTheme.typography.caption,
+                    color = colors.muted,
+                )
+            }
+        }
+
+        HairlineDivider()
+
+        if (partition.hasAdvanceEntries) {
+            Text(
+                text = "Through today",
+                style = MsritianTheme.typography.captionMedium,
+                color = colors.muted,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.highlight, MsritianTheme.shapes.small)
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CountTile(
+                label = "Present",
+                value = course.present?.toString() ?: "—",
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("course_detail_present_count"),
+            )
+            CountTile(
+                label = "Absent",
+                value = course.absent?.toString() ?: "—",
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("course_detail_absent_count"),
+            )
+            CountTile(
+                label = "Conducted",
+                value = course.conducted?.toString() ?: "—",
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("course_detail_conducted_count"),
+            )
+        }
+
+        if (partition.hasAdvanceEntries) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.accentContainer.copy(alpha = 0.45f), MsritianTheme.shapes.small)
+                    .border(1.dp, colors.accent.copy(alpha = 0.28f), MsritianTheme.shapes.small)
+                    .padding(12.dp)
+                    .testTag("course_detail_advance_summary"),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Recorded in advance: ${partition.advanceCount} (${partition.advancePresentCount} present · ${partition.advanceAbsentCount} absent)",
+                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                    color = colors.onAccentContainer,
+                    modifier = Modifier.testTag("course_detail_advance_count"),
+                )
+                val portalCourse = partition.portalCourse
+                if (portalCourse.present != null && portalCourse.conducted != null) {
+                    val absentLabel = portalCourse.absent?.let { " · $it absent" }.orEmpty()
+                    Text(
+                        text = "Portal recorded total: ${portalCourse.present}/${portalCourse.conducted} attended$absentLabel",
+                        style = MsritianTheme.typography.caption.tabularFigures(),
+                        color = colors.muted,
+                        modifier = Modifier.testTag("course_detail_portal_total"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MsritianTheme.colors
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = MsritianTheme.typography.numericTitle,
+            color = colors.text,
+        )
+        Text(
+            text = label,
+            style = MsritianTheme.typography.caption,
+            color = colors.muted,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CourseCalendarCard(
+    course: Course,
+    slots: List<AttendanceSlot>,
+    today: LocalDate,
+) {
+    val colors = MsritianTheme.colors
+    val locale = LocalLocale.current.platformLocale
+    val slotsByDate = remember(slots) { groupCourseSlotsByDate(slots) }
+    val latestSlotDate = remember(slotsByDate, today) { initialCourseCalendarDate(slotsByDate, today) }
+
+    var hadSlots by rememberSaveable(course.id) { mutableStateOf(slots.isNotEmpty()) }
+    var selectedDateIso by rememberSaveable(course.id) { mutableStateOf(latestSlotDate.toString()) }
+    var displayedMonthIso by rememberSaveable(course.id) {
+        mutableStateOf(YearMonth.from(latestSlotDate).toString())
+    }
+
+    LaunchedEffect(slots.isNotEmpty(), latestSlotDate) {
+        if (!hadSlots && slots.isNotEmpty()) {
+            hadSlots = true
+            selectedDateIso = latestSlotDate.toString()
+            displayedMonthIso = YearMonth.from(latestSlotDate).toString()
+        } else if (slots.isEmpty()) {
+            hadSlots = false
+        }
+    }
+
+    val selectedDate = remember(selectedDateIso, latestSlotDate) {
+        runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { latestSlotDate }
+    }
+    val displayedMonth = remember(displayedMonthIso, latestSlotDate) {
+        runCatching { YearMonth.parse(displayedMonthIso) }.getOrElse { YearMonth.from(latestSlotDate) }
+    }
+    val monthTitle = remember(displayedMonth, locale) {
+        DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
+    }
+    val monthSummary = remember(slotsByDate, displayedMonth, today) {
+        monthAttendanceSummary(slotsByDate, displayedMonth, today)
+    }
+    val hasAdvanceSlots = remember(slotsByDate, today) {
+        slotsByDate.values.any { it.isAdvance(today) }
+    }
+    val weeks = remember(displayedMonth) { monthGridWeeks(displayedMonth) }
+    val selectedDaySlots = remember(slotsByDate, selectedDate) {
+        slotsByDate[selectedDate]?.slots.orEmpty()
+    }
+
+    GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.course_detail_calendar_title),
+                style = MsritianTheme.typography.headline,
+                color = colors.text,
+            )
+            if (slotsByDate.isNotEmpty() && displayedMonth != YearMonth.from(latestSlotDate)) {
+                TertiaryButton(
+                    onClick = {
+                        displayedMonthIso = YearMonth.from(latestSlotDate).toString()
+                        selectedDateIso = latestSlotDate.toString()
+                    },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("course_calendar_latest_button"),
+                ) {
+                    Text(stringResource(R.string.course_detail_calendar_latest))
+                }
+            } else {
+                Text(
+                    text = "${slots.size} ${if (slots.size == 1) "session" else "sessions"}",
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TertiaryButton(
+                onClick = { displayedMonthIso = displayedMonth.minusMonths(1).toString() },
+                modifier = Modifier
+                    .testTag("course_calendar_prev_month")
+                    .semantics { contentDescription = "Previous month" },
+            ) {
+                Text("<")
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = monthTitle,
+                    style = MsritianTheme.typography.subheadline,
+                    color = colors.text,
+                    modifier = Modifier.testTag("course_calendar_month_label"),
+                )
+                val summaryText = when {
+                    monthSummary.elapsedTotal > 0 && monthSummary.advanceCount > 0 ->
+                        "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent · ${monthSummary.advanceCount} in advance"
+                    monthSummary.elapsedTotal > 0 ->
+                        "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent"
+                    monthSummary.advanceCount > 0 ->
+                        "${monthSummary.advanceCount} recorded in advance"
+                    else ->
+                        "No recorded sessions"
+                }
+                Text(
+                    text = summaryText,
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                    modifier = Modifier.testTag("course_calendar_month_summary"),
+                )
+            }
+            TertiaryButton(
+                onClick = { displayedMonthIso = displayedMonth.plusMonths(1).toString() },
+                modifier = Modifier
+                    .testTag("course_calendar_next_month")
+                    .semantics { contentDescription = "Next month" },
+            ) {
+                Text(">")
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            (1..7).forEach { day ->
+                Text(
+                    text = dayOfWeekShortName(day, locale),
+                    style = MsritianTheme.typography.captionMedium,
+                    color = colors.muted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("course_calendar_grid"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            weeks.forEach { week ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    week.forEach { date ->
+                        if (date == null) {
+                            Spacer(
+                                Modifier
+                                    .weight(1f)
+                                    .height(MsritianButtonDefaults.MinTouchHeight),
+                            )
+                        } else {
+                            val dayAttendance = slotsByDate[date]
+                            CourseCalendarDayCell(
+                                date = date,
+                                dayAttendance = dayAttendance,
+                                isSelected = date == selectedDate,
+                                isToday = date == today,
+                                isAdvance = dayAttendance?.isAdvance(today) == true && dayAttendance.slots.isNotEmpty(),
+                                modifier = Modifier.weight(1f),
+                                onClick = { selectedDateIso = date.toString() },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Accessible legend pairing indicator shapes with explicit labels
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LegendItem(status = DayAttendanceStatus.ALL_PRESENT, label = "Present")
+            LegendItem(status = DayAttendanceStatus.ALL_ABSENT, label = "Absent")
+            LegendItem(status = DayAttendanceStatus.MIXED, label = "Mixed")
+            if (hasAdvanceSlots) {
+                LegendAdvanceItem(label = "Recorded in advance")
+            }
+        }
+
+        HairlineDivider()
+
+        val selectedDateTitle = remember(selectedDate, locale) {
+            DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", locale).format(selectedDate)
+        }
+        val selectedDayIsAdvance = selectedDate.isAfter(today) && selectedDaySlots.isNotEmpty()
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = selectedDateTitle,
+                style = MsritianTheme.typography.subheadline,
+                color = colors.text,
+                modifier = Modifier.testTag("course_calendar_selected_date_label"),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (selectedDayIsAdvance) {
+                    Surface(
+                        shape = MsritianTheme.shapes.badge,
+                        color = colors.accentContainer,
+                        contentColor = colors.onAccentContainer,
+                        modifier = Modifier.testTag("course_calendar_advance_badge"),
+                    ) {
+                        Text(
+                            text = "Recorded in advance",
+                            style = MsritianTheme.typography.captionMedium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = MsritianTheme.shapes.badge,
+                    color = colors.highlight,
+                    contentColor = colors.text,
+                ) {
+                    Text(
+                        text = if (selectedDaySlots.isEmpty()) {
+                            "No sessions"
+                        } else {
+                            "${selectedDaySlots.size} ${if (selectedDaySlots.size == 1) "session" else "sessions"}"
+                        },
+                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+        }
+
+        if (selectedDaySlots.isEmpty()) {
+            Text(
+                text = if (slots.isEmpty()) {
+                    "No recorded sessions saved yet."
+                } else {
+                    "No recorded sessions on this date."
+                },
+                style = MsritianTheme.typography.bodySecondary,
+                color = colors.muted,
+                modifier = Modifier.testTag("course_calendar_empty_day"),
+            )
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                selectedDaySlots.forEach { slot ->
+                    val slotAdvance = parseSlotDateOrNull(slot.date)?.isAfter(today) == true
+                    SessionSlotRow(slot = slot, isAdvance = slotAdvance)
+                }
+            }
+        }
+
+        val conductedCount = course.conducted ?: 0
+        if (slots.isNotEmpty() && conductedCount > slots.size) {
+            Text(
+                text = "Showing ${slots.size} of $conductedCount conducted sessions.",
+                style = MsritianTheme.typography.caption,
+                color = colors.muted,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CourseCalendarDayCell(
+    date: LocalDate,
+    dayAttendance: CourseDayAttendance?,
+    isSelected: Boolean,
+    isToday: Boolean,
+    isAdvance: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    val locale = LocalLocale.current.platformLocale
+    val status = dayAttendance?.status ?: DayAttendanceStatus.NONE
+
+    val backgroundColor = when {
+        isSelected -> colors.accent
+        isToday -> colors.accentContainer
+        isAdvance -> colors.accentContainer.copy(alpha = 0.35f)
+        else -> Color.Transparent
+    }
+    val textColor = when {
+        isSelected -> colors.onAccent
+        isToday -> colors.onAccentContainer
+        isAdvance -> colors.onAccentContainer
+        else -> colors.text
+    }
+    val borderModifier = when {
+        isToday && !isSelected ->
+            Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), MsritianTheme.shapes.small)
+        isAdvance && !isSelected ->
+            Modifier.border(1.dp, colors.accent.copy(alpha = 0.4f), MsritianTheme.shapes.small)
+        else -> Modifier
+    }
+
+    val description = buildString {
+        append(DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date))
+        if (isToday) append(", today")
+        if (dayAttendance == null || dayAttendance.slots.isEmpty()) {
+            append(", no recorded sessions")
+        } else {
+            val total = dayAttendance.slots.size
+            append(", $total ${if (total == 1) "session" else "sessions"}")
+            if (isAdvance) append(", recorded in advance")
+            if (dayAttendance.presentCount > 0) append(", ${dayAttendance.presentCount} present")
+            if (dayAttendance.absentCount > 0) append(", ${dayAttendance.absentCount} absent")
+        }
+        if (isSelected) append(", selected")
+    }
+
+    Column(
+        modifier = modifier
+            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
+            .clip(MsritianTheme.shapes.small)
+            .background(backgroundColor)
+            .then(borderModifier)
+            .testTag("course_calendar_day_$date")
+            .semantics {
+                selected = isSelected
+                contentDescription = description
+            }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = date.dayOfMonth.toString(),
+            style = MsritianTheme.typography.numericBody,
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(4.dp))
+        DayStatusGlyph(
+            status = status,
+            selected = isSelected,
+        )
+    }
+}
+
+@Composable
+private fun DayStatusGlyph(
+    status: DayAttendanceStatus,
+    selected: Boolean,
+) {
+    val colors = MsritianTheme.colors
+    val presentColor = if (selected) colors.onAccent else colors.success
+    val absentColor = if (selected) colors.onAccent else colors.error
+
+    when (status) {
+        DayAttendanceStatus.NONE -> Spacer(Modifier.size(6.dp))
+        DayAttendanceStatus.ALL_PRESENT -> {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(presentColor),
+            )
+        }
+        DayAttendanceStatus.ALL_ABSENT -> {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .border(1.5.dp, absentColor, CircleShape),
+            )
+        }
+        DayAttendanceStatus.MIXED -> {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(presentColor),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .border(1.5.dp, absentColor, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegendItem(
+    status: DayAttendanceStatus,
+    label: String,
+) {
+    val colors = MsritianTheme.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DayStatusGlyph(status = status, selected = false)
+        Text(
+            text = label,
+            style = MsritianTheme.typography.caption,
+            color = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun LegendAdvanceItem(label: String) {
+    val colors = MsritianTheme.colors
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .clip(MsritianTheme.shapes.small)
+                .background(colors.accentContainer.copy(alpha = 0.35f))
+                .border(1.dp, colors.accent.copy(alpha = 0.55f), MsritianTheme.shapes.small),
+        )
+        Text(
+            text = label,
+            style = MsritianTheme.typography.caption,
+            color = colors.muted,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SessionSlotRow(
+    slot: AttendanceSlot,
+    isAdvance: Boolean,
+) {
+    val colors = MsritianTheme.colors
+    val durationMin = (slot.endMinute - slot.startMinute).coerceAtLeast(0)
+    val badgeBg = if (slot.present) colors.successContainer else colors.errorContainer
+    val badgeFg = if (slot.present) colors.onSuccessContainer else colors.onErrorContainer
+    val statusText = if (slot.present) "Present" else "Absent"
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MsritianTheme.shapes.small)
+            .background(if (isAdvance) colors.accentContainer.copy(alpha = 0.25f) else colors.highlight)
+            .border(
+                1.dp,
+                if (isAdvance) colors.accent.copy(alpha = 0.35f) else colors.border,
+                MsritianTheme.shapes.small,
+            )
+            .testTag("course_session_${slot.date}_${slot.startMinute}_${slot.endMinute}")
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = "${formatTimeMinute(slot.startMinute)} – ${formatTimeMinute(slot.endMinute)}",
+                style = MsritianTheme.typography.numericBody,
+                color = colors.text,
+            )
+            Text(
+                text = if (isAdvance) "$durationMin min · Recorded in advance" else "$durationMin min",
+                style = MsritianTheme.typography.caption.tabularFigures(),
+                color = if (isAdvance) colors.onAccentContainer else colors.muted,
+            )
+        }
+        Surface(
+            shape = MsritianTheme.shapes.badge,
+            color = badgeBg,
+            contentColor = badgeFg,
+        ) {
+            Text(
+                text = statusText,
+                style = MsritianTheme.typography.captionMedium,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
+    val colors = MsritianTheme.colors
+    val course = partition.throughTodayCourse
+    val baseline = remember(partition) { partition.simulationBaseline() }
+    val officialThreshold = course.threshold.coerceIn(0.01, 100.0)
+    val sliderMin = remember(officialThreshold) {
+        minOf(50, floor(officialThreshold).toInt()).coerceIn(1, 99)
+    }
+
+    var personalGoal by rememberSaveable(course.id) { mutableDoubleStateOf(officialThreshold) }
+    var manualPresentInput by rememberSaveable(course.id) { mutableStateOf("") }
+    var manualConductedInput by rememberSaveable(course.id) { mutableStateOf("") }
+    var whatIfAttend by rememberSaveable(course.id) { mutableIntStateOf(0) }
+    var whatIfMiss by rememberSaveable(course.id) { mutableIntStateOf(0) }
+
+    val isGoalCustomized = abs(personalGoal - officialThreshold) >= 0.01
+    val manualValidation = remember(baseline.mode, manualPresentInput, manualConductedInput) {
+        if (baseline.mode == SimulationBaselineMode.REQUIRES_MANUAL_COUNTS) {
+            validateManualWhatIfCounts(manualPresentInput, manualConductedInput)
+        } else {
+            null
+        }
+    }
+
+    val activePresent = when (baseline.mode) {
+        SimulationBaselineMode.EXACT_COUNTS,
+        SimulationBaselineMode.COUNT_ESTIMATE,
+        -> baseline.present
+        SimulationBaselineMode.ZERO_CONDUCTED -> 0
+        SimulationBaselineMode.REQUIRES_MANUAL_COUNTS -> manualValidation?.present
+    }
+    val activeConducted = when (baseline.mode) {
+        SimulationBaselineMode.EXACT_COUNTS,
+        SimulationBaselineMode.COUNT_ESTIMATE,
+        -> baseline.conducted
+        SimulationBaselineMode.ZERO_CONDUCTED -> 0
+        SimulationBaselineMode.REQUIRES_MANUAL_COUNTS -> manualValidation?.conducted
+    }
+
+    val targetStats = remember(activePresent, activeConducted, personalGoal) {
+        if (activePresent != null && activeConducted != null && activeConducted > 0) {
+            computeAttendanceTargetStats(activePresent, activeConducted, personalGoal)
+        } else {
+            null
+        }
+    }
+    val whatIf = remember(
+        activePresent,
+        activeConducted,
+        personalGoal,
+        officialThreshold,
+        whatIfAttend,
+        whatIfMiss,
+    ) {
+        if (activePresent != null && activeConducted != null) {
+            computeWhatIfProjection(
+                present = activePresent,
+                conducted = activeConducted,
+                goalPercent = personalGoal,
+                officialThreshold = officialThreshold,
+                addedAttended = whatIfAttend,
+                addedMissed = whatIfMiss,
+            )
+        } else {
+            null
+        }
+    }
+
+    GroupedCard(
+        modifier = Modifier.testTag("course_detail_simulator_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Target & simulator",
+                style = MsritianTheme.typography.headline,
+                color = colors.text,
+            )
+            if (isGoalCustomized) {
+                TertiaryButton(
+                    onClick = { personalGoal = officialThreshold },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("goal_reset_button"),
+                ) {
+                    Text("Use default ${number(officialThreshold)}%")
+                }
+            }
+        }
+
+        when (baseline.mode) {
+            SimulationBaselineMode.COUNT_ESTIMATE -> {
+                val p = requireNotNull(baseline.present)
+                val c = requireNotNull(baseline.conducted)
+                val countPct = requireNotNull(baseline.countPercent)
+                val note = buildString {
+                    append("Count estimate · $p/$c (${number(countPct)}%)")
+                    if (baseline.reportedPercent != null) {
+                        append(" vs ${number(baseline.reportedPercent)}% portal")
+                    } else {
+                        append(" · equal weight")
+                    }
+                    if (baseline.hasPartialSlotHistory && baseline.advanceCount > 0) {
+                        append(" · includes ${baseline.advanceCount} in advance")
+                    } else if (baseline.advanceCount > 0) {
+                        append(" · ${baseline.advanceCount} advance excluded")
+                    }
+                }
+                Surface(
+                    shape = MsritianTheme.shapes.small,
+                    color = colors.warningContainer,
+                    contentColor = colors.onWarningContainer,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("simulation_count_estimate_note"),
+                ) {
+                    Text(
+                        text = note,
+                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+            SimulationBaselineMode.EXACT_COUNTS -> if (baseline.advanceCount > 0) {
+                Text(
+                    text = "Uses ${baseline.present}/${baseline.conducted} elapsed · ${baseline.advanceCount} advance excluded",
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                    modifier = Modifier.testTag("goal_official_threshold_label"),
+                )
+            }
+            SimulationBaselineMode.ZERO_CONDUCTED -> {
+                val zeroNote = if (baseline.advanceCount > 0) {
+                    "0 elapsed through today (${baseline.advanceCount} in advance)"
+                } else {
+                    "0 conducted so far"
+                }
+                Text(
+                    text = zeroNote,
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                    modifier = Modifier.testTag("simulation_zero_conducted_note"),
+                )
+            }
+            SimulationBaselineMode.REQUIRES_MANUAL_COUNTS -> {
+                val missingNote = when (baseline.eligibility) {
+                    AttendanceEligibilityReason.CONTRADICTORY_COUNTS ->
+                        "Stored counts conflict · enter starting counts"
+                    else -> if (course.conducted != null && course.conducted > 0) {
+                        "Attended count missing (conducted: ${course.conducted}) — enter starting counts"
+                    } else {
+                        "Counts unavailable · enter starting counts"
+                    }
+                }
+                Surface(
+                    shape = MsritianTheme.shapes.small,
+                    color = colors.highlight,
+                    contentColor = colors.muted,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("simulation_manual_counts_prompt"),
+                ) {
+                    Text(
+                        text = missingNote,
+                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+
+        // Quick target presets (75%, 85%, 90%) + fine slider
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                GOAL_PRESETS.forEach { preset ->
+                    val selected = abs(personalGoal - preset) < 0.01
+                    FilterChip(
+                        selected = selected,
+                        onClick = { personalGoal = preset },
+                        modifier = Modifier
+                            .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                            .testTag("goal_preset_${preset.toInt()}"),
+                        shape = MsritianTheme.shapes.small,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = colors.surface,
+                            labelColor = colors.text,
+                            selectedContainerColor = colors.accentContainer,
+                            selectedLabelColor = colors.onAccentContainer,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = selected,
+                            borderColor = colors.input,
+                            selectedBorderColor = colors.accent,
+                        ),
+                        label = {
+                            Text(
+                                text = "${preset.toInt()}%",
+                                style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                            )
+                        },
+                    )
+                }
+            }
+            Text(
+                text = "${number(personalGoal)}%",
+                style = MsritianTheme.typography.numericTitle,
+                color = colors.accent,
+                modifier = Modifier.testTag("goal_value_label"),
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Slider(
+                value = personalGoal.toFloat().coerceIn(sliderMin.toFloat(), 100f),
+                onValueChange = { raw ->
+                    personalGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
+                },
+                valueRange = sliderMin.toFloat()..100f,
+                colors = SliderDefaults.colors(
+                    thumbColor = colors.accent,
+                    activeTrackColor = colors.accent,
+                    inactiveTrackColor = colors.border,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("goal_slider")
+                    .semantics {
+                        contentDescription = "Personal attendance goal, ${number(personalGoal)} percent"
+                    },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "$sliderMin%",
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                )
+                Text(
+                    text = "100%",
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = colors.muted,
+                )
+            }
+        }
+
+        if (baseline.mode == SimulationBaselineMode.REQUIRES_MANUAL_COUNTS) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                AppTextField(
+                    value = manualPresentInput,
+                    onValueChange = { manualPresentInput = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("manual_whatif_present_input"),
+                    label = { Text("Attended") },
+                    placeholder = { Text("e.g. 16") },
+                    isError = manualValidation?.presentError != null,
+                    supportingText = manualValidation?.presentError?.let { err -> { Text(err) } },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Next,
+                    ),
+                )
+                AppTextField(
+                    value = manualConductedInput,
+                    onValueChange = { manualConductedInput = it },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("manual_whatif_conducted_input"),
+                    label = { Text("Conducted") },
+                    placeholder = { Text("e.g. 20") },
+                    isError = manualValidation?.conductedError != null,
+                    supportingText = manualValidation?.conductedError?.let { err -> { Text(err) } },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+            }
+        }
+
+        if (targetStats != null && activeConducted != null && activePresent != null) {
+            val estTag = if (baseline.isCountEstimate) " (est.)" else ""
+            val consecutiveText = when {
+                targetStats.meetsTarget && targetStats.consecutiveCanMiss > 0 ->
+                    "Can miss ${targetStats.consecutiveCanMiss} ${if (targetStats.consecutiveCanMiss == 1) "class" else "classes"} at ${number(personalGoal)}%$estTag."
+                targetStats.meetsTarget ->
+                    "Attend next class to keep ${number(personalGoal)}%$estTag."
+                targetStats.consecutiveAttendNeeded != null ->
+                    "Attend the next ${targetStats.consecutiveAttendNeeded} ${if (targetStats.consecutiveAttendNeeded == 1) "class" else "classes"} to reach ${number(personalGoal)}%$estTag."
+                else ->
+                    "${number(personalGoal)}% is unreachable (${activeConducted - activePresent} already missed)."
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.highlight, MsritianTheme.shapes.small)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = consecutiveText,
+                    style = MsritianTheme.typography.bodySecondary.tabularFigures(),
+                    color = if (targetStats.meetsTarget) colors.text else colors.error,
+                    modifier = Modifier.testTag("goal_consecutive_summary"),
+                )
+                val nextAbsStr = "${number(targetStats.nextAbsencePercent)}% (${formatSignedPercentDelta(-targetStats.nextAbsenceDrop)})"
+                Text(
+                    text = "Next miss: $nextAbsStr",
+                    style = MsritianTheme.typography.caption.tabularFigures(),
+                    color = if (targetStats.nextAbsenceMeetsTarget) colors.muted else colors.error,
+                    modifier = Modifier.testTag("goal_next_absence_impact"),
+                )
+            }
+        }
+
+        HairlineDivider()
+
+        val canResetSim = whatIfAttend > 0 || whatIfMiss > 0 ||
+            manualPresentInput.isNotEmpty() || manualConductedInput.isNotEmpty()
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.course_detail_whatif_title),
+                style = MsritianTheme.typography.subheadline,
+                color = colors.text,
+            )
+            TertiaryButton(
+                onClick = {
+                    whatIfAttend = 0
+                    whatIfMiss = 0
+                    manualPresentInput = ""
+                    manualConductedInput = ""
+                },
+                enabled = canResetSim,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("whatif_reset_button"),
+            ) {
+                Text(stringResource(R.string.course_detail_reset))
+            }
+        }
+
+        WhatIfStepperRow(
+            label = "Future attended",
+            count = whatIfAttend,
+            tagPrefix = "whatif_attend",
+            onDecrement = { if (whatIfAttend > 0) whatIfAttend-- },
+            onIncrement = { if (whatIfAttend < MAX_WHATIF_COUNT) whatIfAttend++ },
+        )
+
+        WhatIfStepperRow(
+            label = "Future missed",
+            count = whatIfMiss,
+            tagPrefix = "whatif_miss",
+            onDecrement = { if (whatIfMiss > 0) whatIfMiss-- },
+            onIncrement = { if (whatIfMiss < MAX_WHATIF_COUNT) whatIfMiss++ },
+        )
+
+        if (activePresent == null || activeConducted == null) return@GroupedCard
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.highlight, MsritianTheme.shapes.small)
+                .padding(12.dp)
+                .testTag("whatif_result_box"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            when {
+                whatIf == null -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "—",
+                            style = MsritianTheme.typography.numericHero,
+                            color = colors.muted,
+                            modifier = Modifier.testTag("whatif_projected_percent"),
+                        )
+                        Text(
+                            text = "0 / 0 classes",
+                            style = MsritianTheme.typography.caption.tabularFigures(),
+                            color = colors.muted,
+                            modifier = Modifier.testTag("whatif_projected_counts"),
+                        )
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${number(whatIf.projectedPercent)}%",
+                            style = MsritianTheme.typography.numericHero,
+                            color = if (whatIf.meetsGoal) colors.text else colors.error,
+                            modifier = Modifier.testTag("whatif_projected_percent"),
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
+                            val statusText = when {
+                                whatIfAttend == 0 && whatIfMiss == 0 -> "Current"
+                                whatIf.deltaPercent != null -> formatSignedPercentDelta(whatIf.deltaPercent)
+                                else -> "Simulated"
+                            }
+                            val statusColor = when {
+                                whatIfAttend == 0 && whatIfMiss == 0 -> colors.muted
+                                whatIf.deltaPercent == null -> colors.accent
+                                whatIf.deltaPercent >= 0 -> colors.success
+                                else -> colors.error
+                            }
+                            Text(
+                                text = statusText,
+                                style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                                color = statusColor,
+                            )
+                            val countSuffix = when (baseline.mode) {
+                                SimulationBaselineMode.COUNT_ESTIMATE -> " (est.)"
+                                SimulationBaselineMode.REQUIRES_MANUAL_COUNTS -> " (manual)"
+                                else -> ""
+                            }
+                            Text(
+                                text = "${whatIf.projectedPresent} / ${whatIf.projectedConducted} classes$countSuffix",
+                                style = MsritianTheme.typography.caption.tabularFigures(),
+                                color = colors.muted,
+                                modifier = Modifier.testTag("whatif_projected_counts"),
+                            )
+                        }
+                    }
+
+                    val goalLine = if (whatIf.meetsGoal) {
+                        "Meets ${number(personalGoal)}% · can miss ${whatIf.goalStats.consecutiveCanMiss} more"
+                    } else {
+                        whatIf.goalStats.consecutiveAttendNeeded?.let { need ->
+                            "Below ${number(personalGoal)}% · attend $need more"
+                        } ?: "Below ${number(personalGoal)}% · unreachable"
+                    }
+                    Text(
+                        text = goalLine,
+                        style = MsritianTheme.typography.bodySecondary.tabularFigures(),
+                        color = if (whatIf.meetsGoal) colors.text else colors.error,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WhatIfStepperRow(
+    label: String,
+    count: Int,
+    tagPrefix: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MsritianTheme.typography.bodySecondary,
+            color = colors.text,
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SecondaryButton(
+                hapticEnabled = false,
+                onClick = onDecrement,
+                enabled = count > 0,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .size(48.dp)
+                    .testTag("${tagPrefix}_minus")
+                    .semantics { contentDescription = "Decrease $label" },
+            ) {
+                Text("-", style = MsritianTheme.typography.title2)
+            }
+            Text(
+                text = count.toString(),
+                style = MsritianTheme.typography.numericTitle,
+                color = colors.text,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .widthIn(min = 32.dp)
+                    .testTag("${tagPrefix}_count"),
+            )
+            SecondaryButton(
+                hapticEnabled = false,
+                onClick = onIncrement,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .size(48.dp)
+                    .testTag("${tagPrefix}_plus")
+                    .semantics { contentDescription = "Increase $label" },
+            ) {
+                Text("+", style = MsritianTheme.typography.title2)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackChevronGlyph(tint: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 1.9.dp.toPx()
+        val path = Path().apply {
+            moveTo(size.width * 0.65f, size.height * 0.18f)
+            lineTo(size.width * 0.28f, size.height * 0.50f)
+            lineTo(size.width * 0.65f, size.height * 0.82f)
+        }
+        drawPath(
+            path = path,
+            color = tint,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+internal fun formatSignedPercentDelta(delta: Double): String = when {
+    abs(delta) < 0.005 -> "0%"
+    delta > 0.0 -> "+${number(delta)}%"
+    else -> "-${number(-delta)}%"
+}

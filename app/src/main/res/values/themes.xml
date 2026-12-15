@@ -1,0 +1,22 @@
+<resources>
+    <!-- Window defaults cover the launch interval before Compose reads the appearance preference. -->
+    <style name="MSRITian" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FCFCFC</item>
+        <item name="android:windowSplashScreenBackground">#FCFCFC</item>
+        <item name="android:colorAccent">#1B4ED8</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+    <style name="MSRITianDialog" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#1B4ED8</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:textColorPrimary">#27272A</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+    <style name="MSRITianDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#346BF1</item>
+        <item name="android:colorBackground">#111111</item>
+        <item name="android:textColorPrimary">#F5F5F5</item>
+        <item name="android:fontFamily">@font/inter</item>
+    </style>
+    <style name="MSRITianShare" parent="MSRITianDialog" />
+</resources>

@@ -1,0 +1,17 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <queries><package android:name="org.mozilla.firefox" /></queries>
+    <application>
+        <service android:name=".portal.SyncService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <activity android:name=".DemoShareActivity" android:exported="true"
+            android:label="MSRITian import" android:excludeFromRecents="true"
+            android:theme="@style/MSRITianShare">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

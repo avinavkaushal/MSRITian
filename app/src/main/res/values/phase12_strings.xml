@@ -1,0 +1,56 @@
+<resources>
+    <string name="widget_name">MSRITian summary</string>
+    <string name="widget_description">Shows your attendance and today\'s schedule when you opt in. Hidden by default.</string>
+    <string name="widget_default_badge">Private</string>
+    <string name="widget_default_primary">Summary hidden</string>
+    <string name="widget_default_secondary">Personal attendance and classes are hidden by default.</string>
+    <string name="widget_default_footer">Tap to open · Opt in under Profile</string>
+    <string name="widget_refresh_desc">Refresh widget display</string>
+
+    <string name="semester_history_title">Semester history</string>
+    <string name="semester_history_active_badge">Active</string>
+    <string name="semester_history_latest_badge">Latest</string>
+    <string name="semester_history_viewing_previous">Viewing Semester %1$d (previous)</string>
+    <string name="semester_history_switch_latest">Switch to Sem %1$d</string>
+    <string name="semester_history_all_action">All</string>
+    <string name="semester_history_sheet_title">Switch semester</string>
+    <string name="semester_history_sheet_subtitle">Saved semesters stay isolated to your current account and work offline.</string>
+
+    <string name="profile_tools_title">Widget, backup &amp; export</string>
+    <string name="profile_widget_row_title">Home widget</string>
+    <string name="profile_widget_state_private">Private · details hidden</string>
+    <string name="profile_widget_state_visible">Attendance &amp; schedule visible</string>
+    <string name="profile_backup_row_title">Local backup &amp; restore</string>
+    <string name="profile_backup_row_subtitle">Encrypted file · passphrase protected</string>
+    <string name="profile_pdf_row_title">Export PDF report</string>
+    <string name="profile_pdf_row_subtitle">Attendance &amp; CIE summary for Semester %1$d</string>
+
+    <string name="widget_sheet_title">Home screen widget</string>
+    <string name="widget_sheet_privacy_title">Show summary on widget</string>
+    <string name="widget_sheet_privacy_body">Off by default so attendance, semester, and class schedules stay hidden on your home screen. Student name, USN, date of birth, and marks never appear on the widget. Signing out hides widget details again.</string>
+    <string name="widget_sheet_preview_label">Widget preview</string>
+    <string name="widget_sheet_pin_action">Add widget to home screen</string>
+    <string name="widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian summary.</string>
+    <string name="widget_sheet_pin_requested">Widget request sent to your launcher.</string>
+
+    <string name="backup_sheet_title">Local backup &amp; restore</string>
+    <string name="backup_sheet_privacy_body">Backups use PBKDF2-SHA256 and AES-256-GCM encryption with a passphrase you choose. Saved USN, date of birth, cookies, and login secrets are never exported. Restore validates all records and merges without deleting existing semesters or courses.</string>
+    <string name="backup_export_section">Create encrypted backup</string>
+    <string name="backup_restore_section">Restore from backup file</string>
+    <string name="backup_passphrase_label">Backup passphrase (min 8 chars)</string>
+    <string name="backup_passphrase_confirm_label">Confirm passphrase</string>
+    <string name="backup_export_action">Save encrypted backup…</string>
+    <string name="backup_restore_passphrase_label">Passphrase for selected backup</string>
+    <string name="backup_restore_action">Choose backup file &amp; restore…</string>
+    <string name="backup_working">Processing backup…</string>
+
+    <string name="pdf_sheet_title">Export PDF report</string>
+    <string name="pdf_sheet_body">Creates an offline A4 attendance and CIE summary from saved Room records. You choose where to save the file; MSRITian never shares it automatically.</string>
+    <string name="pdf_semester_label">Semester</string>
+    <string name="pdf_include_usn_label">Include USN on PDF</string>
+    <string name="pdf_include_usn_hint">Off by default. Date of birth and login details are never included.</string>
+    <string name="pdf_save_action">Save PDF…</string>
+    <string name="pdf_open_saved_action">Open saved PDF</string>
+    <string name="pdf_no_viewer">No PDF viewer app is installed.</string>
+    <string name="pdf_working">Generating PDF…</string>
+</resources>

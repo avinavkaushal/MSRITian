@@ -1,0 +1,29 @@
+{
+  "manifest_version": 2,
+  "name": "MSRITian private course bridge",
+  "version": "2.7",
+  "incognito": "spanning",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "geckocourse@msritian.invalid"
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "nativeMessagingFromContent",
+    "geckoViewAddons"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://parents.msrit.edu/newparents",
+        "https://parents.msrit.edu/newparents/*"
+      ],
+      "js": [
+        "parse.js",
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

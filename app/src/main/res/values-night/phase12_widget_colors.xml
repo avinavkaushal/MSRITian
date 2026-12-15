@@ -1,0 +1,9 @@
+<resources>
+    <color name="widget_surface">#111111</color>
+    <color name="widget_border">#191919</color>
+    <color name="widget_text">#F5F5F5</color>
+    <color name="widget_muted">#818181</color>
+    <color name="widget_accent">#346BF1</color>
+    <color name="widget_badge_bg">#11224D</color>
+    <color name="widget_badge_text">#D8E4FF</color>
+</resources>

@@ -1,0 +1,28 @@
+<resources>
+    <string name="phase11_card_title">Credits, eligibility &amp; GPA</string>
+    <string name="phase11_course_card_title">Credits &amp; exam eligibility</string>
+    <string name="phase11_eligibility_label">Exam eligibility</string>
+    <string name="phase11_eligibility_unknown_note">Not published by portal sync. Attendance does not determine eligibility.</string>
+    <string name="phase11_eligibility_sheet_note">Eligibility stays unknown unless explicitly published by the portal. Attendance never determines eligibility.</string>
+    <string name="phase11_published_badge">Published</string>
+    <string name="phase11_not_published_badge">Not published</string>
+    <string name="phase11_estimate_badge">Estimate</string>
+    <string name="phase11_scenario_badge">Student scenario</string>
+    <string name="phase11_edit_scenario_action">Edit credit &amp; grade scenario</string>
+    <string name="phase11_published_section_title">Published records</string>
+    <string name="phase11_estimate_section_title">Scenario estimate</string>
+    <string name="phase11_courses_section_title">Semester courses</string>
+    <string name="phase11_cgpa_terms_title">CGPA terms</string>
+    <string name="phase11_cgpa_terms_scope_note">Includes only semesters and prior entries saved for this account.</string>
+    <string name="phase11_cgpa_terms_empty">No semester credits and GPA terms available yet. Set course credits &amp; grade points above or add prior semesters.</string>
+    <string name="phase11_add_prior_term">Add prior term</string>
+    <string name="phase11_edit_prior_term">Edit prior term</string>
+    <string name="phase11_reset_semester">Reset semester</string>
+    <string name="phase11_done">Done</string>
+    <string name="phase11_save">Save</string>
+    <string name="phase11_clear">Clear</string>
+    <string name="phase11_cancel">Cancel</string>
+    <string name="phase11_delete">Delete</string>
+    <string name="phase11_apply">Apply</string>
+    <string name="phase11_scenario_disclaimer">Student inputs below only update estimates and never change portal records.</string>
+</resources>

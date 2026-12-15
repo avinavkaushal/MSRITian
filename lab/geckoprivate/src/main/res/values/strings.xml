@@ -1,0 +1,10 @@
+<resources>
+    <string name="status_loading">Private · Loading official portal…</string>
+    <string name="status_loaded">Private · parents.msrit.edu/newparents/</string>
+    <string name="status_stopped">Page load stopped</string>
+    <string name="status_blocked_external">Blocked external navigation</string>
+    <string name="status_blocked_window">Blocked new window</string>
+    <string name="status_blocked_download">Blocked external download</string>
+    <string name="status_load_error">Stopped (load error %d)</string>
+    <string name="action_close">Close</string>
+</resources>

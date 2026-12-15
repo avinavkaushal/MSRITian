@@ -1,0 +1,555 @@
+package dev.msritian.ui
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Rect
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.msritian.MainActivity
+import dev.msritian.R
+import dev.msritian.data.AcademicBatch
+import dev.msritian.data.Course
+import dev.msritian.data.CourseSnapshot
+import dev.msritian.data.CourseType
+import dev.msritian.data.PlanItem
+import dev.msritian.data.PlanKind
+import dev.msritian.data.Profile
+import dev.msritian.data.courseKey
+import dev.msritian.portal.PortalAccountStore
+import dev.msritian.portal.PortalSyncEnvironment
+import dev.msritian.reminders.PlannerReminderIntents
+import dev.msritian.reminders.PlannerReminderManager
+import dev.msritian.reminders.SystemNotificationStatus
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.time.Clock
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import kotlin.math.abs
+
+@RunWith(AndroidJUnit4::class)
+class Phase6PlannerUiTest {
+    private val runner = InstrumentationRegistry.getInstrumentation()
+    private val app = runner.targetContext.applicationContext as Application
+    private val dbName = "test-phase6-planner-ui.db"
+    private val zone = ZoneId.of("Asia/Kolkata")
+
+    private fun findNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
+        val root = runner.uiAutomation.rootInActiveWindow ?: return emptyList()
+        val result = mutableListOf<AccessibilityNodeInfo>()
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+            if (node.packageName == app.packageName && predicate(node)) {
+                result += node
+            }
+        }
+        return result
+    }
+
+    private var scrollForwardNext = true
+
+    private fun scrollIntoView(target: AccessibilityNodeInfo?) {
+        if (target != null && target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)) {
+            return
+        }
+        val action = if (scrollForwardNext) {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+        } else {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id
+        }
+        var moved = false
+        findNodes { it.isScrollable && it.isVisibleToUser }.forEach { container ->
+            if (container.performAction(action)) moved = true
+        }
+        if (!moved) scrollForwardNext = !scrollForwardNext
+    }
+
+    private fun awaitNode(
+        description: String,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
+            if (match != null) return match
+            scrollIntoView(findNodes(predicate).firstOrNull())
+            SystemClock.sleep(150)
+        }
+        fail("Timed out waiting for synthetic Phase 6 UI: $description")
+        error("Unreachable")
+    }
+
+    private fun clickNode(
+        description: String,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ) {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
+            if (match != null) {
+                var action: AccessibilityNodeInfo? = match
+                while (action != null && !action.isClickable) action = action.parent
+                if (action?.isEnabled == true && action.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    runner.waitForIdleSync()
+                    return
+                }
+            } else {
+                scrollIntoView(findNodes(predicate).firstOrNull())
+            }
+            SystemClock.sleep(150)
+        }
+        fail("Timed out clicking synthetic Phase 6 UI: $description")
+    }
+
+    private fun awaitLabel(label: String) {
+        awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+    }
+
+    private fun awaitLabelContaining(substring: String) {
+        awaitNode(substring) {
+            it.text?.toString()?.contains(substring) == true ||
+                it.contentDescription?.toString()?.contains(substring) == true ||
+                it.stateDescription?.toString()?.contains(substring) == true
+        }
+    }
+
+    private fun assertNoLabel(label: String) {
+        runner.uiAutomation.waitForIdle(250, 5000)
+        runner.uiAutomation.clearCache()
+        val count = findNodes {
+            it.isVisibleToUser &&
+                (it.text?.toString() == label || it.contentDescription?.toString() == label)
+        }.size
+        assertEquals("Unexpected UI label found: $label", 0, count)
+    }
+
+    private fun assertNoLabelContaining(substring: String) {
+        runner.uiAutomation.waitForIdle(250, 5000)
+        runner.uiAutomation.clearCache()
+        val count = findNodes {
+            it.isVisibleToUser && (
+                it.text?.toString()?.contains(substring) == true ||
+                    it.contentDescription?.toString()?.contains(substring) == true ||
+                    it.stateDescription?.toString()?.contains(substring) == true
+                )
+        }.size
+        assertEquals("Unexpected UI label containing: $substring", 0, count)
+    }
+
+    private fun awaitReminderSwitch(
+        description: String,
+        predicate: (AccessibilityNodeInfo) -> Boolean = { true },
+    ): AccessibilityNodeInfo {
+        val title = app.getString(R.string.planner_reminders_title)
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val match = findNodes {
+                it.isVisibleToUser && (
+                    it.text?.toString()?.contains(title) == true ||
+                        it.contentDescription?.toString()?.contains(title) == true
+                    )
+            }.firstOrNull()
+            if (match != null) {
+                val switch = generateSequence(match) { it.parent }.firstOrNull { it.isCheckable }
+                if (switch != null && predicate(switch)) return switch
+            } else {
+                scrollIntoView(findNodes {
+                    it.text?.toString()?.contains(title) == true ||
+                        it.contentDescription?.toString()?.contains(title) == true
+                }.firstOrNull())
+            }
+            SystemClock.sleep(150)
+        }
+        fail("Timed out waiting for reminder switch: $description")
+        error("Unreachable")
+    }
+
+    private fun click(label: String) =
+        clickNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+
+    private fun setEditableField(index: Int, value: String) {
+        val deadline = SystemClock.elapsedRealtime() + 25_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            val editables = findNodes { it.isEditable }
+            if (index >= editables.size) scrollIntoView(null)
+            val target = editables.getOrNull(index)
+            if (target != null) {
+                if (!target.isVisibleToUser) {
+                    scrollIntoView(target)
+                    SystemClock.sleep(120)
+                }
+                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                runner.waitForIdleSync()
+                val args = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
+                }
+                if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    runner.uiAutomation.waitForIdle(250, 5000)
+                    if (runner.uiAutomation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+                        runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                        runner.uiAutomation.waitForIdle(250, 5000)
+                    }
+                    return
+                }
+            }
+            SystemClock.sleep(150)
+        }
+        fail("Timed out setting editable field index $index")
+    }
+
+    private fun resetEnv() {
+        PlannerReminderManager.clearTestOverrides()
+        runBlocking { PlannerReminderManager.onSignedOut(app) }
+        DashboardModel.closeSharedDatabase()
+        app.deleteDatabase(dbName)
+        runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        PortalAccountStore(app).forget()
+    }
+
+    private fun launchMain(intent: Intent? = null): MainActivity = runner.startActivitySync(
+        (intent ?: Intent(app, MainActivity::class.java))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+    ) as MainActivity
+
+    @Test
+    fun reminderOptInDenialSettingsRecoveryHierarchyAndLargeFontAccessibilityInLightAndDark() {
+        val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
+        PortalSyncEnvironment.configureTestEnvironment(dbName, clock) {
+            error("Offline Phase 6 UI test must not launch portal sync")
+        }
+        resetEnv()
+        PlannerReminderManager.statusOverride = SystemNotificationStatus(
+            permissionGranted = true,
+            appNotificationsEnabled = true,
+            channelEnabled = true,
+        )
+
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ201", LocalDate.of(2003, 7, 15))
+        val profileId = "portal-${account.id}-4"
+        val profile = Profile(profileId, "Mira Example", 4)
+        val course = Course(courseKey(profileId, "CS301"), profileId, "CS301", "Operating Systems", CourseType.THEORY)
+        val repo = DashboardModel.sharedRepository(app)
+        runBlocking {
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))), clock.millis())
+        }
+
+        val activity = launchMain()
+        lateinit var model: DashboardModel
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    val baseDensity = LocalDensity.current
+                    model = viewModel()
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(baseDensity.density, fontScale = 1.6f),
+                    ) {
+                        Dashboard(model = model, systemBars = {})
+                    }
+                }
+            }
+
+            awaitLabel("Welcome back")
+            click("Planner")
+            awaitLabel(app.getString(R.string.planner_title))
+
+            // Add an untimed item and verify concise all-day in-app guidance + accessible touch targets at 1.6x font.
+            click("Add item")
+            awaitLabel("New item")
+            awaitLabel(app.getString(R.string.planner_editor_untimed_note))
+            setEditableField(0, "Read notes")
+            click("Save item")
+            awaitLabel("Agenda")
+            runner.uiAutomation.waitForIdle(350, 5000)
+
+            // Compact hierarchy: the reminder bell sits beside Add item at the top,
+            // not as a settings card below the agenda.
+            assertEquals("Reminder Notifications", app.getString(R.string.planner_reminders_title))
+            val itemNode = awaitNode("agenda item") { !it.isEditable && it.text?.toString() == "Read notes" }
+            val addItemNode = awaitNode("add item") { it.text?.toString() == "Add item" }
+            val switchNode = awaitReminderSwitch("planner reminder bell")
+            assertFalse(switchNode.isChecked)
+            assertEquals(
+                app.getString(R.string.planner_reminders_state_off),
+                switchNode.stateDescription?.toString(),
+            )
+            val itemBounds = Rect().also(itemNode::getBoundsInScreen)
+            val addBounds = Rect().also(addItemNode::getBoundsInScreen)
+            val switchBounds = Rect().also(switchNode::getBoundsInScreen)
+            val density = app.resources.displayMetrics.density
+            assertTrue("Agenda items must follow the top bell toggle", itemBounds.top > switchBounds.top)
+            assertTrue(
+                "Reminder bell must align with Add item",
+                abs(switchBounds.centerY() - addBounds.centerY()) <= (16f * density).toInt(),
+            )
+            assertTrue("Reminder bell must sit beside Add item", switchBounds.right <= addBounds.left)
+            val minTouchPx = (48f * density).toInt() - 2
+            assertTrue("Bell touch target width < 48dp: ${switchBounds.width()} < $minTouchPx", switchBounds.width() >= minTouchPx)
+            assertTrue("Bell touch target height < 48dp: ${switchBounds.height()} < $minTouchPx", switchBounds.height() >= minTouchPx)
+            assertNoLabelContaining("Untimed stay in-app")
+            assertNoLabelContaining("Lock screen shows a private summary only.")
+
+            // Opt in from the bell -> checked switch semantics and on state description.
+            assertTrue(
+                "Bell must expose an enabled switch action",
+                awaitReminderSwitch("toggle bell") { it.isEnabled && it.isClickable }
+                    .performAction(AccessibilityNodeInfo.ACTION_CLICK),
+            )
+            val enabledBell = awaitReminderSwitch("planner reminder bell on") { it.isChecked }
+            assertEquals(
+                app.getString(R.string.planner_reminders_state_on),
+                enabledBell.stateDescription?.toString(),
+            )
+
+            // Saving a timed item schedules the next reminder and updates the bell's accessible state.
+            runner.runOnMainSync {
+                model.changePlan(
+                    PlanItem(profileId, "timed-ui-1", PlanKind.EXAM, "Timed Quiz", "2026-12-15", 660),
+                    delete = false,
+                    done = {},
+                )
+            }
+            awaitLabel("Timed Quiz")
+            awaitReminderSwitch("scheduled reminder in bell state") {
+                it.isChecked && it.stateDescription?.toString()?.contains("Today 11:00") == true
+            }
+
+            // Dark mode at 1.6x font + planner settings recovery stays compact and actionable.
+            runner.runOnMainSync { model.chooseAppearance(Appearance.DARK) }
+            PlannerReminderManager.statusOverride = SystemNotificationStatus(
+                permissionGranted = true,
+                appNotificationsEnabled = false,
+                channelEnabled = true,
+            )
+            runner.runOnMainSync { model.refreshReminderState() }
+            awaitLabelContaining(app.getString(R.string.planner_reminders_settings_guidance))
+            awaitLabel(app.getString(R.string.planner_reminders_open_settings))
+            val pausedBell = awaitReminderSwitch("paused reminder bell") { it.isChecked }
+            assertEquals(
+                app.getString(R.string.planner_reminders_state_paused),
+                pausedBell.stateDescription?.toString(),
+            )
+
+            // Turning off from the planner recovery clears guidance and shows the off glyph state.
+            click(app.getString(R.string.planner_reminders_turn_off))
+            val offBell = awaitReminderSwitch("planner reminder bell off") { !it.isChecked }
+            assertEquals(
+                app.getString(R.string.planner_reminders_state_off),
+                offBell.stateDescription?.toString(),
+            )
+            assertNoLabel(app.getString(R.string.planner_reminders_open_settings))
+            assertNoLabelContaining(app.getString(R.string.planner_reminders_settings_guidance))
+
+            // Restore system notifications and re-enable from the bell before checking Profile sync.
+            PlannerReminderManager.statusOverride = SystemNotificationStatus(
+                permissionGranted = true,
+                appNotificationsEnabled = true,
+                channelEnabled = true,
+            )
+            runner.runOnMainSync { model.refreshReminderState() }
+            awaitReminderSwitch("planner reminder bell off before re-enable") { !it.isChecked }
+            assertTrue(
+                "Bell must expose an enabled switch action",
+                awaitReminderSwitch("toggle bell") { it.isEnabled && it.isClickable }
+                    .performAction(AccessibilityNodeInfo.ACTION_CLICK),
+            )
+            awaitReminderSwitch("planner reminder bell rescheduled") {
+                it.isChecked && it.stateDescription?.toString()?.contains("Today 11:00") == true
+            }
+
+            // Verify synced toggle state inside Profile -> Settings with title-only subtext-free row.
+            click("Profile")
+            awaitLabel(app.getString(R.string.profile_settings_title))
+            val profileSwitch = awaitReminderSwitch("profile reminder switch")
+            assertTrue(profileSwitch.isChecked)
+            assertNoLabelContaining("On for timed items")
+            assertNoLabelContaining("Untimed stay in-app")
+            assertNoLabelContaining("Lock screen shows a private summary only.")
+            assertNoLabelContaining("Today 11:00")
+
+            // Simulate system notifications disabled in Android Settings -> shows recovery actions cleanly.
+            PlannerReminderManager.statusOverride = SystemNotificationStatus(
+                permissionGranted = true,
+                appNotificationsEnabled = false,
+                channelEnabled = true,
+            )
+            runner.runOnMainSync { model.refreshReminderState() }
+            awaitLabelContaining(app.getString(R.string.planner_reminders_settings_guidance))
+            awaitLabel(app.getString(R.string.planner_reminders_open_settings))
+            assertNoLabelContaining("Paused · Notifications blocked")
+
+            // Turning off clears paused guidance cleanly.
+            click(app.getString(R.string.planner_reminders_turn_off))
+            awaitReminderSwitch("profile reminder switch off") { !it.isChecked }
+            assertNoLabel(app.getString(R.string.planner_reminders_open_settings))
+            assertNoLabelContaining(app.getString(R.string.planner_reminders_settings_guidance))
+
+            // Simulate denied runtime permission -> shows denied hint and Dismiss clears it.
+            PlannerReminderManager.statusOverride = SystemNotificationStatus(
+                permissionGranted = false,
+                appNotificationsEnabled = false,
+                channelEnabled = true,
+            )
+            runner.runOnMainSync { model.onNotificationPermissionResult(false) }
+            awaitLabelContaining(app.getString(R.string.planner_reminders_denied_guidance))
+            awaitLabel(app.getString(R.string.planner_reminders_open_settings))
+            assertNoLabelContaining("Permission denied · Allow notifications")
+            click(app.getString(R.string.planner_reminders_dismiss))
+            awaitReminderSwitch("profile reminder switch after dismiss") { !it.isChecked }
+            assertNoLabelContaining(app.getString(R.string.planner_reminders_denied_guidance))
+            assertNoLabel(app.getString(R.string.planner_reminders_open_settings))
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun notificationTapRoutesSafelyAcrossOpenCompletedDeletedForeignAndSignedOutStates() {
+        val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
+        PortalSyncEnvironment.configureTestEnvironment(dbName, clock) {
+            error("Notification tap test must not launch portal sync")
+        }
+        resetEnv()
+
+        val store = PortalAccountStore(app)
+        val accountA = store.configure("1MS24ZZ301", LocalDate.of(2003, 5, 5))
+        val profileA = Profile("portal-${accountA.id}-4", "Mira Example", 4)
+        val accountB = store.configure("1MS24ZZ302", LocalDate.of(2003, 6, 6))
+        val profileB = Profile("portal-${accountB.id}-4", "Foreign Student", 4)
+        // Leave Account A signed in.
+        store.configure("1MS24ZZ301", LocalDate.of(2003, 5, 5))
+
+        val repo = DashboardModel.sharedRepository(app)
+        runBlocking {
+            repo.savePortalBatch(
+                AcademicBatch(
+                    profileA,
+                    listOf(CourseSnapshot(Course(courseKey(profileA.id, "CS301"), profileA.id, "CS301", "OS", CourseType.THEORY))),
+                ),
+                clock.millis(),
+            )
+            repo.savePortalBatch(
+                AcademicBatch(
+                    profileB,
+                    listOf(CourseSnapshot(Course(courseKey(profileB.id, "CS401"), profileB.id, "CS401", "AI", CourseType.THEORY))),
+                ),
+                clock.millis(),
+            )
+            repo.savePlan(
+                profileA.id,
+                PlanItem(profileA.id, "open-1", PlanKind.EXAM, "OS Viva", "2026-12-15", 600),
+            )
+            repo.savePlan(
+                profileA.id,
+                PlanItem(profileA.id, "done-1", PlanKind.DEADLINE, "Submitted Report", "2026-12-15", 540, completed = true),
+            )
+            repo.savePlan(
+                profileB.id,
+                PlanItem(profileB.id, "foreign-1", PlanKind.EXAM, "Foreign Secret Exam", "2026-12-15", 600),
+            )
+        }
+
+        // 1. Cold launch from notification tap for matching open item opens Planner Agenda.
+        var activity = launchMain(
+            Intent(app, MainActivity::class.java).apply {
+                action = PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER
+                putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, profileA.id)
+                putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, "open-1")
+            },
+        )
+        try {
+            awaitLabel(app.getString(R.string.planner_title))
+            awaitLabel("OS Viva")
+
+            // 2. Warm onNewIntent tap from Home for completed item opens Planner Done tab.
+            click("Home")
+            awaitLabel("Welcome back")
+            runner.runOnMainSync {
+                runner.callActivityOnNewIntent(activity,
+                    Intent(app, MainActivity::class.java).apply {
+                        action = PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, profileA.id)
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, "done-1")
+                    },
+                )
+            }
+            awaitLabel("Submitted Report")
+
+            // 3. Deleted item notification tap settles cleanly on Planner without errors.
+            click("Home")
+            awaitLabel("Welcome back")
+            runner.runOnMainSync {
+                runner.callActivityOnNewIntent(activity,
+                    Intent(app, MainActivity::class.java).apply {
+                        action = PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, profileA.id)
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, "deleted-999")
+                    },
+                )
+            }
+            awaitLabel(app.getString(R.string.planner_title))
+            awaitLabel("OS Viva")
+
+            // 4. Foreign account notification tap is ignored and never exposes Foreign Secret Exam.
+            click("Home")
+            awaitLabel("Welcome back")
+            runner.runOnMainSync {
+                runner.callActivityOnNewIntent(activity,
+                    Intent(app, MainActivity::class.java).apply {
+                        action = PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, profileB.id)
+                        putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, "foreign-1")
+                    },
+                )
+            }
+            awaitLabel("Welcome back")
+            assertNoLabel("Foreign Secret Exam")
+
+            // 5. Signed-out cold launch from leftover notification stays on onboarding.
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            DashboardModel.closeSharedDatabase()
+            activity = launchMain(
+                Intent(app, MainActivity::class.java).apply {
+                    action = PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER
+                    putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, profileA.id)
+                    putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, "open-1")
+                },
+            )
+            awaitLabel(app.getString(R.string.onboarding_fresh_title))
+            assertNoLabel("OS Viva")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+}

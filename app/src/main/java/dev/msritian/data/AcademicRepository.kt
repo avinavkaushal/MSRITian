@@ -1,0 +1,813 @@
+package dev.msritian.data
+
+import androidx.room.withTransaction
+import java.time.Clock
+import java.time.LocalDate
+import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
+
+const val BROWSER_DEMO = "firefox-demo"
+const val DEMO_PROFILE = "demo"
+
+class UnresolvedSemesterException(
+    message: String = "Could not confirm which semester this dashboard belongs to.",
+) : IllegalStateException(message)
+
+class SemesterConflictException(
+    message: String = "Conflicting semester or section details detected across portal pages.",
+) : IllegalStateException(message)
+
+private val ACCOUNT_ID_REGEX = Regex("^[a-f0-9]{32}$")
+private val SCOPED_PORTAL_PROFILE_REGEX = Regex("^portal-([a-f0-9]{32})-([1-9]|1[0-2])$")
+private val SLOT_DATE_REGEX = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+data class AcademicBatch(val profile: Profile, val courses: List<CourseSnapshot> = emptyList())
+
+data class PortalTimetableSlotImport(
+    val courseCode: String,
+    val date: String,
+    val dayOfWeek: Int,
+    val startMinute: Int,
+    val endMinute: Int,
+    val room: String? = null,
+    val batch: String? = null,
+)
+
+data class PortalTimetableImport(
+    val status: PortalSectionStatus = PortalSectionStatus.UNAVAILABLE,
+    val semester: Int? = null,
+    val branch: String? = null,
+    val section: String? = null,
+    val scopeStart: String? = null,
+    val scopeEnd: String? = null,
+    val weekRanges: List<Pair<String, String>> = emptyList(),
+    val entries: List<PortalTimetableSlotImport> = emptyList(),
+    val conflictMessage: String? = null,
+)
+
+data class PortalEventImport(
+    val sourceKey: String,
+    val kind: PlanKind,
+    val title: String,
+    val date: String,
+    val minute: Int? = null,
+    val endMinute: Int? = null,
+    val location: String? = null,
+)
+
+data class PortalEventsImport(
+    val status: PortalSectionStatus = PortalSectionStatus.UNAVAILABLE,
+    val semester: Int? = null,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val events: List<PortalEventImport> = emptyList(),
+    val conflictMessage: String? = null,
+)
+
+fun courseKey(profileId: String, code: String) = "$profileId:${code.trim().uppercase(Locale.ROOT)}"
+
+class AcademicRepository(
+    private val database: AcademicDatabase,
+    private val clock: Clock = Clock.systemDefaultZone(),
+    private val importCommitHook: PortalImportCommitHook? = null,
+) {
+    data class PortalImportCommitEvent(
+        val profileId: String,
+        val semester: Int,
+        val isFirstImport: Boolean,
+        val hadAnyPortalProfilesBefore: Boolean,
+        val beforeProfile: Profile?,
+        val beforeCourses: List<CourseSnapshot>,
+        val committedBatch: AcademicBatch,
+        val committedCourses: List<CourseSnapshot>,
+        val readAt: Long,
+        val committedAt: Long,
+        val clock: Clock,
+        val database: AcademicDatabase,
+        val databasePath: String?,
+        val databaseName: String?,
+    )
+
+    fun interface PortalImportCommitHook {
+        suspend fun onPortalImportCommitted(event: PortalImportCommitEvent)
+    }
+
+    private companion object {
+        private const val DEFAULT_IMPORT_HOOK_CLASS = "dev.msritian.history.AcademicChangeImportBridge"
+
+        val defaultImportCommitHook: PortalImportCommitHook? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+            runCatching {
+                Class.forName(DEFAULT_IMPORT_HOOK_CLASS)
+                    .getDeclaredConstructor()
+                    .newInstance() as? PortalImportCommitHook
+            }.getOrNull()
+        }
+    }
+
+    private val dao = database.academicDao()
+    val profiles = dao.observeProfiles()
+    fun courses(profileId: String) = dao.observeCourses(profileId)
+    fun timetable(profileId: String) = dao.observeTimetable(profileId)
+    fun plans(profileId: String) = dao.observePlans(profileId)
+    fun portalSyncStatus(profileId: String) = dao.observePortalSyncStatus(profileId)
+
+    suspend fun savePlan(profileId: String, item: PlanItem) = database.withTransaction {
+        require(item.profileId == profileId && dao.findProfile(profileId)?.demo == false)
+        require(item.source == EntrySource.MANUAL) { "Portal calendar events cannot be edited manually." }
+        val existing = dao.findPlan(profileId, item.id)
+        require(existing == null || existing.source == EntrySource.MANUAL) {
+            "Portal calendar events cannot be edited manually."
+        }
+        val normalizedLocation = normalizePlanLocation(item.location)
+        validatePlanFields(item.title, item.date, item.minute, item.endMinute, normalizedLocation)
+        require(item.courseId == null || dao.findCourse(item.courseId)?.course?.profileId == profileId)
+        dao.savePlan(item.copy(title = item.title.trim(), location = normalizedLocation))
+    }
+
+    suspend fun setPlanCompleted(profileId: String, id: String, completed: Boolean) = database.withTransaction {
+        require(dao.findProfile(profileId)?.demo == false)
+        val existing = requireNotNull(dao.findPlan(profileId, id)) { "Planner item not found." }
+        if (existing.completed != completed) {
+            dao.savePlan(existing.copy(completed = completed))
+        }
+    }
+
+    suspend fun deletePlan(profileId: String, id: String) = database.withTransaction {
+        val existing = dao.findPlan(profileId, id)
+        require(existing != null && existing.source == EntrySource.MANUAL) {
+            "Portal calendar events cannot be deleted manually."
+        }
+        require(dao.deletePlan(profileId, id) == 1)
+    }
+
+    suspend fun saveTimetableEntry(profileId: String, entry: TimetableEntry): TimetableEntry =
+        database.withTransaction {
+            val profile = requireNotNull(dao.findProfile(profileId)) { "Sync a semester before adding classes." }
+            require(!profile.demo) { "Demo profiles cannot save a timetable." }
+            require(entry.source == EntrySource.MANUAL && entry.date == null) {
+                "Portal timetable entries cannot be edited manually."
+            }
+            require(entry.profileId == profileId && entry.id.isNotBlank()) { "Invalid timetable entry." }
+            val existingById = dao.findTimetableEntry(entry.id)
+            require(existingById == null || (existingById.profileId == profileId && existingById.source == EntrySource.MANUAL)) {
+                "Portal timetable entries cannot be edited manually."
+            }
+            val course = requireNotNull(dao.findCourse(entry.courseId)?.course) {
+                "Select a synced course from this semester."
+            }
+            require(course.profileId == profileId) { "Select a course from the active semester." }
+            val normalizedRoom = normalizeTimetableRoom(entry.room)
+            val normalizedBatch = normalizeTimetableBatch(entry.batch)
+            validateTimetableFields(
+                dayOfWeek = entry.dayOfWeek,
+                startMinute = entry.startMinute,
+                endMinute = entry.endMinute,
+                normalizedRoom = normalizedRoom,
+                source = EntrySource.MANUAL,
+                normalizedDate = null,
+                normalizedBatch = normalizedBatch,
+            )
+            val normalized = entry.copy(room = normalizedRoom, batch = normalizedBatch, savedAt = clock.millis())
+            val existing = dao.findTimetableForProfile(profileId)
+            val overlap = findTimetableOverlap(normalized, existing)
+            if (overlap != null) {
+                val conflictCourse = dao.findCourse(overlap.courseId)?.course?.code ?: "another class"
+                throw IllegalArgumentException(
+                    "Overlaps with $conflictCourse (${formatTimeMinute(overlap.startMinute)}–${formatTimeMinute(overlap.endMinute)}) on ${dayOfWeekShortName(overlap.dayOfWeek)}.",
+                )
+            }
+            dao.upsertTimetableEntry(normalized)
+            normalized
+        }
+
+    suspend fun deleteTimetableEntry(profileId: String, entryId: String) {
+        database.withTransaction {
+            val existing = dao.findTimetableEntry(entryId)
+            require(existing != null && existing.profileId == profileId && existing.source == EntrySource.MANUAL) {
+                "Manual timetable entry not found."
+            }
+            val removed = dao.deleteTimetableEntry(entryId, profileId)
+            require(removed > 0) { "Timetable entry not found." }
+        }
+    }
+
+    suspend fun saveCourse(profileId: String, course: Course, creating: Boolean) {
+        database.withTransaction {
+            val profile = requireNotNull(dao.findProfile(profileId)) { "Select an existing profile." }
+            require(profile.editable) { "Select a personal profile to edit courses." }
+            require(!creating || dao.findCourse(course.id) == null) {
+                "A course with this code already exists. Open it to edit."
+            }
+            applyBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))))
+        }
+    }
+
+    suspend fun saveAssessment(courseId: String, assessment: Assessment) {
+        database.withTransaction {
+            val course = requireNotNull(dao.findCourse(courseId)) { "Select an existing course." }.course
+            val profile = requireNotNull(dao.findProfile(course.profileId))
+            require(profile.editable) { "Select a personal profile to edit assessments." }
+            applyBatch(AcademicBatch(profile, listOf(CourseSnapshot(course, listOf(assessment)))))
+        }
+    }
+
+    // Both fictional revisions have the same source date. Only the second publishes T2.
+    suspend fun applyDemo(batch: AcademicBatch): Boolean = database.withTransaction {
+        require(batch.profile.id in setOf(DEMO_PROFILE, BROWSER_DEMO) && batch.profile.demo)
+        require(batch.courses.map { it.course.code }.sorted() == listOf("CS301", "CSL302", "HS303"))
+        val theory = batch.courses.single { it.course.code == "CS301" }
+        val incoming = theory.assessments.single { it.key == "t2" }
+        val stored = dao.findCourse(theory.course.id)?.assessments?.find { it.key == "t2" }
+        if (stored?.publication == Publication.PUBLISHED && incoming.publication != Publication.PUBLISHED) {
+            return@withTransaction false
+        }
+        applyBatch(batch)
+        true
+    }
+
+    suspend fun removePortal(id: String) {
+        require(id.startsWith("portal-"))
+        dao.removeProfile(id)
+    }
+
+    suspend fun savePortalBatch(
+        batch: AcademicBatch,
+        readAt: Long,
+        requireCompleteRoster: Boolean = true,
+        allowFutureSlots: Boolean = false,
+    ) {
+        val commitEvent = database.withTransaction {
+            savePortalBatchLocked(
+                batch = batch,
+                readAt = readAt,
+                requireCompleteRoster = requireCompleteRoster,
+                allowFutureSlots = allowFutureSlots,
+            )
+        }
+        notifyPortalImportCommitted(commitEvent)
+    }
+
+    /**
+     * Atomically resolves the target semester for a verified, complete integrated portal import
+     * and persists all validated records (including future-dated slots when [allowFutureSlots]
+     * is true) inside one transaction.
+     *
+     * When [detectedSemester] is not in `1..12`, reuses an existing same-account semester ONLY if
+     * exactly one saved profile for [accountId] has an identical saved course-code roster;
+     * otherwise throws [UnresolvedSemesterException] without modifying Room.
+     */
+    suspend fun resolveAndSavePortalSemester(
+        accountId: String,
+        detectedSemester: Int,
+        readAt: Long,
+        incomingCodes: Set<String>,
+        allowFutureSlots: Boolean = true,
+        timetableImport: PortalTimetableImport? = null,
+        eventsImport: PortalEventsImport? = null,
+        semesterConflictMessage: String? = null,
+        buildBatch: (semester: Int) -> AcademicBatch,
+    ): AcademicBatch {
+        val (effective, commitEvent) = database.withTransaction {
+            if (semesterConflictMessage != null) {
+                throw SemesterConflictException(semesterConflictMessage)
+            }
+            timetableImport?.conflictMessage?.let { throw SemesterConflictException(it) }
+            eventsImport?.conflictMessage?.let { throw SemesterConflictException(it) }
+
+            require(accountId.matches(ACCOUNT_ID_REGEX)) { "Invalid portal account." }
+            val normalizedIncoming = incomingCodes
+                .map { it.trim().uppercase(Locale.ROOT) }
+                .filter { it.isNotEmpty() }
+                .toSet()
+            require(normalizedIncoming.size in 1..24) { "Invalid course roster." }
+
+            val dashExplicit = detectedSemester.takeIf { it in 1..12 }
+            val ttExplicit = timetableImport?.semester?.takeIf { it in 1..12 }
+            val evExplicit = eventsImport?.semester?.takeIf { it in 1..12 }
+            val explicitSemesters = listOfNotNull(dashExplicit, ttExplicit, evExplicit).distinct()
+            if (explicitSemesters.size > 1) {
+                throw SemesterConflictException(
+                    "Conflicting semester labels detected across portal pages (${explicitSemesters.joinToString()}).",
+                )
+            }
+
+            val sameAccountProfiles = dao.findAllProfiles().filter { profile ->
+                !profile.demo &&
+                    profile.isPortal &&
+                    SCOPED_PORTAL_PROFILE_REGEX.matchEntire(profile.id)?.groupValues?.get(1) == accountId
+            }
+            val exactRosterMatches = sameAccountProfiles.filter { profile ->
+                val savedCodes = dao.findCourseCodes(profile.id)
+                    .map { it.trim().uppercase(Locale.ROOT) }
+                    .toSet()
+                savedCodes.isNotEmpty() && savedCodes == normalizedIncoming
+            }
+
+            val semester = explicitSemesters.singleOrNull()?.also { resolved ->
+                if (dashExplicit == null && ttExplicit == null && evExplicit != null &&
+                    exactRosterMatches.any { it.semester != resolved }
+                ) {
+                    throw SemesterConflictException(
+                        "Calendar of Events reports Semester $resolved, which conflicts with the saved roster for this account.",
+                    )
+                }
+            } ?: run {
+                if (exactRosterMatches.size != 1) {
+                    throw UnresolvedSemesterException()
+                }
+                exactRosterMatches.single().semester
+            }
+
+            val batch = buildBatch(semester)
+            require(batch.profile.id == "portal-$accountId-$semester") {
+                "Portal profile mismatch."
+            }
+            require(batch.courses.map { it.course.code.trim().uppercase(Locale.ROOT) }.toSet() == normalizedIncoming) {
+                "Portal roster mismatch."
+            }
+
+            val ttBranch = normalizeProfileBranch(timetableImport?.branch)
+            val ttSection = normalizeProfileSection(timetableImport?.section)
+            val incomingBranch = normalizeProfileBranch(batch.profile.branch)
+            val incomingSection = normalizeProfileSection(batch.profile.section)
+            if (incomingBranch != null && ttBranch != null && !incomingBranch.equals(ttBranch, ignoreCase = true)) {
+                throw SemesterConflictException(
+                    "Branch $ttBranch on timetable conflicts with $incomingBranch on dashboard.",
+                )
+            }
+            if (incomingSection != null && ttSection != null && !incomingSection.equals(ttSection, ignoreCase = true)) {
+                throw SemesterConflictException(
+                    "Section $ttSection on timetable conflicts with $incomingSection on dashboard.",
+                )
+            }
+            val mergedBranch = ttBranch ?: incomingBranch
+            val mergedSection = ttSection ?: incomingSection
+
+            val previous = dao.findProfile(batch.profile.id)
+            if (previous?.branch != null && mergedBranch != null && !previous.branch.equals(mergedBranch, ignoreCase = true)) {
+                throw SemesterConflictException(
+                    "Branch $mergedBranch conflicts with saved branch ${previous.branch} for Semester $semester.",
+                )
+            }
+            if (previous?.section != null && mergedSection != null && !previous.section.equals(mergedSection, ignoreCase = true)) {
+                throw SemesterConflictException(
+                    "Section $mergedSection conflicts with saved section ${previous.section} for Semester $semester.",
+                )
+            }
+
+            val effectiveBranch = mergedBranch ?: previous?.branch
+            val effectiveSection = mergedSection ?: previous?.section
+            validateProfileMetadata(effectiveBranch, effectiveSection)
+            val effectiveName = if (batch.profile.name == "MSRIT" && previous != null) {
+                previous.name
+            } else {
+                batch.profile.name
+            }
+            val effective = batch.copy(
+                profile = batch.profile.copy(
+                    name = effectiveName,
+                    branch = effectiveBranch,
+                    section = effectiveSection,
+                ),
+            )
+            validateBatch(effective, allowFutureSlots)
+            val commitEvent = savePortalBatchLocked(
+                batch = effective,
+                readAt = readAt,
+                requireCompleteRoster = true,
+                allowFutureSlots = allowFutureSlots,
+            )
+            if (timetableImport != null || eventsImport != null) {
+                savePortalScheduleLocked(
+                    batch = effective,
+                    readAt = readAt,
+                    timetableImport = timetableImport,
+                    eventsImport = eventsImport,
+                )
+            }
+            effective to commitEvent
+        }
+        notifyPortalImportCommitted(commitEvent)
+        return effective
+    }
+
+    private suspend fun savePortalScheduleLocked(
+        batch: AcademicBatch,
+        readAt: Long,
+        timetableImport: PortalTimetableImport?,
+        eventsImport: PortalEventsImport?,
+    ) {
+        val profileId = batch.profile.id
+        var status = dao.findPortalSyncStatus(profileId) ?: PortalSyncStatus(profileId = profileId)
+
+        if (timetableImport != null) {
+            status = when (timetableImport.status) {
+                PortalSectionStatus.UNAVAILABLE -> {
+                    status.copy(timetableStatus = PortalSectionStatus.UNAVAILABLE)
+                }
+                PortalSectionStatus.AVAILABLE, PortalSectionStatus.PARTIAL -> {
+                    val weekRanges = resolveWeekRanges(timetableImport)
+                    val coursesByCode = batch.courses.associate {
+                        it.course.code.trim().uppercase(Locale.ROOT) to it.course.id
+                    }
+                    val existingEntries = dao.findTimetableForProfile(profileId)
+                    val existingById = existingEntries.associateBy { it.id }
+
+                    val incomingById = LinkedHashMap<String, TimetableEntry>()
+                    for (slot in timetableImport.entries) {
+                        val courseId = coursesByCode[slot.courseCode.trim().uppercase(Locale.ROOT)] ?: continue
+                        val slotDate = requireNotNull(parseSlotDateOrNull(slot.date)) {
+                            "Invalid timetable date ${slot.date}"
+                        }
+                        if (weekRanges.isNotEmpty() && weekRanges.none { (s, e) -> !slotDate.isBefore(s) && !slotDate.isAfter(e) }) {
+                            continue
+                        }
+                        val normRoom = normalizeTimetableRoom(slot.room)
+                        val normBatch = normalizeTimetableBatch(slot.batch)
+                        validateTimetableFields(
+                            dayOfWeek = slot.dayOfWeek,
+                            startMinute = slot.startMinute,
+                            endMinute = slot.endMinute,
+                            normalizedRoom = normRoom,
+                            source = EntrySource.PORTAL,
+                            normalizedDate = slot.date,
+                            normalizedBatch = normBatch,
+                        )
+                        val id = portalTimetableEntryId(
+                            profileId = profileId,
+                            courseCode = slot.courseCode,
+                            dayOfWeek = slot.dayOfWeek,
+                            startMinute = slot.startMinute,
+                            endMinute = slot.endMinute,
+                            date = slot.date,
+                            batch = normBatch,
+                        )
+                        val candidate = TimetableEntry(
+                            id = id,
+                            profileId = profileId,
+                            courseId = courseId,
+                            dayOfWeek = slot.dayOfWeek,
+                            startMinute = slot.startMinute,
+                            endMinute = slot.endMinute,
+                            room = normRoom,
+                            savedAt = readAt,
+                            source = EntrySource.PORTAL,
+                            date = slot.date,
+                            batch = normBatch,
+                        )
+                        val duplicate = incomingById[id]
+                        if (duplicate != null) {
+                            if (duplicate.room != null && candidate.room != null && duplicate.room != candidate.room) {
+                                throw SemesterConflictException(
+                                    "Conflicting room entries for ${slot.courseCode} on ${slot.date}.",
+                                )
+                            }
+                            if (duplicate.room == null && candidate.room != null) {
+                                incomingById[id] = candidate
+                            }
+                        } else {
+                            incomingById[id] = candidate
+                        }
+                    }
+
+                    val stalePortalIds = if (weekRanges.isEmpty()) {
+                        emptyList()
+                    } else {
+                        existingEntries
+                            .filter { existing ->
+                                existing.source == EntrySource.PORTAL &&
+                                    existing.id !in incomingById &&
+                                    existing.date?.let(::parseSlotDateOrNull)?.let { d ->
+                                        weekRanges.any { (s, e) -> !d.isBefore(s) && !d.isAfter(e) }
+                                    } == true
+                            }
+                            .map { it.id }
+                    }
+                    if (stalePortalIds.isNotEmpty()) {
+                        dao.deleteTimetableEntriesByIds(profileId, stalePortalIds)
+                    }
+                    val toUpsert = incomingById.values.filter { entry ->
+                        existingById[entry.id]?.copy(savedAt = 0) != entry.copy(savedAt = 0)
+                    }
+                    if (toUpsert.isNotEmpty()) {
+                        dao.upsertTimetableEntries(toUpsert)
+                    }
+
+                    val survivingPortalDates = existingEntries
+                        .asSequence()
+                        .filter { it.source == EntrySource.PORTAL && it.id !in stalePortalIds && it.id !in incomingById }
+                        .mapNotNull { it.date?.let(::parseSlotDateOrNull) }
+                        .toList()
+                    val coveredDates = survivingPortalDates +
+                        incomingById.values.mapNotNull { it.date?.let(::parseSlotDateOrNull) } +
+                        weekRanges.flatMap { listOf(it.first, it.second) }
+                    val mergedStart = coveredDates.minOrNull()?.toString() ?: timetableImport.scopeStart ?: status.timetableScopeStart
+                    val mergedEnd = coveredDates.maxOrNull()?.toString() ?: timetableImport.scopeEnd ?: status.timetableScopeEnd
+                    status.copy(
+                        timetableStatus = timetableImport.status,
+                        timetableSyncedAt = readAt,
+                        timetableScopeStart = mergedStart,
+                        timetableScopeEnd = mergedEnd,
+                    )
+                }
+            }
+        }
+
+        if (eventsImport != null) {
+            status = when (eventsImport.status) {
+                PortalSectionStatus.UNAVAILABLE, PortalSectionStatus.PARTIAL -> {
+                    status.copy(eventsStatus = eventsImport.status)
+                }
+                PortalSectionStatus.AVAILABLE -> {
+                    val existingPlans = dao.findPlansForProfile(profileId)
+                    val existingCompleted = existingPlans
+                        .filter { it.source == EntrySource.PORTAL }
+                        .associate { it.id to it.completed }
+                    val incomingPlans = LinkedHashMap<String, PlanItem>()
+                    for (ev in eventsImport.events) {
+                        val normalizedLocation = normalizePlanLocation(ev.location)
+                        validatePlanFields(
+                            title = ev.title,
+                            date = ev.date,
+                            minute = ev.minute,
+                            endMinute = ev.endMinute,
+                            normalizedLocation = normalizedLocation,
+                        )
+                        val planId = portalPlanItemId("$profileId|${ev.sourceKey}")
+                        incomingPlans[planId] = PlanItem(
+                            profileId = profileId,
+                            id = planId,
+                            kind = ev.kind,
+                            title = ev.title.trim(),
+                            date = ev.date,
+                            minute = ev.minute,
+                            courseId = null,
+                            completed = existingCompleted[planId] ?: false,
+                            source = EntrySource.PORTAL,
+                            endMinute = ev.endMinute,
+                            location = normalizedLocation,
+                        )
+                    }
+                    val staleIds = existingPlans
+                        .filter { it.source == EntrySource.PORTAL && it.id !in incomingPlans }
+                        .map { it.id }
+                    if (staleIds.isNotEmpty()) {
+                        dao.deletePlansByIds(profileId, staleIds)
+                    }
+                    val existingById = existingPlans.associateBy { it.id }
+                    val toUpsert = incomingPlans.values.filter { existingById[it.id] != it }
+                    if (toUpsert.isNotEmpty()) {
+                        dao.upsertPlans(toUpsert)
+                    }
+                    status.copy(
+                        eventsStatus = PortalSectionStatus.AVAILABLE,
+                        eventsSyncedAt = readAt,
+                        eventsStartDate = eventsImport.startDate,
+                        eventsEndDate = eventsImport.endDate,
+                    )
+                }
+            }
+        }
+
+        dao.upsertPortalSyncStatus(status)
+    }
+
+    private fun resolveWeekRanges(timetableImport: PortalTimetableImport): List<Pair<LocalDate, LocalDate>> {
+        if (timetableImport.weekRanges.isNotEmpty()) {
+            return timetableImport.weekRanges.map { (startStr, endStr) ->
+                val start = requireNotNull(parseSlotDateOrNull(startStr)) { "Invalid week start $startStr" }
+                val end = requireNotNull(parseSlotDateOrNull(endStr)) { "Invalid week end $endStr" }
+                require(!end.isBefore(start)) { "Invalid week range $startStr..$endStr" }
+                start to end
+            }
+        }
+        val scopeStart = timetableImport.scopeStart?.let(::parseSlotDateOrNull)
+        val scopeEnd = timetableImport.scopeEnd?.let(::parseSlotDateOrNull)
+        if (scopeStart != null && scopeEnd != null && !scopeEnd.isBefore(scopeStart)) {
+            return listOf(scopeStart to scopeEnd)
+        }
+        return timetableImport.entries
+            .mapNotNull { slot -> parseSlotDateOrNull(slot.date)?.let(::weekStartFor) }
+            .distinct()
+            .map { start -> start to start.plusDays(6) }
+    }
+
+    suspend fun savePortal(batch: AcademicBatch, readAt: Long) {
+        val commitEvent = database.withTransaction {
+            savePortalLocked(batch, readAt, allowFutureSlots = false)
+        }
+        notifyPortalImportCommitted(commitEvent)
+    }
+
+    private suspend fun savePortalBatchLocked(
+        batch: AcademicBatch,
+        readAt: Long,
+        requireCompleteRoster: Boolean,
+        allowFutureSlots: Boolean,
+    ): PortalImportCommitEvent {
+        require(batch.profile.isPortal && !batch.profile.demo)
+        if (allowFutureSlots) {
+            require(SCOPED_PORTAL_PROFILE_REGEX.matches(batch.profile.id)) {
+                "Future attendance slots require a verified portal account profile."
+            }
+        }
+        if (requireCompleteRoster) {
+            val incomingCodes = batch.courses.map { it.course.code }.toSet()
+            val missingCodes = dao.findCourseCodes(batch.profile.id)
+                .filterNot { it in incomingCodes }
+                .sorted()
+            require(missingCodes.isEmpty()) {
+                "Previously saved course(s) missing from semester read (${missingCodes.joinToString()}). No courses changed."
+            }
+        }
+        return savePortalLocked(batch, readAt, allowFutureSlots)
+    }
+
+    private suspend fun savePortalLocked(
+        batch: AcademicBatch,
+        readAt: Long,
+        allowFutureSlots: Boolean,
+    ): PortalImportCommitEvent {
+        require(batch.profile.isPortal && !batch.profile.demo)
+        if (allowFutureSlots) {
+            require(SCOPED_PORTAL_PROFILE_REGEX.matches(batch.profile.id)) {
+                "Future attendance slots require a verified portal account profile."
+            }
+        }
+        require(readAt in (clock.millis() - 900_000)..(clock.millis() + 10_000)) { "Preview expired. Read again before saving." }
+        require(batch.courses.size in 1..24)
+        for (row in batch.courses) {
+            val before = dao.findCourse(row.course.id)
+            if (before != null) {
+                val complete = before.course.name == row.course.name &&
+                    (before.course.finalCie == null || row.course.finalCie != null) &&
+                    before.assessments.all { old -> row.assessments.any {
+                        it.key == old.key && (old.marks == null || it.marks != null)
+                    } } && before.slots.all { old -> row.slots.any {
+                        it.date == old.date && it.startMinute == old.startMinute && it.endMinute == old.endMinute
+                    } }
+                require(complete) { "A previous record is missing. No courses changed." }
+                if (before.course.copy(savedAt = 0) == row.course &&
+                    before.slots.toSet() == row.slots.toSet() && before.assessments.toSet() == row.assessments.toSet())
+                    continue
+                require(readAt >= before.course.savedAt) { "A newer course is already saved." }
+            }
+        }
+        // A later dashboard may omit its name, branch, or section label. Preserve previously
+        // verified values only for this exact account and semester.
+        val previous = dao.findProfile(batch.profile.id)
+        val effective = if (previous == null) {
+            batch
+        } else {
+            batch.copy(
+                profile = batch.profile.copy(
+                    name = if (batch.profile.name == "MSRIT") previous.name else batch.profile.name,
+                    branch = batch.profile.branch ?: previous.branch,
+                    section = batch.profile.section ?: previous.section,
+                ),
+            )
+        }
+        validateBatch(effective, allowFutureSlots)
+        val existingCodes = dao.findCourseCodes(effective.profile.id)
+        val trackedCourseIds = (existingCodes.map { courseKey(effective.profile.id, it) } +
+            effective.courses.map { it.course.id }).distinct()
+        val beforeCourses = trackedCourseIds.mapNotNull { dao.findCourse(it) }
+        val hadAnyPortalProfilesBefore = dao.findAllProfiles().any { !it.demo && it.isPortal }
+        upsertBatchLocked(effective)
+        val committedCourses = trackedCourseIds.mapNotNull { dao.findCourse(it) }
+        val dbPath = runCatching { database.openHelper.writableDatabase.path }.getOrNull()
+        val dbName = runCatching { database.openHelper.databaseName }.getOrNull()
+        return PortalImportCommitEvent(
+            profileId = effective.profile.id,
+            semester = effective.profile.semester,
+            isFirstImport = beforeCourses.isEmpty(),
+            hadAnyPortalProfilesBefore = hadAnyPortalProfilesBefore,
+            beforeProfile = previous,
+            beforeCourses = beforeCourses,
+            committedBatch = effective,
+            committedCourses = committedCourses,
+            readAt = readAt,
+            committedAt = clock.millis(),
+            clock = clock,
+            database = database,
+            databasePath = dbPath,
+            databaseName = dbName,
+        )
+    }
+
+    private suspend fun notifyPortalImportCommitted(event: PortalImportCommitEvent) {
+        val hook = importCommitHook ?: defaultImportCommitHook ?: return
+        try {
+            hook.onPortalImportCommitted(event)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Post-commit history/notification hooks must never abort a committed portal save.
+        }
+    }
+
+    suspend fun applyBatch(batch: AcademicBatch) {
+        validateBatch(batch, allowFutureSlots = false)
+        database.withTransaction {
+            upsertBatchLocked(batch)
+        }
+    }
+
+    private fun validateBatch(batch: AcademicBatch, allowFutureSlots: Boolean) {
+        val profile = batch.profile
+        require(profile.name.isNotBlank() && profile.name.length <= 60) { "Enter a name up to 60 characters." }
+        require(profile.semester in 1..12) { "Enter a semester from 1 to 12." }
+        validateProfileMetadata(profile.branch, profile.section)
+        require(profile.demo == (profile.id in setOf(DEMO_PROFILE, BROWSER_DEMO)))
+        require(batch.courses.distinctBy { it.course.id }.size == batch.courses.size) {
+            "The same course appears more than once."
+        }
+        batch.courses.forEach { validateCourse(profile.id, it, LocalDate.now(clock), allowFutureSlots) }
+    }
+
+    private suspend fun upsertBatchLocked(batch: AcademicBatch) {
+        val profile = batch.profile
+        if (dao.findProfile(profile.id) != profile) dao.upsertProfile(profile)
+        for (snapshot in batch.courses) {
+            val course = snapshot.course
+            val previous = dao.findCourse(course.id)
+            val newMarks = snapshot.assessments.filter { item ->
+                previous?.assessments?.firstOrNull { it.key == item.key } != item
+            }
+            val newSlots = snapshot.slots.filter { item ->
+                previous?.slots?.firstOrNull {
+                    it.date == item.date && it.startMinute == item.startMinute && it.endMinute == item.endMinute
+                } != item
+            }
+            if (previous?.course?.copy(savedAt = 0) != course.copy(savedAt = 0) ||
+                newMarks.isNotEmpty() || newSlots.isNotEmpty()
+            ) {
+                dao.upsertCourse(course.copy(savedAt = clock.millis()))
+                if (newMarks.isNotEmpty()) dao.upsertAssessments(newMarks)
+                if (newSlots.isNotEmpty()) dao.upsertSlots(newSlots)
+            }
+        }
+    }
+}
+
+internal fun validateCourse(
+    profileId: String,
+    snapshot: CourseSnapshot,
+    today: LocalDate,
+    allowFutureSlots: Boolean = false,
+) {
+    val course = snapshot.course
+    require(course.profileId == profileId && course.id == courseKey(profileId, course.code))
+    require(course.code.matches(Regex("[A-Z0-9][A-Z0-9./_-]{0,23}"))) {
+        "Use up to 24 letters, digits, periods, slashes, dashes or underscores in the course code."
+    }
+    require(course.name.isNotBlank() && course.name.length <= 100) { "Enter a course name up to 100 characters." }
+    val counts = listOfNotNull(course.present, course.absent, course.conducted)
+    require(counts.all { it in 0..10_000 }) { "Class counts must be between 0 and 10,000." }
+    course.conducted?.let { total ->
+        val recorded = (course.present ?: 0) + (course.absent ?: 0)
+        require(recorded <= total && (course.present == null || course.absent == null || recorded == total)) {
+            "Check the class counts. Present plus absent must match conducted when all three are entered."
+        }
+    }
+    require(course.reportedPercent == null || course.reportedPercent in 0.0..100.0) {
+        "Reported attendance must be between 0 and 100 percent."
+    }
+    require(course.threshold > 0 && course.threshold <= 100) { "The attendance requirement must be above 0 and at most 100 percent." }
+    validateScore(course.finalCie, course.maxCie)
+
+    require(snapshot.assessments.distinctBy { it.key }.size == snapshot.assessments.size) {
+        "The same assessment appears more than once."
+    }
+    snapshot.assessments.forEach {
+        require(it.courseId == course.id && it.key.isNotBlank())
+        require(it.label.isNotBlank() && it.label.length <= 60) { "Enter an assessment label up to 60 characters." }
+        require(it.category.isNotBlank() && it.category.length <= 40) { "Enter a category up to 40 characters." }
+        require((it.publication == Publication.PUBLISHED) == (it.marks != null)) {
+            "Enter marks for published assessments and leave marks blank for other states."
+        }
+        validateScore(it.marks, it.maximum)
+        validateScore(it.average, it.maximum)
+    }
+
+    require(snapshot.slots.distinctBy { Triple(it.date, it.startMinute, it.endMinute) }.size == snapshot.slots.size) {
+        "The same class slot appears more than once."
+    }
+    snapshot.slots.forEach {
+        require(it.courseId == course.id)
+        require(it.startMinute in 0..1439 && it.endMinute in (it.startMinute + 1)..1440)
+        require(SLOT_DATE_REGEX.matches(it.date)) { "Invalid class date." }
+        val slotDate = LocalDate.parse(it.date)
+        require(slotDate.year in 1900..2100) { "Class date out of range." }
+        if (!allowFutureSlots) {
+            require(slotDate <= today) { "Class dates cannot be in the future." }
+        }
+    }
+}
+
+private fun validateScore(score: Double?, maximum: Double?) {
+    require(maximum == null || maximum.isFinite() && maximum > 0) { "Maximum marks must be greater than zero." }
+    require(score == null || score.isFinite() && score >= 0 && (maximum == null || score <= maximum)) {
+        "Marks must be zero or greater and within the entered maximum."
+    }
+}
