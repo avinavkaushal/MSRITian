@@ -1,5 +1,9 @@
 # Changes
 
+## Repository cleanup
+
+- Moved the portal reader and fixture checks into the Android app module. Retired standalone browser prototypes and the Profile preview. Android version remains 1.0.12.
+
 ## 2026-12-13 · Phase 0
 
 - Reviewed the public portal, institute SIS description and available integration guidance. Recorded a no-go for live retrieval.

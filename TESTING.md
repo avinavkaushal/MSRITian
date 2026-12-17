@@ -1,5 +1,16 @@
 # Testing MSRITian
 
+## Current local checks
+
+Run from the repository root with Node.js, the Android SDK and the Android Studio JDK.
+
+```sh
+node --test app/src/test/js/*.mjs
+./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
+```
+
+The instrumentation APK packages synthetic pages under `assets/synthetic/`. The production APK must contain the two portal scripts and the release manifest without synthetic pages. Assembling instrumentation tests does not run them on a device. Historical results below refer to the builds available at the time.
+
 ## Recorded Phase 0 checks · 13 December 2026
 
 | Check | Observed result |
@@ -62,176 +73,11 @@ API 37 emulator, fictional assets only. A fresh connect read the dashboard and s
 Installed and cold-launched 0.2.2 on the Galaxy A52s. Official sign-in, authenticated reading, operator permission and real session expiry are outside the synthetic trial. The demo session ends on process death; this models a reconnect case and does not predict real portal behavior.
 Cancelling an in-progress refresh through the emulator UI preserved the previous successful sync timestamp.
 
-## 0.3.1 browser handoff · 13 December 2026
-
-The Galaxy A52s participant reported a browser-only HTTP 403 on the embedded pilot. No authenticated import was verified. After USB reconnection, adb installed the update on the Galaxy A52s, confirmed version 0.3.1 (6) and reported a successful cold launch.
-
-Gradle assembled both APKs and lint finished with 0 errors and 11 warnings. SDK tools verified the debug signature, version 0.3.1 (6) and absence of INTERNET permission in `app/build/outputs/apk/debug/app-debug.apk`. All three instrumentation tests passed on the API 37 emulator. In airplane mode, a cold launch followed by tapping **Open portal in browser** dispatched https://parents.msrit.edu/newparents/ to Chrome. This check covered browser dispatch only. Page loading, login and physical haptics were untested.
-
-## Browser handoff experiment · 13 December 2026
-
-Debug APK at `app/build/outputs/apk/debug/app-debug.apk`. No release receiver. API 37 Pixel emulator, three instrumentation tests passed, debug lint 0 errors and 12 warnings including a hardcoded debug button. Chrome control handed off the exact synthetic text via Android Sharesheet. The debug dialog showed Demo received. An unrelated text intent showed Unrecognized share. Neither stores data. Galaxy unavailable via USB. Firefox and live portal untested.
-
-For historical extension versions 0.1 and 0.2 only, run `python3 -m http.server 8766 --bind 127.0.0.1 --directory lab/firefox` and `adb reverse tcp:8766 tcp:8766`. Chrome control uses http://127.0.0.1:8766/semester.html?control with page-owned JavaScript. For the separate Firefox test load the local development extension from lab/firefox/extension and open http://127.0.0.1:8766/semester.html without the query. For extension 0.2, choose Share original or Share revision then MSRITian demo. Stop the server and remove the reverse mapping after testing.
-
-Galaxy follow-up · Firefox 162.0 was installed. The debug APK update succeeded. Firefox requested the local control page and script over USB, both returning HTTP 200. The extension passed web-ext lint with zero warnings and errors after adding the extension ID and data collection declaration. The control page runs without an extension. Mozilla's temporary Android runner restarts Firefox, so schedule that test with the participant after ending any private session.
-
-The participant selected MSRITian demo from the Firefox control and reported “Demo received.” ADB confirmed the receiver in front and the exact success label on the Galaxy. The fixed sample includes a published zero and a pending test. No database writes. All three synthetic script tests passed with `node --test lab/firefox/share.test.mjs`.
-
-Extension-only trial · On the same Galaxy, Mozilla web-ext temporarily installed the local extension after user approval. The USB reverse mapping had to be restored. The participant reported a second successful receipt. Verified the Firefox page showed both the local semester URL without the control query and the share completion message. The browser was restarted to unload the temporary extension. The USB mappings and local test server were stopped. No real portal transfer or durable extension install tested.
-
-## 0.3.2 multi-course handoff · 13 December 2026
-
-Debug APK at `app/build/outputs/apk/debug/app-debug.apk`. Gradle assembled both APKs. Android lint reported 0 errors and 11 warnings. Four Android instrumentation tests passed on the Galaxy A52s, including rejection of incomplete, duplicate-code, altered and stale input, replay, correction and reopening a separate test database. Three Node tests passed and web-ext lint reported zero errors and warnings.
-
-Firefox 162.0 ran temporary extension 0.2 on the local page. The participant reported the three-course preview after sharing the revision. The dashboard was foregrounded before the automated save tap, so the tap itself was not observed. After force-stopping MSRITian and cold launching, Marks displayed three demo courses, 26/30, 27/30, 0/10, 47/50 and 31/40. The phone stayed online. A previously saved demo can contain the same records. The isolated Room test establishes the write and reopen behavior. The temporary extension was unloaded and both USB mappings and the test server stopped. No actual academic records were requested.
-
-## 0.3.3 Firefox multi-page lab · 13 December 2026
-
-Built and installed `app/build/outputs/apk/debug/app-debug.apk` on the Galaxy A52s. Android lint reported 0 errors and 11 warnings. Four instrumentation tests passed. Mozilla web-ext lint passed without warnings. All three tests in `node --test lab/firefox/share.test.mjs` passed, including failed fourth-page retrieval after an earlier complete read.
-
-For the local fixture run `python3 lab/firefox/server.py`, temporarily load lab/firefox/extension in Firefox for Android with Mozilla web-ext, then run `adb reverse tcp:8766 tcp:8766`. Loading the development extension restarts Firefox. Open http://127.0.0.1:8766/courses.html in Firefox. Choose Read revision, Share semester, MSRITian demo, Save demo semester and Open dashboard. The server reported HTTP 200 for the dashboard and six details. Observed the 28.5 preview and “Synced 3 courses”. Force-stopped MSRITian and cold launched. Marks showed 26/30, 28.5/30, 0/10 and both final CIE values (47/50, 31/40). The phone stayed online. The temporary extension, port mappings and server were stopped after testing. No portal pages were accessed.
-
-## Firefox layout check · 13 December 2026
-
-Mozilla web-ext temporarily installed lab/firefox/layout v0.1 on the USB Galaxy A52s with Firefox 162.0. The installed Android build remained 0.3.3. web-ext lint reported no warnings or errors. All five Node tests passed with `node --test lab/firefox/layout.test.mjs lab/firefox/share.test.mjs`. The new synthetic tests exercise output tokenization, user activation, login and denial cases, and the origin check. No automated browser inspection of signed-in academic pages.
-
-## 0.4.0-pilot · one-course Firefox test
-
-The debug APK at `app/build/outputs/apk/debug/app-debug.apk` was updated on the Galaxy A52s. Gradle build and lint passed with 0 errors and 11 warnings. Six instrumentation tests passed, including synthetic encrypted import, tampering, replay, correction, partial refresh rejection, database reopening and deletion. All eleven tests (including stopping at a simulated HTTP 403 before requesting CIE) in `node --test lab/firefox/*.test.mjs` passed. Mozilla web-ext lint passed for the pilot and paired build. The development tool restarted Firefox 162.0 with the temporary pilot. The developer port forwarding was removed before sign-in. No authenticated UI was captured.
-
-Pairing uses the public key generated by PortalImportTest.encryptedHandoffAndTampering under the app UID. Run `python3 lab/firefox/pair.py` with the connected development device to create an unpacked temporary directory, then use Mozilla web-ext for Android on that directory. Do not publish paired builds. The pilot is not installed permanently. The unpaired source manifest is for development only.
-
-Live result · The participant reported “Saved and correct” after the one-course flow on the A52s. This is a participant check. No private values were independently inspected. The pilot was left loaded in Firefox for this session. Real-record offline reopening, other grading schemes, semester-wide import and persistence after browser restart remain untested.
-
-## 0.4.1-pilot · semester sync
-
-Built and installed `app/build/outputs/apk/debug/app-debug.apk` on the Galaxy A52s. Seven Android instrumentation tests passed, including duplicate replay and rollback when a later course lacks a previously saved record. Android lint reported 0 errors and 11 warnings. All 13 tests passed with `node --test lab/firefox/*.test.mjs`. Synthetic tests verify sequential requests, one complete encrypted handoff, cancellation and no partial handoff after rejection. Paired extension 0.2 passed web-ext lint and loaded temporarily in Firefox. Debugger port forwarding was removed before sign-in.
-
-Live attempt with extension 0.2 · The participant reported the generic Encryption failure after course 10 of 10. That label covered semester estimation, cryptographic operations and Base64 encoding. No share was offered. The exact failure was not identified. Extension 0.3 removes large argument lists in the Base64 encoder, does a 64 KiB synthetic encryption check before multi-course reads and distinguishes failure stages without exposing data. An encrypted 10-course synthetic payload over 80 KB round-tripped in Node. The paired extension passed lint and was temporarily installed on the same Galaxy.
-
-Live attempt with extension 0.3 · The participant reported the native receiver's generic verification failure after sharing. The error cannot distinguish truncation, decryption failure, expiry or invalid fields. No batch was saved.
-
-## 0.4.2-pilot · compressed transfer
-
-Installed `app/build/outputs/apk/debug/app-debug.apk` on the Galaxy A52s. Seven Android tests passed including encrypted gzip decoding of ten synthetic courses, rejection of truncated or tampered input and transactional storage. All 13 Node tests passed. A separate ten-course synthetic message with 800 attendance rows encrypted by the JavaScript implementation was sent to the installed receiver via an explicit Android share intent. The preview opened and was dismissed without saving. This isolates the native receiver and excludes the Firefox Sharesheet from this particular test. Extension 0.4 passed web-ext lint and was temporarily installed, then the debugging forward was removed.
-
-The participant reported “Course 1 · future slot” in the live Android preview. This attempt reached course validation and no incoming courses were saved. No private dates were collected.
-
-## 0.4.3-pilot · date review
-
-Android update only. Installed `app/build/outputs/apk/debug/app-debug.apk` on the Galaxy A52s without restarting Firefox. All eight Android tests passed, including past and future slots, all-future counts, malformed time rejection and preservation of the reported percentage. Android lint reported 0 errors and 11 warnings. All 13 Node tests passed. The paired Firefox extension remains at 0.4.
-
-Live result · The participant confirmed “All 10 saved correctly” after the Android update and private review. No academic data or screenshots were collected. Real-record restart, a second full refresh and extension persistence were not tested.
-
-## 0.5.0-pilot · app-initiated sync
-
-Debug APK at `app/build/outputs/apk/debug/app-debug.apk`. Debug compilation, release Kotlin compilation, lint (0 errors, 17 warnings) and installation on the Galaxy A52s succeeded. A first vault test used the instrumentation package's storage context and failed to persist there. The corrected test uses a separate synthetic preference file and key alias in the target test process. Ten Android tests passed, including local framing and synthetic vault encryption. Sixteen Node tests passed, including a simulated paired exchange, tab scoping and visible USN and date selector autofill with synthetic values. These are component checks. The Mozilla validator accepted paired extension 0.5. The first installation timed out on debugger discovery and the retry loaded the temporary extension. Debugging port forwarding was closed before user entry.
-
-## 0.5.1-pilot · Firefox form update
-
-The participant reported that 0.5.0 filled all four visible fields identically to manual entry, but login failed until a page refresh and manual entry. The cause was not independently observed. Public form markup was unavailable from the build host. No credentials, field values, authenticated UI, or login submissions were inspected.
-
-Installed `app/build/outputs/apk/debug/app-debug.apk` on the Galaxy A52s. The 0.5.1 pilot cold launched. Debug and release Kotlin compilation passed. Android lint reported 0 errors and 17 warnings. All ten instrumentation tests passed including case-preserving edits without losing pairing. All 18 Node tests passed, including dependent selector rebuilds, field ordering and detection of a field reset. Mozilla web-ext lint passed and the paired 0.5.1 extension was temporarily installed. USB debugger forwarding was removed before sign-in.
-
-Participant result · After the 0.5.1 private sign-in test, Firefox displayed “Return to MSRITian to review your semester.” This is the paired success response with saved=false. It confirms automatic retrieval and delivery to the native review stage. It does not establish an automatic save, the reason for review, or the precise cause of the previous login failure.
-
-## Firefox companion 0.5.2
-
-Extension-only change with Android 0.5.1-pilot left installed. All 20 Node tests passed including saved and review handoffs, replay, wrong-tab, wrong-origin and failed acknowledgement cases. Mozilla lint passed for source and paired build. Temporarily installed on Galaxy A52s Firefox 162.0 and removed debugger port forwarding. The participant reported returning to MSRITian automatically. No private page inspection was used.
-
-## GeckoView lab · synthetic only
-
-From the repository root with the Android SDK and Android Studio JDK configured, run `./gradlew -p geckolab assembleDebug lintDebug`. The ARM64 debug APK is `geckolab/build/outputs/apk/debug/geckolab-debug.apk`. On an isolated ARM64 emulator run
-
-```sh
-adb -e install -r geckolab/build/outputs/apk/debug/geckolab-debug.apk
-adb -e shell am start -S -n dev.msritian.geckolab/.ProbeActivity
-```
-
-Expect a fictional table and a native PASS for zero, pending and 28.5. Repeat the launch after force stop. The random loopback port serves the test page once. Marks travel via GeckoView native messaging. No portal or Room writes are part of this check.
-
-14 December · Temporary status-only Gecko Lab build at `/private/tmp/msrit-status/build/outputs/apk/debug/geckolab-debug.apk`, separate package dev.msritian.statuscheck. Verify a local synthetic 403 before the one requested public navigation. Cancel at response headers. No sign-in or data retrieval.
-
-## GeckoView private rendering test · 14 December 2026
-
-Temporary private GeckoView browser test APK built offline with the project wrapper and `geckolab` Gradle configuration at `/private/tmp/msrit-geckoprivate/build/outputs/apk/debug/geckoprivate-debug.apk` (separate package `dev.msritian.geckoprivate`, `206M`). Offline `assembleDebug` and `lintDebug` passed (`0` errors, `3` manifest/ABI warnings; `0` source warnings).
-
-- Safeguards: private session (`usePrivateMode(true)`), `FLAG_SECURE`, default browser identity, fixed `https://parents.msrit.edu/newparents/` URL and navigation allowlist (`HTTPS_ONLY`, external navigation, new windows, and external downloads blocked), zero extensions, zero scripting or page-content inspection, zero logging, autofill and backups disabled, `PromptDelegate` for native choice/dialog controls without credential prompts, and no retries.
-- Install/launch status: blocked before installation because no Android device was attached over USB/ADB (`adb devices -l` returned empty). When the Galaxy A52s is connected, install without modifying existing apps and launch `.PrivateBrowserActivity` for owner-only public rendering and manual sign-in confirmation:
-
-```sh
-adb -d install /private/tmp/msrit-geckoprivate/build/outputs/apk/debug/geckoprivate-debug.apk
-adb -d shell am start -S -n dev.msritian.geckoprivate/.PrivateBrowserActivity
-```
-
-14 December follow-up · ADB reconnected to the Galaxy A52s. Installation of Gecko Private Test on the primary profile succeeded. Android reported a successful cold launch and the process remained alive after three seconds. Page rendering and manual sign-in await owner confirmation. No screen or session data inspected.
-
-14 December · Choice prompt regression. Updated private APK at `lab/geckoprivate/build/outputs/apk/debug/geckoprivate-debug.apk`. Separate temporary synthetic test APK at `/private/tmp/msrit-choice-test/build/outputs/apk/debug/geckoprivate-debug.apk` uses a local Alpha/Beta select to exercise three selections and cancellation.
-
-Build with `./gradlew --offline -p lab/geckoprivate assembleDebug lintDebug`. Build passed with zero lint errors and three warnings. The Galaxy A52s synthetic test completed three alternating selections and cancellation with the dialog closed after each. Removed the temporary synthetic test package.
-
-Galaxy A52s reconnected. Updated Gecko Private Test in place and Android confirmed a successful cold launch. USB disconnected before the follow-up process check.
-On reconnection the updated app process was still running.
-
-## GeckoView integration phase 1 · private synthetic bridge
-
-Use the repository root, Android Studio JDK, Android SDK and an isolated ARM64 emulator (API 34 or newer). The standalone app is **Gecko Private Bridge**. It launches a fictional table automatically. It needs no credentials, portal session, Firefox setup or dashboard data.
-
-```sh
-node --test lab/geckoprivatebridge/src/test/js/read.test.mjs
-./gradlew --offline -p lab/geckoprivatebridge assembleDebug assembleDebugAndroidTest testDebugUnitTest lintDebug
-adb -e install -r lab/geckoprivatebridge/build/outputs/apk/debug/geckoprivatebridge-debug.apk
-adb -e install -r lab/geckoprivatebridge/build/outputs/apk/androidTest/debug/geckoprivatebridge-debug-androidTest.apk
-adb -e shell am instrument -w dev.msritian.geckoprivatebridge.test/androidx.test.runner.AndroidJUnitRunner
-adb -e shell am start -W -S -n dev.msritian.geckoprivatebridge/.PrivateBridgeActivity
-```
-
-Repeat the last command for a second cold launch. Expect **PASS · Private bridge received 0, pending and 28.5** on both launches. The instrumentation check also verifies private mode, secure window and disabled autofill. For physical confirmation install only the debug app APK on the target phone, open Gecko Private Bridge twice with a force stop between runs, and report the status text only.
-
-For negative checks, build disposable copies of the lab with one change to the bundled fixture per copy. Replace 28.5 with 29, then separately replace the empty cell with invalid text. Both should display **FAIL · Unexpected fixture payload**. Restore the unmodified build before confirming PASS.
-
-14 December 2026 · Pixel 6 API 37 ARM64 emulator with GeckoView 162 and extension 1.1. Both negative builds displayed the expected failure. The restored debug APK passed instrumentation and two cold launches. Three Node tests and four JVM tests passed. Lint reported zero errors and two warnings for the ARM64-only build and missing launcher icon.
-
-14 December 2026 · Installed the signed debug app APK on the primary profile of the Galaxy A52s (SM-A528B, API 34, ARM64). Both force-stopped launches reported COLD and the native bridge_status read **PASS · Private bridge received 0, pending and 28.5** each time. Instrumentation and modified fixtures were tested only on the emulator. No portal access.
-
-## GeckoView integration phase 2 · one-course acceptance plan
-
-Run fictional data checks first. Verify exact zero and pending marks, fractional scores, maxima, published final, reported percentage and attendance slots. Confirm that cancelling preview leaves storage unchanged. Test duplicate replay, correction, invalid input, partial failure and reopening the saved record without the network. Exercise denial, expiry and rate limiting with synthetic responses only.
-
-For the live check, the participant completes sign-in and verification manually, selects one course and compares the native preview against the portal before saving. Reopen the saved course offline. Report only whether the preview matched and the save and reopen succeeded. Do not collect screenshots, recordings, UI dumps, logs, credentials or academic values from the live session. Stop on rejection and do not retry automatically. Semester testing follows a successful one-course check.
-
-### Phase 2 standalone build and emulator checks
-
-Use the Android Studio JDK and Android SDK from the repository root. The standalone ARM64 APK is `lab/geckocourse/build/outputs/apk/debug/geckocourse-debug.apk` (Gecko Course Lab). Install the instrumentation APK only on a dedicated emulator. The tests use separate test-prefixed databases.
-
-```sh
-node --test lab/geckocourse/src/test/js/*.mjs
-./gradlew --offline -p lab/geckocourse testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug
-adb -e install -r lab/geckocourse/build/outputs/apk/debug/geckocourse-debug.apk
-adb -e install -r lab/geckocourse/build/outputs/apk/androidTest/debug/geckocourse-debug-androidTest.apk
-adb -e shell am instrument -w dev.msritian.geckocourse.test/androidx.test.runner.AndroidJUnitRunner
-```
-
-Run the entire suite in one process to cover repeated browser sessions. For the phone check use only Gecko Course Lab. Choose Open live portal, complete sign-in manually, select a course and tap Read course. Check the course, semester, attendance and marks. Discard if anything differs. Save course writes only to this lab’s live database. Verify the record in Saved live after reopening offline.
-
-14 December 2026 · Bundled extension 2.2. Offline build and signature verification passed. The packaged scripts matched source. All 28 Node tests across Firefox and both GeckoView bridges, 6 course policy JVM tests and 3 course instrumentation tests passed. The Pixel 6 API 37 ARM64 emulator ran all three in one invocation. Lint reported zero errors and two warnings for the launcher icon and ARM64-only target. The Room schema matched the main app. Installed only the standalone debug APK on the Galaxy A52s (Android 14, ARM64) and confirmed a cold launch and running process. Live authentication and one-course comparison remain manual. No semester retrieval tested.
-
-### Phase 2 semester acceptance checks
-
-Use the standalone lab build and emulator commands above. Start with a saved fictional course, expand to the complete semester and compare every course after reopening. Check published zeroes, missing marks, differing maxima, finals, attendance times and reported percentages. A duplicate must preserve saved timestamps. A correction must update the intended records only. Exercise incomplete and duplicate rosters, a missing previously saved course, a failure after an earlier course succeeds, cancellation and future-date review. None may cause an unconfirmed or partial save.
-
-For the Galaxy update, preserve the installed package and its data. Never uninstall or clear storage to resolve an update failure. After manual sign-in, compare the detected count with the dashboard and check every course in the preview before confirming the semester. Reopen offline and verify the same course list. Report only the outcome and any non-sensitive error category.
-
-14 December 2026 · Semester build at `lab/geckocourse/build/outputs/apk/debug/geckocourse-debug.apk`, bundled extension 2.4. The first Android run found a test checking the spinner before its selection callback and an ignored duplicate-roster error before port connection. Corrected both. The final Pixel 6 API 37 ARM64 emulator run passed all 6 instrumentation tests in 46.6 seconds. All 9 JVM tests and 34 Node tests (11 course lab, 3 private bridge, 20 Firefox) passed, including response-body timeout coverage. Lint reported zero errors and two existing warnings for the launcher icon and ARM64-only build. Verified the APK signature, all 25 packaged assets and unchanged Room schema. The Galaxy disconnected before the update could be installed.
-
-Galaxy A52s follow-up · Installed the semester APK in place on the primary profile without uninstalling or clearing data. The installed APK SHA-256 matched the signed debug build with extension 2.4. No live records inspected.
-
 ## GeckoView integration phase 3 · acceptance plan
 
-Build the main APK at `app/build/outputs/apk/debug/app-debug.apk` with the project wrapper. Check debug and instrumentation assembly, release compilation, lint, synthetic extension tests and the Room schema. Run instrumentation on a dedicated emulator only. Confirm that an upgrade from 0.5.1-pilot preserves existing fictional records. Exercise the dashboard entry with and without a selected profile. Verify that cancellation, rejection and incomplete reads leave the selected records unchanged. Confirm that saving once returns to the correct native profile and that its records reopen offline. Check the Firefox fallback and separate external-browser study entry.
+Build the main APK at `app/build/outputs/apk/debug/app-debug.apk` with the project wrapper. Check debug and instrumentation assembly, release compilation, lint, synthetic extension tests and the Room schema. Run instrumentation on a dedicated emulator only. Confirm that an upgrade from 0.5.1-pilot preserves existing fictional records. Exercise the dashboard entry with and without a selected profile. Verify that cancellation, rejection and incomplete reads leave the selected records unchanged. Confirm that saving once returns to the correct native profile and that its records reopen offline. Check the separate external-browser study entry.
 
-For the Galaxy A52s install the signed main APK as an update without clearing data. The package ID is dev.acadence.sessioncheck. Preserve Gecko Course Lab while its live semester is needed. It has independent storage. Check the integrated flow with the participant without inspecting authenticated screens or private records.
+For the Galaxy A52s install the signed main APK as an update without clearing data. The package ID is dev.acadence.sessioncheck. Check the integrated flow with the participant without inspecting authenticated screens or private records.
 
 14 December 2026 · MSRITian 0.6.0 (15), ARM64 debug APK at `app/build/outputs/apk/debug/app-debug.apk` (231 MiB). Debug and instrumentation assembly, release Kotlin compilation, release asset merge and debug lint passed. Lint reported 0 errors and 18 warnings. The Room schema matched 0.5.1-pilot. All 34 JavaScript checks and 9 course lab JVM tests passed. The standalone course lab also built after a clean rebuild.
 
@@ -371,13 +217,9 @@ Debug APK `app/build/outputs/apk/debug/app-debug.apk`. The project wrapper built
 
 ## Phases 7 & 8 · Portal timetable and Calendar of Events · 15 December 2026
 
-- **Generated APKs**: Debug app APK at `app/build/outputs/apk/debug/app-debug.apk` (`SHA-256: 33822484132898f64a091cac68474fcb304639f77d90ebc64c41da3f5ad0118e`, `apksigner verify` passed) and standalone lab debug APK at `lab/geckocourse/build/outputs/apk/debug/geckocourse-debug.apk` (`SHA-256: ad62ec86ec4d7f81412843ea379d7f7e4c32`). Bundled extension `parse.js` (`bcb36d3e0e65`) and `bridge.js` (`6003f5ce05e8`) in `app/build/generated/extensionAssets/extension/` matched `lab/geckocourse/src/main/assets/extension/` byte-for-byte.
 - **Pre-existing merge stabilization**: Restored missing resources/stubs on `main` needed for Kotlin compilation without altering later-phase logic (`parseCustomAttendanceTarget` and `EntrySource`/`formatTimeMinute` imports in `HomeScreen.kt`, `DashboardModel.sharedDatabase`, and `phase10_history.xml` + `ic_academic_history.xml` for `AcademicChangeRuntime.kt`).
-- **Node JS checks**: `node --test lab/geckocourse/src/test/js/*.mjs lab/geckoprivatebridge/src/test/js/*.mjs lab/firefox/*.test.mjs` passed 48/48 tests (0 failed, 0 skipped), covering removal of admission-year/month semester estimation, explicit `branch`/`semester`/`section` headers (inline, ordinal, and split table cells), overlapping-scheme exact code matching, faculty vs room/batch parsing, slot room conflicts, COE banners/ordinal titles/ranges/year rollover/grid & legend exclusion, `"Calendar of Events"` dashboard link isolation, partial parses, and bounded depth-1 timetable pagination.
-- **JVM & static build checks**: Standalone `-p lab/geckocourse testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug` passed 9/9 JVM tests and lint with 0 errors and 2 warnings. App `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:compileReleaseKotlin :app:lintDebug` passed 59/59 JVM tests, release Kotlin compilation, and app lint with 0 errors, 23 warnings, and 1 hint.
 - **Offline Pixel 6 API 37 emulator instrumentation (airplane mode)**:
   - `:app:connectedDebugAndroidTest` passed 40/40 tests (0 failed, 0 skipped), including Room v1/v2/v3 → v4 migrations, partial timetable and partial COE preservation, replay, corrections, conflict rejection (`semester`, `branch`, `section`, slot `room`), account isolation, Home dated schedule + read-only modal + 2-weeks-out non-repeat + Month grid navigation, Planner Agenda/Week/Profile verification, manual entry preservation, and cold offline reopening.
-  - `-p lab/geckocourse connectedDebugAndroidTest` passed 6/6 instrumentation tests (0 failed, 0 skipped).
   - Airplane mode was disabled and connectivity restored before emulator shutdown.
 - **Skipped / limitations**: No live portal login, live student portal HTML check, physical Galaxy A52s installation, or post-phase 9–12 UI feature work was performed.
 
@@ -432,7 +274,6 @@ APK at `app/build/outputs/apk/debug/app-debug.apk`. Check Home date selection, e
   - `dev.msritian.export.AcademicPdfReportTest` (2): USN excluded by default (`PdfReportOptions(includeUsn = false)`), opt-in USN inclusion, preservation of published zeroes/`Pending`/`Unavailable`/inapplicable filtering/advance attendance partition/class averages, disclaimer footer, and foreign/demo rejection.
   - `dev.msritian.backup.LocalBackupEngineTest` (3): passphrase length/blank/mismatch validation, authenticated multi-semester round-trip (`PBKDF2WithHmacSHA256` + AES-256-GCM + AAD), verification that plaintext envelopes and decrypted JSON payloads exclude USN/DOB/cookies/sessions (carrying only salted `usnVerifier`), and rejection of wrong passphrase, ciphertext tampering, AAD tampering, foreign USN, and demo/foreign profiles.
 - **Builds and lint**: `./gradlew --offline :app:assembleDebug :app:assembleDebugAndroidTest :app:compileReleaseKotlin :app:lintDebug` passed (`0` lint errors, `37` warnings, `1` hint), compiling `app/src/androidTest/java/dev/msritian/ui/Phase12FeaturesTest.kt` (Room backup/non-destructive restore & foreign rejection, valid Android `%PDF-1.` generation, manifest `MsritianHomeWidgetProvider` receiver resolution, widget opt-in isolation, and Room `observeAccountSemesterHistory`).
-- **Skipped / limitations**: Per Phase 12 scope constraints, no emulator runs (`connectedDebugAndroidTest`), no real phone installation or widget launcher test, no live portal sign-in, and no interactive SAF export/import UI execution were run. Standalone `lab/geckocourse` checks remain blocked in this checkout by pre-existing Phase 10 edits in `AcademicRepository.kt` referencing `dev.msritian.history` (preserved untouched). On a future offline emulator/phone check, run `Phase12FeaturesTest`, pin and resize the Home widget in light/dark themes, verify sign-out/lock widget privacy reset, and round-trip a `.msritbak` backup and `.pdf` export via Android's document picker.
 
 ### 16 December 2026 · Dashboard, Settings and lab targets
 
@@ -444,15 +285,6 @@ No full instrumentation run, physical-device or live portal checks. Check switch
 
 ### Combined dashboard and Phase 11–12 build
 The combined debug artifact is saved at `app/build/verified/1.0.0/MSRITian-v1.0.0.apk`. The app version is 1.0.0 (27), with extension 2.11. Prior device results cover separate builds. Recheck the Settings tools, course transitions, lab with unavailable components and optional secondary verification on the combined build.
-
-## Android System WebView retest · 0.1
-
-Build with `./gradlew -p lab/webview assembleDebug lintDebug`. APK at
-`lab/webview/build/outputs/apk/debug/webview-debug.apk` (package `dev.msritian.webview`).
-Open Portal WebView with the default System WebView user agent. Record only whether
-the official login page appears, HTTP 403 returns, or another error appears.
-“Page loaded” alone does not establish that sign-in is available. Sign out through
-the portal if testing a private login. Uninstall the separate lab to clear its data.
 
 ## v1.0.1 (28) · Optional secondary verification
 
@@ -499,7 +331,7 @@ Compact local APK path: `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` (`SHA-2
 Debug APK path: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Checks observed:
-- JavaScript bridge/parser tests (`node --test lab/geckocourse/src/test/js/*.mjs`): 31/31 passed (before final Kotlin test-only edit; no JS files changed afterward).
+- JavaScript bridge/parser tests (`node --test app/src/test/js/*.mjs`): 31/31 passed (before final Kotlin test-only edit; no JS files changed afterward).
 - App JVM unit tests (`:app:testDebugUnitTest`): 92/92 passed, 0 failed, 0 skipped.
 - Lint: `:app:lintRelease` reported 0 errors, 42 warnings, 2 hints; `:app:lintDebug` reported 0 errors, 38 warnings, 2 hints.
 - Release APK (`./gradlew --offline -PcompactApk=true -PlocalUpgrade=true :app:assembleRelease`): `apksigner` matched `v1.0.5` cert (`08d91a5f...`), `zipalign -c -v 4` passed, packaged `assets/extension/{bridge.js,parse.js,manifest.json}` matched source byte-for-byte.
@@ -514,7 +346,7 @@ Checks observed:
 
 Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled) and macOS host after final code edits:
 
-- **GeckoView extension & parser tests** (`node --test lab/geckocourse/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `securityCodeProbe extracts data URL or canvas PNG and submitSecurityCode types human-like and submits once`.
+- **GeckoView extension & parser tests** (`node --test app/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `securityCodeProbe extracts data URL or canvas PNG and submitSecurityCode types human-like and submits once`.
 - **Kotlin JVM unit tests** (`./gradlew --offline :app:testDebugUnitTest`): **97/97 passed** (`0` failed, `0` errors, `0` skipped) across 20 test classes, including `DdddOcrProcessorTest` (`5/5`).
 - **Android Lint** (`./gradlew --offline :app:lintDebug` and `-PcompactApk=true -PlocalUpgrade=true :app:lintRelease`): **0 Errors**, **0 Fatal** (`38` warnings, `2` hints; `0` issues in new OCR files).
 - **Offline `Pixel_6` emulator instrumentation**:
@@ -535,7 +367,7 @@ Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled)
 
 Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled) and macOS host after final code edits:
 
-- **GeckoView extension & parser tests** (`node --test lab/geckocourse/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `data:image/jpg` normalization in `securityCodeProbe`.
+- **GeckoView extension & parser tests** (`node --test app/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `data:image/jpg` normalization in `securityCodeProbe`.
 - **Kotlin JVM unit tests** (`./gradlew --offline :app:testDebugUnitTest`): **99/99 passed** (`0` failed, `0` errors, `0` skipped), including `DdddOcrProcessorTest` (`6/6`, covering whitespace trim and `normalizeContrast`) and `PortalBridgePolicyTest` (`3/3`, covering `LivePortalTarget.hidePortalDuringAutoSignIn`).
 - **Android Lint** (`./gradlew --offline :app:lintDebug` and `-PcompactApk=true -PlocalUpgrade=true :app:lintRelease`): **0 Errors**, **0 Fatal** (`38` warnings, `2` hints; `0` issues in `Dddd*` / `SecurityCode*` files).
 - **Offline `Pixel_6` emulator instrumentation**:
@@ -558,7 +390,6 @@ Compact APK at `app/build/verified/1.0.8-restored/MSRITian-v1.0.8.apk`. Verified
 
 - Signed compact release at `app/build/verified/1.0.10/MSRITian-v1.0.10.apk` (123,908,268 bytes). Verified alignment and signer against v1.0.8. Packaged reader and parser match restored sources. The experimental branch was not merged.
 - Offline wrapper with `-PcompactApk=true -PlocalUpgrade=true` passed debug and release assembly, Android test APK assembly, JVM tests (107 passed, zero skipped) and both lint variants (zero errors, 41 warnings and two hints each). Boundary checks cover 299,999 ms versus 300,000 ms, no prior sync, manual and batch schedules, eligibility and weighted forecasts.
-- Chrome synthetic sample in `docs/profile-v1.0.10.html` opened the predictor, changed an O target to 49 SEE for 41 CIE, recalculated SGPA from 8.08 to 8.75 and CGPA from 8.32 to 8.40, and saved 75% within the preview. This preview stores no portal data.
 - Manual follow-up on a physical device: resize the widget across launcher sizes, check glass contrast, compare the selected group on Home to the full Week view, and verify the countdown Toast after a successful user-initiated sync. No live portal access. The initial offline Pixel 6 run passed both focused GPA and Profile tests after correcting the test database reopen. The final Profile styling revision skipped emulator testing at the participant’s request.
 - Galaxy A52s accepted the final v1.0.10 build 39 in place over v1.0.8 build 38. Verified installed version, successful main activity launch and running process. No private screens captured.
 
@@ -579,3 +410,7 @@ Marks page revision uses the same signed APK path and version above. All 107 uni
 Marks revision installed in place on Galaxy A52s. Launch succeeded and the process remained running after two seconds. Animation not visually checked.
 Settings transition and sign-out preference revision uses the same verified v1.0.12 APK path above. 107 unit tests passed. Signing and alignment verified.
 Installed in place on Galaxy A52s and confirmed successful launch. No emulator, live sign-out, sync or visual transition checks.
+
+## Standalone project cleanup · Android 1.0.12
+
+Local checks passed with 32 Node tests and 116 JVM tests, including nine fixture policy tests. Release lint and both APK assemblies completed. The compact local upgrade build at `app/build/outputs/apk/release/app-release.apk` contained the same extension scripts and manifest as the verified 1.0.12 build. All 22 synthetic HTML pages were present in `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` and absent from the release. Tests specific to the retired standalone activities are no longer part of the checkout. No emulator, phone, portal or iOS checks were run.

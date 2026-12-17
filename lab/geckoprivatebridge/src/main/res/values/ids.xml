@@ -1,5 +1,0 @@
-<resources>
-    <item name="bridge_status" type="id" />
-    <item name="gecko_view" type="id" />
-    <item name="action_close" type="id" />
-</resources>

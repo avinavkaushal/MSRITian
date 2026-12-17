@@ -1,8 +1,10 @@
 # MSRITian feasibility decision · 13 December 2026
 
-**Firefox semester import passed by participant report.** The participant confirmed all ten courses saved correctly on the Galaxy A52s with app 0.4.3-pilot and temporary extension 0.4. No private records were independently inspected. Repeat live refresh, other semesters and persistent installation remain unverified.
-
 **Earlier embedded pilot stopped at HTTP 403.** The project owner reported confirmation for personal read-only use, then tested the embedded pilot on the Galaxy A52s. The participant reported that the portal rejected third-party app access and directed them to Safari or Chrome. The message was reported by the participant and was not independently inspected. The app stops at access denial. The test established no authenticated course import. Version 0.3.1 uses the external browser for viewing and synthetic pages for sync demonstrations.
+
+## Current decision
+
+The participant approved the Android v1.0.12 build. Earlier Firefox and private GeckoView prototypes informed the integrated reader. The participant reported a complete semester import on Android. Those findings do not establish iPhone compatibility. The independent prototypes have been retired and the active scripts and synthetic tests moved into the app module.
 
 ## Evidence and scope
 
@@ -65,104 +67,6 @@ The participant reports no authorised API or universal export. The owner decline
 A browser handoff keeps credentials, challenges, cookies and protected pages in the browser. Sign out using the portal’s control, particularly on a shared device. Browser history and restored tabs follow browser settings. The offline design keeps records in app-private storage, excludes backups, and defaults notifications to private summaries. [Security boundaries](SECURITY.md)
 
 Use a shared validation and snapshot pipeline for the offline sources, with a separate adapter only for a future approved mechanism. Read the last successful local snapshot on launch. Surface pending, unavailable, and contradictory values explicitly. [Architecture](ARCHITECTURE.md) · [Prototype plan](ROADMAP.md)
-
-## Firefox companion feasibility · 13 December 2026
-
-The participant chose Firefox for personal use and reported that the signed-in portal showed academic data. USB checks confirmed Firefox 162.0 on the Galaxy A52s. No protected page or academic record was inspected. Normal viewing does not establish permission for multi-course retrieval. The experimental extension targets only the local fixture. Stop on browser rejection. No live connector enabled.
-
-Galaxy A52s with Firefox 162.0 passed the synthetic extension handoff. The extension supplied a share button on the localhost page, and the debug receiver recognized the exact fictional payload. This establishes transport with user action only. Persistent installation, permission for academic retrieval, multi-page extraction and live record validation remain unverified.
-
-Version 0.3.2 · Firefox on the Galaxy delivered a recognized three-course fictional revision to the preview. The dashboard showed the expected marks after cold launch. The debug receiver compares the summary against two exact projections of bundled data and saves the matching bundled semester after confirmation. This experiment does not demonstrate extraction of previously unknown records or cross-page access.
-
-Version 0.3.3 · Firefox 162 on the Galaxy fetched all six linked local detail pages and shared the values on demand. A fractional 28.5/30 supplied only by the local server persisted in the Firefox demo profile after cold launch. This verifies multi-page transfer for the controlled layout. The extension has no portal permissions. The real layout, authorization for automatic retrieval, and permanent extension installation remain unverified.
-
-## Firefox live layout pilot · 13 December 2026
-
-The participant reports that the operator permits reading their own signed-in academic pages and opening linked course pages from Firefox. This is a participant report, not independently reviewed written terms. The earlier WebView rejection still stands. Scope is manual portal sign-in, user-initiated read-only access on that account, no automated credential submission or verification. Stop on access denial, expiry or rate limiting. The temporary layout checker runs on parents.msrit.edu, classifies table cells locally after a tap, and has no network or persistence code. The layout checker alone did not demonstrate live import.
-
-## One-course pilot · 13 December 2026
-
-The participant supplied tokenized layout panels only. The attendance example has separate present and absent tables with a date, time and status per row. The dashboard example has six columns with links in the attendance and CIE positions. The marks example has assessment columns, final CIE, attendance and an additional text column. The layouts alone do not establish link behavior, page completeness, pagination, date or time conventions, assessment names or how every course is graded.
-
-The participant authorized a one-course Firefox test. The temporary extension limits reads to the signed-in user's selected dashboard links on the same HTTPS origin. The student manually signs in, initiates the read, chooses the share target and confirms the local preview. No retries, embedded login, credentials or session transfer. The optional semester suggestion is based on the participant's academic calendar. It is an estimate and may be wrong for lateral entry, a repeated semester or an unusual academic calendar.
-
-## Semester pilot · 13 December 2026
-
-The participant approved testing a semester update on the A52s. The extension offers one explicit read of all recognized dashboard rows, with single-course reads still available. It suppresses the bulk option for skipped rows in a recognized table, duplicate course codes or more than 24 courses. A participant count check is needed because an unrecognized table or a paginated dashboard could omit courses. Canceled reads, access denial and layout failures do not produce a share. Batch validation and saving are transactional. Existing courses not included in a share are preserved.
-
-Participant report for extension 0.2 · All ten courses reached the transfer stage, where a generic error prevented sharing. The cause was not independently observed. Large spread calls during Base64 encoding were a possible cause, so the 0.3 build uses native byte encoding or a byte-at-a-time fallback.
-
-The operator-approved live trial with extension 0.4 reached Android. The participant reported the receiver's future-slot diagnostic. Successful decryption rules out transfer truncation for this attempt. Device and host calendars both reported 13 December 2026. The cause of the future date was not observed. Require date review and preserve the reported percentage independently from counts. A future slot cannot establish attendance or absence today.
-
-## App-initiated Firefox pilot
-
-The owner chose an encrypted phone-local transfer and saved USN/DOB/secondary verification code autofill. The official site still receives login submissions only through manual user action. The temporary encrypted loopback connection is distinct from the official HTTPS portal. The Android release build does not use this experimental service.
-
-## Login consistency · 0.5.1
-
-Participant report · USN and the three DOB selections looked identical, but 0.5.0 autofill was rejected while manual entry worked on the refreshed page. A synthetic form reproduced a possible mismatch when the username event resets a date selector. This is a hypothesis about the portal, not a verified explanation. The revised extension sends username notifications first and verifies the visible selections. No scripted submit or retry.
-
-0.5.1 result · The participant reached the native review handoff after private authentication. This establishes direct delivery on the tested Galaxy without the manual share sheet. Whether the semester, course roster, future-date preference or repository validation triggered the review is unknown. Automatic background save remains unverified.
-
-## Automatic return · Firefox companion 0.5.2
-
-The Galaxy A52s participant reported an automatic return to MSRITian after the extension update. The extension requests closure of only the initiating sync tab after the paired app confirms a save or receipt for review. Returning to the app does not establish that the user has approved any outstanding review or that the portal session was logged out. Other Android browser task configurations remain unverified.
-
-## GeckoView lab · 13 December 2026
-
-[Mozilla documentation](https://firefox-source-docs.mozilla.org/mobile/android/geckoview/consumer/web-extensions.html) describes built-in extensions and native messaging. On the Pixel 6 API 37 emulator, GeckoView 162 rendered a local fictional table. The first native message failed with an invalid marks property. Encoding the mixed array as JSON text preserved zero, null and 28.5 in the exact payload checked by Kotlin on two cold launches. No separate browser setup or pairing was used.
-
-Keep this a standalone lab. The ARM64 debug APK is about 206 MiB. GeckoView required compile SDK 37.2 and the lab uses Kotlin 2.4.21. AGP 9.3.2 warns about its tested SDK range. Portal acceptance remains a hypothesis. Require explicit operator confirmation for embedded access before live testing. Preserve the Firefox pilot.
-
-Physical device observation · Galaxy A52s (SM-A528B) cold launch displayed the fictional semester and native PASS for 0, pending and 28.5. No live portal access.
-
-## GeckoView public status · 14 December 2026
-
-The owner requested one public status check, revising the synthetic-only scope for this observation. A temporary separate Gecko Lab build on Galaxy A52s reported local HTTP 403 for a controlled denial and HTTP 200 for one default GeckoSession navigation to https://parents.msrit.edu/newparents/. The built-in extension cancelled main-frame loading at response headers. No response body inspection, login, or academic retrieval. HTTP 200 alone cannot exclude a denial page. Embedded integration permission remains unresolved. Keep Firefox unchanged.
-
-## GeckoView private rendering test · 14 December 2026
-
-The owner requested a separate temporary private GeckoView browser test APK to verify public rendering and manual sign-in on the Galaxy A52s, with no authorization for embedded integration or academic retrieval. Built and linted `/private/tmp/msrit-geckoprivate/build/outputs/apk/debug/geckoprivate-debug.apk` (`dev.msritian.geckoprivate`) offline using `geckolab` Gradle config and the project wrapper, with `usePrivateMode(true)`, `FLAG_SECURE`, default browser identity, fixed `https://parents.msrit.edu/newparents/` scoping (`HTTPS_ONLY`), no extensions, no scripting or content inspection, no logging, no autofill, and no retries.
-
-Device observation · Blocked at deployment: `adb devices -l` and USB device enumeration showed no attached Galaxy A52s during this session, so installation, launch, public rendering, and owner-confirmed manual sign-in remain unverified on-device. Preserve existing apps and Firefox unchanged.
-
-14 December follow-up · ADB reconnected to the Galaxy A52s. Installation of Gecko Private Test on the primary profile succeeded. Android reported a successful cold launch and the process remained alive after three seconds. Page rendering and manual sign-in await owner confirmation. No screen or session data inspected.
-
-## Private prompt crash · 14 December 2026
-
-Participant reported a crash when selecting any date dropdown. Galaxy A52s crash frames showed BasePrompt.dismiss from the choice dialog dismissal listener after selection. The old helper evaluated the response before checking its completion guard. The revised handlers check GeckoView prompt completion before confirming or dismissing. A separate local synthetic select on the Galaxy passed three choices and cancellation. Live date selection and authentication still need participant confirmation.
-
-## GeckoView integration phase 1 · 14 December 2026
-
-Participant report · The owner subsequently confirmed portal rendering, manual authentication and dashboard access in the private browser prototype. No authenticated content was inspected independently. Operator permission for embedded academic retrieval remains unresolved.
-
-Decision · Combine private browsing and bundled native messaging in a separate lab using only a fictional loopback page. Keep the existing Firefox and GeckoView prototypes available. A successful test establishes private messaging compatibility only. Live retrieval and dashboard integration remain outside this phase.
-
-Review observation · On the Pixel 6 API 37 emulator, the initial private bridge passed the expected fixture and rejected a changed numeric mark. A separate build with invalid text in the pending cell also displayed PASS. Running the content script separately reproduced the cause. JavaScript converted invalid text to NaN and JSON serialized that value as null. Require a malformed-cell rejection test alongside the valid blank.
-
-Emulator observation · With extension 1.1, only blank text represents pending. The Pixel 6 API 37 ARM64 emulator rejected both modified fixtures and passed the original on two cold launches. The private session and content script exchanged the expected fictional marks. Physical confirmation of the combined lab remains pending. No live retrieval was attempted.
-
-Physical observation · 14 December 2026. The standalone private bridge with extension 1.1 passed on the Galaxy A52s (SM-A528B, Android 14). Android reported two cold launches and the native status confirmed zero, pending and 28.5 each time. This completes the synthetic Phase 1 check. Operator permission for embedded academic retrieval remains unresolved.
-
-## GeckoView integration phase 2 · 14 December 2026
-
-Participant report · The owner confirmed that the operator approved user-initiated, read-only retrieval of their own academic records in embedded GeckoView after manual sign-in, including semester retrieval. This supersedes the earlier unresolved permission status for this workflow. Written terms were not independently reviewed.
-
-Decision · Implement the one-course flow in a standalone private GeckoView lab. The participant signs in and completes verification manually, selects a course, reviews the native preview and decides whether to save. Restrict reads to the official dashboard and its linked academic pages. Stop on denial, expiry or rate limiting. Preserve the Firefox pilot and the existing app database. Verify one live course before expanding to semester retrieval.
-
-Phase 2 emulator observation · Initial course transfer failed with mixed slot and assessment arrays. With extension 2.1 serializing the payload as JSON text, the first synthetic review, explicit save and offline reopening passed on Pixel 6 API 37. Subsequent sessions in the same test process failed before review with a local fixture error. Hold live testing pending a repeated-session fix.
-
-Phase 2 follow-up · The synthetic server now accepts idle connections separately, and each course read uses one validated extension port. With bundled extension 2.2, all three instrumentation tests passed together on Pixel 6 API 37, including repeated sessions and offline reopening. The simulated denial test confirmed a dashboard and attendance request with no subsequent marks request. These changes were tested together, so the original failure cannot be attributed to a single cause.
-
-Physical observation · The standalone Gecko Course Lab debug APK installed on the Galaxy A52s primary profile. Android reported a successful cold launch into the default saved-records flow. The owner must still confirm manual authentication, preview accuracy, save and offline reopening for one real course. No live screen or records were inspected.
-
-## GeckoView integration phase 2 · semester checkpoint · 14 December 2026
-
-Participant report · The owner reported that the live one-course test worked perfectly on the installed lab and requested full-semester import. The individual steps and private values were not independently observed. This satisfies the one-course checkpoint.
-
-Decision · Extend the same standalone lab and keep the one-course option. A semester read must match the entire detected roster. A refresh can add courses to an earlier one-course save, but it must not silently drop an existing course. Review all courses and any excluded future dates before one transactional save. Keep the main MSRITian database and Firefox pilot separate.
-
-Emulator observation · The Pixel 6 API 37 ARM64 emulator passed all six course lab instrumentation tests with bundled extension 2.4. The fictional three-course batch expanded a one-course save, supported cancellation and explicit review, preserved unchanged data on replay, accepted a correction and reopened offline. A duplicate roster now reports an error before a read begins. An incomplete refresh or late access denial left prior data intact. Real semester coverage remains unverified.
 
 ## GeckoView integration phase 3 · 14 December 2026
 
@@ -392,11 +296,11 @@ Participant decision · Place open Planner items for the selected day in the Hom
 
 ### Phases 7 & 8 · Portal timetable and Calendar of Events · 15 December 2026
 
-Source review · Admission-year/USN and calendar-month semester estimation remain removed from `lab/geckocourse/src/main/assets/extension/parse.js` and the active sync flow (`suggestedSemester` accepts only unambiguous explicit `Semester:` or `Current semester:` labels in `1..12`, and the repository resolves an omitted semester only against a unique same-account exact course-roster match). During user-initiated semester reads, `bridge.js` (extension `2.7`) discovers visible, same-origin timetable and Calendar of Events links, performs bounded depth-1 Next/Previous week timetable pagination, extracts explicit `branch`, `semester`, and `section` metadata (for example `B.E. CS, SEM 03, SEC B`, ordinal headers, or split header cells), retains exact week dates (`DD-MM-YYYY`, `HH:mm - HH:mm`), matches only exact enrolled course codes across overlapping schemes, separates faculty names from room/batch labels, and parses COE monthly `MONTH-YYYY` headings followed by `Events` lists (such as `Sep 7th-Orientation`, date ranges, ordinal titles, and Dec–Jan year rollovers) without inventing events from legend or grid cells. Header, cross-page, saved-profile, or same-slot room conflicts fail closed without modifying Room.
+Source review · Admission-year/USN and calendar-month semester estimation remain removed from `app/src/main/assets/extension/parse.js` and the active sync flow (`suggestedSemester` accepts only unambiguous explicit `Semester:` or `Current semester:` labels in `1..12`, and the repository resolves an omitted semester only against a unique same-account exact course-roster match). During user-initiated semester reads, `bridge.js` (extension `2.7`) discovers visible, same-origin timetable and Calendar of Events links, performs bounded depth-1 Next/Previous week timetable pagination, extracts explicit `branch`, `semester`, and `section` metadata (for example `B.E. CS, SEM 03, SEC B`, ordinal headers, or split header cells), retains exact week dates (`DD-MM-YYYY`, `HH:mm - HH:mm`), matches only exact enrolled course codes across overlapping schemes, separates faculty names from room/batch labels, and parses COE monthly `MONTH-YYYY` headings followed by `Events` lists (such as `Sep 7th-Orientation`, date ranges, ordinal titles, and Dec–Jan year rollovers) without inventing events from legend or grid cells. Header, cross-page, saved-profile, or same-slot room conflicts fail closed without modifying Room.
 
 Source review · [Room schema v4](app/schemas/dev.msritian.data.AcademicDatabase/4.json) adds `profiles.branch`, source/date/batch columns on `timetable_entries`, source/endMinute/location columns on `planner_items`, and `portal_sync_status`, with tested v1/v2/v3 → v4 migrations. Partial timetable syncs update covered week ranges and preserve cached weeks; partial COE reads with valid parsed events upsert without deleting prior `PORTAL` plans, while empty partial or unavailable COE reads preserve existing saved portal items and completion flags. `PORTAL` timetable and event records remain read-only on Home, Planner, and Profile alongside editable `MANUAL` items, and pre-existing Phase 9–12 sources/resources on `main` were minimally stabilized without expanding later-phase features.
 
-Device observation · On an offline Pixel 6 API 37 emulator in airplane mode using synthetic fixtures only, `:app:connectedDebugAndroidTest` passed all 40 tests and `lab/geckocourse` passed all 6 instrumentation tests, including Room v1/v2/v3 → v4 migrations, explicit header/conflict fail-closed checks, overlapping-scheme filtering, dated Home navigation (confirming no indefinite weekly repetition), Planner Agenda/Week/Profile display, manual item preservation alongside portal items, replay/corrections, `PARTIAL` timetable/COE reads, account isolation, and cold offline reopening. Generated APK: `app/build/outputs/apk/debug/app-debug.apk`.
+Device observation · On an offline Pixel 6 API 37 emulator in airplane mode using synthetic fixtures only, `:app:connectedDebugAndroidTest` passed all 40 tests and the retired course prototype passed all 6 instrumentation tests, including Room v1/v2/v3 → v4 migrations, explicit header/conflict fail-closed checks, overlapping-scheme filtering, dated Home navigation (confirming no indefinite weekly repetition), Planner Agenda/Week/Profile display, manual item preservation alongside portal items, replay/corrections, `PARTIAL` timetable/COE reads, account isolation, and cold offline reopening. Generated APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
 Limitations · No live portal authentication, physical Galaxy A52s run, or live student timetable/COE pages were inspected; real portal HTML layout variations outside the synthetic fixtures and parser unit suite remain unverified.
 
@@ -452,7 +356,7 @@ Implementation decision · `CreditsGpaStore` stores Phase 11 state in an isolate
 
 Source and policy decision · Partial Phase 12 sources (`SemesterHistory`, `HomeWidgetPolicy`, `MsritianHomeWidgetProvider`, `LocalBackupEngine`, `LocalBackupStorage`, `AcademicPdfReport`, `AndroidPdfExporter`, `Phase12ProfileFeatures`) existed on disk without manifest registration or `Dashboard`/`DashboardModel` hooks. Phase 12 completes local wiring while preserving strict account isolation, exclusion of credentials/DOBs/cookies/sessions from backups and widget views, default privacy on the Home screen widget, validated pre-commit atomic restores, and explicit user-initiated SAF destinations for backups and PDFs.
 
-Implementation decision · `DashboardModel` exposes account-scoped `semesterHistory` and `widgetDetailsEnabled`, validates semester switches via `resolveSafeSemesterSwitchTarget` under `accountMutex`, prepares backup and PDF byte payloads completely before opening SAF streams, zeroes passphrases and compressed buffers in `finally`, and refreshes/resets `HomeWidgetManager` on portal sync, unlock/account switch, sign-out, reminder actions/date broadcasts, and smart timetable edits. `SemesterHistory` and `HomeWidgetPolicy` share the Home/Planner split (`source != EntrySource.PORTAL` for personal open plan counts) and Phase 9 smart schedule resolution. Note that because existing Phase 10 edits in `AcademicRepository.kt` depend on `dev.msritian.history` which `lab/geckocourse` does not mirror in its standalone source sync, standalone `lab/geckocourse` verification was not re-enabled here to avoid altering pre-existing Phase 10/11 code.
+Implementation decision · `DashboardModel` exposes account-scoped `semesterHistory` and `widgetDetailsEnabled`, validates semester switches via `resolveSafeSemesterSwitchTarget` under `accountMutex`, prepares backup and PDF byte payloads completely before opening SAF streams, zeroes passphrases and compressed buffers in `finally`, and refreshes/resets `HomeWidgetManager` on portal sync, unlock/account switch, sign-out, reminder actions/date broadcasts, and smart timetable edits. `SemesterHistory` and `HomeWidgetPolicy` share the Home/Planner split (`source != EntrySource.PORTAL` for personal open plan counts) and Phase 9 smart schedule resolution.
 
 Local evidence and limitations · Gradle wrapper verification passed `88/88` JVM unit tests (including 10 new Phase 12 tests), assembled debug and instrumentation APKs (`app/build/outputs/apk/debug/app-debug.apk`), compiled release Kotlin, and passed `:app:lintDebug` with 0 errors. Emulator instrumentation, physical device checks, and live portal verification were intentionally excluded.
 

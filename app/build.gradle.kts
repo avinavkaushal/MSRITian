@@ -1,13 +1,3 @@
-import org.gradle.api.DefaultTask
-import org.gradle.api.file.ConfigurableFileCollection
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.InputFiles
-import org.gradle.api.tasks.OutputDirectory
-import org.gradle.api.tasks.PathSensitive
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.TaskAction
-import java.io.File
-
 buildscript {
     dependencies {
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.4.21")
@@ -52,6 +42,10 @@ android {
         jniLibs.useLegacyPackaging = providers.gradleProperty("compactApk")
             .map { it.toBooleanStrict() }.orElse(false).get()
     }
+    sourceSets {
+        getByName("test").kotlin.directories.add("src/sharedTest/java")
+        getByName("androidTest").kotlin.directories.add("src/sharedTest/java")
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -61,45 +55,6 @@ android {
 
 ksp {
     arg("room.schemaLocation", layout.projectDirectory.dir("schemas").asFile.absolutePath)
-}
-
-abstract class SyncSharedSourcesTask : DefaultTask() {
-    @get:InputFiles
-    @get:PathSensitive(PathSensitivity.RELATIVE)
-    abstract val sourceFiles: ConfigurableFileCollection
-
-    @get:OutputDirectory
-    abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun sync() {
-        val root = outputDir.get().asFile
-        val destination = root.apply {
-            deleteRecursively()
-            mkdirs()
-        }
-        sourceFiles.files.forEach { src ->
-            src.copyTo(File(destination, if (src.extension == "js") "extension/${src.name}" else src.name), overwrite = true)
-        }
-    }
-}
-
-val syncExtensionScripts = tasks.register<SyncSharedSourcesTask>("syncExtensionScripts") {
-    val extDir = layout.projectDirectory.dir("../lab/geckocourse/src/main/assets/extension")
-    sourceFiles.from(
-        extDir.file("parse.js"),
-        extDir.file("bridge.js"),
-    )
-    outputDir.set(layout.buildDirectory.dir("generated/extensionAssets"))
-}
-
-androidComponents {
-    onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(
-            syncExtensionScripts,
-            SyncSharedSourcesTask::outputDir,
-        )
-    }
 }
 
 dependencies {
@@ -119,18 +74,4 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
-}
-
-// Reuse the lab's loopback server and fictional pages only in the instrumentation APK.
-
-val courseFixtureSources = tasks.register<SyncSharedSourcesTask>("courseFixtureSources") {
-    val lab = layout.projectDirectory.dir("../lab/geckocourse/src/main/java/dev/msritian/geckocourse")
-    sourceFiles.from(lab.file("PrivateCoursePolicy.kt"), lab.file("SyntheticFixtureServer.kt"))
-    outputDir.set(layout.buildDirectory.dir("generated/courseFixtureSources"))
-}
-androidComponents.onVariants { variant ->
-    variant.androidTest?.sources?.apply {
-        java?.addGeneratedSourceDirectory(courseFixtureSources, SyncSharedSourcesTask::outputDir)
-        assets?.addStaticSourceDirectory("../lab/geckocourse/src/main/assets")
-    }
 }

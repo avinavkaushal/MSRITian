@@ -17,7 +17,7 @@ The table documents the larger planned schema. Revisions, synchronisation histor
 
 Never deduplicate solely by a shared label across courses. A correction updates one logical slot while preserving its revision. Ambiguous identities require user review. A missing field in a partial import must not erase a known value. Zero is a valid published score. Keep pending, unavailable and inapplicable as separate states. Flag future-dated slots for review before counting. Export Room schemas and use explicit tested migrations once persistence exists.
 
-For a Firefox semester import, the portal-reported percentage is authoritative. Present, absent and conducted values count dated entries through the local calendar day. They do not estimate weighting. The import preview lists future-dated entries separately and requires explicit consent to omit them. If there are no completed entries, the three counts are null. Excluded entries are not stored and can return in a later read after their dates. Existing saved history cannot be erased by an incomplete update.
+The retired Firefox pilot omitted future entries after confirmation. The integrated reader retains future slots as described below. Existing saved history cannot be erased by an incomplete update.
 
 ## Embedded accounts in 0.8
 

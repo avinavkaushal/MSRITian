@@ -32,8 +32,6 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 | **Planner → Agenda** | Track exams, deadlines, study tasks, and holidays. Enable notifications for timed reminders. |
 | **Profile** | Set the attendance target, choose a lab batch, view published results and estimate semester grades. |
 
-[Try the Profile preview](docs/profile-v1.0.10.html) in a browser with synthetic records.
-
 ## First sync
 
 1. Open **MSRITian** and enter your university seat number (USN) and date of birth during setup.
@@ -73,10 +71,11 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Project guide
 
-Run the unit tests and Android lint before submitting code changes.
+The Android app and its portal reader live in the single `app` module. Run the JavaScript tests with Node.js, then run the Android checks.
 
 ```sh
-./gradlew :app:testDebugUnitTest :app:lintDebug
+node --test app/src/test/js/*.mjs
+./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
 Use synthetic data in tests and bug reports. Keep student identifiers, screenshots of personal records, login details, and verification codes out of public issues and pull requests.
