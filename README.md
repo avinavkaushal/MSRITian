@@ -25,20 +25,28 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 
 | Screen | What you can do |
 | --- | --- |
-| **Home** | See upcoming deadlines and classes, then pick a date on the calendar to plan your day. |
-| **Academics → Courses** | Compare attendance across subjects, review individual sessions, and see estimates for the 75% and 85% thresholds. |
-| **Academics → Marks** | Compare Continuous Internal Evaluation (CIE) scores and try out scores for pending assessments. Published marks stay locked. |
-| **Planner → Week** | Build a recurring timetable from synced courses. Add class times and rooms without changing attendance records. |
-| **Planner → Agenda** | Track exams, deadlines, study tasks, and holidays. Enable notifications for timed reminders. |
-| **Profile** | Set the attendance target, choose a lab batch, view published results and estimate semester grades. |
+| **Home** | Check overall attendance and upcoming deadlines. Pick a calendar date and tap a class to adjust or cancel it for that day. |
+| **Academics → Courses** | Filter courses below your attendance target. Open a course to review sessions and see how attending or missing classes affects your percentage. |
+| **Academics → Marks** | Open a course to review Continuous Internal Evaluation (CIE) scores and try estimates for pending assessments. Published marks stay locked. |
+| **Planner → To-do** | Tap **Add To-do** to create a task. Use the bell to manage notifications or open the archive to review past items. |
+| **Planner → Week** | View the full timetable across all lab batches. Use **Add class** to add a recurring class. |
+| **Profile** | Check the last sync time, set your attendance target, and choose your lab batch. Tap the eye icon to reveal published GPA records. |
+| **Profile → Credits & GPA** | Choose credits for each course and adjust estimated semester-end exam (SEE) marks to predict grades, SGPA, and CGPA. |
 
 ## First sync
 
-1. Open **MSRITian** and enter your university seat number (USN) and date of birth during setup.
-2. Tap the **Sync icon** in the top right corner.
-3. Once the app verifies your account and semester, it saves the complete import and returns to **Home**.
+1. On **Connect your portal**, enter your **USN** and **Date of birth** (DD/MM/YYYY).
+2. Under **Verification**, choose **Enter manually** to complete secondary verification in the portal each time. To save the details on this device, choose **Father’s mobile**, **Mother’s mobile**, or **ABC ID** and enter the last four digits.
+3. Tap **Sync semester**. Complete any remaining verification prompts in the portal. The app starts fetching your records automatically when the portal dashboard opens.
+4. If **Confirm your semester** appears, check the semester on your portal timetable, select the matching number, and tap the save button showing that semester. Once the import succeeds, the app returns to **Home**.
 
-Pull down on **Academics** to refresh. After each successful sync, wait five minutes before syncing this account again. If the app cannot verify your account or semester, your previous records remain available.
+### Refresh your records
+
+Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics** course or marks list. After a successful sync, wait five minutes before refreshing the same account. If a refresh fails, your previously saved records remain available.
+
+### Personalize your dashboard
+
+Open **Profile → Preferences**. The **Attendance target** defaults to 85% and controls the below-target count on Home and the filter in Academics. **Lab batch** defaults to **All**. Choose your batch to filter the Home calendar while keeping all batches visible in **Planner → Week**. Refreshing keeps both preferences.
 
 > [!TIP]
 > **Why does my attendance count differ from the portal?** The portal may already include future sessions. MSRITian preserves the portal percentage and labels those sessions **Recorded in advance**. Each session joins your running count on its local date, even offline.
@@ -47,7 +55,9 @@ Pull down on **Academics** to refresh. After each successful sync, wait five min
 
 Academic records stay on your device in a local Room database. MSRITian has no separate server account, advertising, or analytics. Use a personal device and sync only records you have permission to access.
 
-**Signing out** from **Profile** removes saved login details and hides your academic records. The records remain on the device. See [Privacy and security](SECURITY.md) for details on portal access and local storage.
+Open **Profile → Settings** to edit your login or manage **To-do notifications**. Sign-in details are encrypted on your device. To remove saved secondary verification details, choose **Edit login → Verification → Enter manually** and tap **Save changes**.
+
+**Profile → Settings → Sign out** removes saved login details, resets your attendance target to 85% and lab batch to **All**, and hides your academic records. The records remain on the device for the next time you sign in to that account. See [Privacy and security](SECURITY.md) for details.
 
 ## Build and install
 
