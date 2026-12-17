@@ -105,12 +105,10 @@ import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.Course
 import dev.msritian.data.CourseAttendancePartition
+import dev.msritian.data.EntrySource
 import dev.msritian.data.OverallAttendanceSummary
 import dev.msritian.data.PlanItem
-import dev.msritian.data.PlanKind
-import dev.msritian.data.SmartCountdownState
 import dev.msritian.data.SmartDaySchedule
-import dev.msritian.data.SmartScheduledClass
 import dev.msritian.data.SmartTimetableIndex
 import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.SmartTimetableStore
@@ -119,8 +117,8 @@ import dev.msritian.data.attendanceBenchmarkBand
 import dev.msritian.data.buildSmartTimetableIndex
 import dev.msritian.data.classesNeededToReachTarget
 import dev.msritian.data.computeOverallAttendanceSummary
-import dev.msritian.data.computeSmartCountdown
 import dev.msritian.data.dayOfWeekShortName
+import dev.msritian.data.formatTimeMinute
 import dev.msritian.data.monthGridWeeks
 import dev.msritian.data.partitionAttendance
 import dev.msritian.data.rememberSmartTimetableOverrides
@@ -167,11 +165,8 @@ internal fun HomeScreen(
     state: DashboardState,
     busy: Boolean,
     error: String?,
-    syncStatusMessage: String?,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
     onSyncClick: () -> Unit,
-    openPlanner: () -> Unit,
-    onAddClass: (dayOfWeek: Int) -> Unit,
     onEditClass: (TimetableEntry) -> Unit,
     attendanceTarget: Int,
     onAttendanceTargetChange: (Int) -> Unit,
@@ -212,9 +207,6 @@ internal fun HomeScreen(
 
     HomeHeader(
         firstName = firstName,
-        syncStatusMessage = syncStatusMessage,
-        lastSyncAt = state.lastSyncAt,
-        currentYear = today.year,
         busy = busy,
         onSyncClick = onSyncClick,
     )
@@ -255,7 +247,7 @@ internal fun HomeScreen(
         buildSmartTimetableIndex(
             entries = state.timetable,
             coursesById = coursesById,
-            plans = state.plans,
+            plans = state.plans.filter { it.source == EntrySource.PORTAL || it.kind == dev.msritian.data.PlanKind.HOLIDAY },
             overrides = overrides,
             profileId = active.id,
         )
@@ -266,10 +258,7 @@ internal fun HomeScreen(
     val selectedSmartDay = remember(selectedDate, now, smartIndex) {
         resolveSmartDaySchedule(selectedDate, now, smartIndex)
     }
-    val countdownState = remember(now, smartIndex, state.portalSyncStatus) {
-        computeSmartCountdown(now, smartIndex, state.portalSyncStatus)
-    }
-    var smartOverrideRequest by remember { mutableStateOf<SmartOverrideSheetRequest?>(null) }
+    var smartOverrideRequest by remember(active.id) { mutableStateOf<SmartOverrideSheetRequest?>(null) }
 
     OverallAttendanceCard(
         courses = courses,
@@ -278,40 +267,24 @@ internal fun HomeScreen(
         summary = summary,
         advanceEntryCount = advanceEntryCount,
         todaySchedule = todaySmartDay,
-        countdownState = countdownState,
-        hasTimetable = state.timetable.isNotEmpty() || overrides.isNotEmpty(),
         onOpenBelowTargetCourses = onOpenBelowTargetCourses,
     )
 
-    SmartNextClassCard(
-        countdownState = countdownState,
-        now = now,
-        today = today,
-        onSelectDate = { date -> selectedDateIso = date.toString() },
-        onOpenPlanner = openPlanner,
-    )
-
-    val pendingPlans = remember(state.plans) { state.plans.filterNot { it.completed } }
-    val selectedPlans = remember(pendingPlans, selectedDate) {
-        val day = selectedDate.toString()
-        pendingPlans.filter { it.date == day }
+    val selectedPlans = remember(state.plans, selectedDate) {
+        collegeEventsOn(state.plans, selectedDate)
     }
     CalendarScheduleCard(
         today = today,
-        now = now,
         selectedDate = selectedDate,
         monthExpanded = monthExpanded,
         smartIndex = smartIndex,
         selectedSmartDay = selectedSmartDay,
         courses = courses,
-        coursesById = coursesById,
         plans = selectedPlans,
         animatorsEnabled = animatorsEnabled,
         onSelectDate = { date -> selectedDateIso = date.toString() },
         onToggleMonth = { monthExpanded = !monthExpanded },
-        onAddClass = onAddClass,
         onEditClass = onEditClass,
-        onOpenPlanner = openPlanner,
         onAdjustClass = { smartOverrideRequest = it },
         onRestoreOverride = { override ->
             homeScope.launch { SmartTimetableStore.removeOverride(context, active.id, override.id) }
@@ -326,7 +299,6 @@ internal fun HomeScreen(
             onOpenCourse = onOpenCourse,
         )
     }
-    if (selectedDate == today) HomePlans(pendingPlans, today, openPlanner)
 
     smartOverrideRequest?.let { request ->
         SmartTimetableOverrideSheet(
@@ -358,32 +330,9 @@ private fun formatGreetingFirstName(firstName: String?, locale: Locale): String?
         }
 }
 
-private fun formatSyncUpdatedLabel(
-    lastSyncAt: Long,
-    currentYear: Int,
-    locale: Locale,
-    zoneId: ZoneId = PortalSyncEnvironment.clock().zone,
-): String {
-    val zoned = Instant.ofEpochMilli(lastSyncAt).atZone(zoneId)
-    val pattern = if (zoned.year == currentYear) "d MMM, h:mm a" else "d MMM yyyy, h:mm a"
-    val raw = DateTimeFormatter.ofPattern(pattern, locale).format(zoned)
-    val formatted = if (locale.language == Locale.ENGLISH.language) {
-        raw.replace(" AM", " am")
-            .replace(" PM", " pm")
-            .replace("\u202FAM", "\u202Fam")
-            .replace("\u202FPM", "\u202Fpm")
-    } else {
-        raw
-    }
-    return "Updated $formatted"
-}
-
 @Composable
 private fun HomeHeader(
     firstName: String?,
-    syncStatusMessage: String?,
-    lastSyncAt: Long?,
-    currentYear: Int,
     busy: Boolean,
     onSyncClick: () -> Unit,
 ) {
@@ -393,14 +342,6 @@ private fun HomeHeader(
     val displayFirstName = remember(firstName, locale) {
         formatGreetingFirstName(firstName, locale)
     }
-    val syncStatus = remember(syncStatusMessage, lastSyncAt, currentYear, locale) {
-        when {
-            !syncStatusMessage.isNullOrBlank() -> syncStatusMessage
-            lastSyncAt != null -> formatSyncUpdatedLabel(lastSyncAt, currentYear, locale)
-            else -> null
-        }
-    }
-
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
@@ -417,7 +358,7 @@ private fun HomeHeader(
             )
             Text(
                 text = displayFirstName ?: "Hi!",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp, lineHeight = 44.sp),
                 color = colors.text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -425,14 +366,6 @@ private fun HomeHeader(
                     .testTag(if (displayFirstName != null) "home_greeting_name" else "home_greeting_title")
                     .semantics { heading() },
             )
-            if (syncStatus != null) {
-                Text(
-                    text = syncStatus,
-                    style = MsritianTheme.typography.caption,
-                    color = if (!syncStatusMessage.isNullOrBlank()) homeActionTextColor() else colors.muted,
-                    modifier = Modifier.testTag("home_sync_status"),
-                )
-            }
         }
         SyncSemesterButton(
             busy = busy,
@@ -470,8 +403,6 @@ private fun OverallAttendanceCard(
     summary: OverallAttendanceSummary,
     advanceEntryCount: Int,
     todaySchedule: SmartDaySchedule,
-    countdownState: SmartCountdownState,
-    hasTimetable: Boolean,
     onOpenBelowTargetCourses: (Int?) -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -496,9 +427,6 @@ private fun OverallAttendanceCard(
     }
     val coverageText = remember(summary, advanceEntryCount) {
         formatOverallCoverageText(summary, advanceEntryCount)
-    }
-    val todaySubtext = remember(todaySchedule, countdownState, hasTimetable) {
-        formatSmartTodaySubtext(todaySchedule, countdownState, hasTimetable)
     }
     val belowTargetCount = remember(courses, target) {
         courses.count { it.isBelowHomeTarget(target) }
@@ -586,7 +514,6 @@ private fun OverallAttendanceCard(
 
         val belowTargetLabel = stringResource(R.string.home_overall_below_target_label, target)
         val belowTargetValue = if (summary.coursesWithAttendanceCount > 0) belowTargetCount.toString() else "—"
-        val belowTargetCaption = stringResource(R.string.home_overall_below_target_caption)
         val belowTargetColor = when {
             summary.coursesWithAttendanceCount == 0 -> colors.muted
             belowTargetCount > 0 -> colors.error
@@ -599,7 +526,6 @@ private fun OverallAttendanceCard(
             StatCell(
                 label = belowTargetLabel,
                 value = belowTargetValue,
-                caption = belowTargetCaption,
                 valueColor = belowTargetColor,
                 modifier = baseModifier
                     .testTag("home_below_target_action")
@@ -616,7 +542,6 @@ private fun OverallAttendanceCard(
             StatCell(
                 label = classesTodayLabel,
                 value = classesTodayValue,
-                caption = todaySubtext,
                 valueColor = colors.text,
                 modifier = baseModifier,
                 valueModifier = Modifier.testTag("home_classes_today_count"),
@@ -806,7 +731,6 @@ private fun OverallAttendanceBenchmarkBar(
 private fun StatCell(
     label: String,
     value: String,
-    caption: String,
     valueColor: Color,
     modifier: Modifier = Modifier,
     valueModifier: Modifier = Modifier,
@@ -828,13 +752,6 @@ private fun StatCell(
             style = MsritianTheme.typography.numericTitle.copy(fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold),
             color = valueColor,
             modifier = valueModifier,
-        )
-        Text(
-            text = caption,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MsritianTheme.typography.caption.tabularFigures(),
-            color = colors.muted,
         )
     }
 }
@@ -963,43 +880,20 @@ private fun AttendanceTargetDialog(
     )
 }
 
-private sealed interface SmartDayEntry {
-    val minute: Int
-    data class ClassSession(val item: SmartScheduledClass) : SmartDayEntry {
-        override val minute = item.entry.startMinute
-    }
-    data class PlanEvent(val item: PlanItem) : SmartDayEntry {
-        override val minute = item.minute ?: -1
-    }
-}
-
-private fun buildSmartDayScheduleEntries(
-    classes: List<SmartScheduledClass>,
-    plans: List<PlanItem>,
-): List<SmartDayEntry> = buildList<SmartDayEntry> {
-    // Stable sorting puts untimed plans first and events before classes at the same time.
-    plans.forEach { add(SmartDayEntry.PlanEvent(it)) }
-    classes.forEach { add(SmartDayEntry.ClassSession(it)) }
-}.sortedBy { it.minute }
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalendarScheduleCard(
     today: LocalDate,
-    now: LocalDateTime,
     selectedDate: LocalDate,
     monthExpanded: Boolean,
     smartIndex: SmartTimetableIndex,
     selectedSmartDay: SmartDaySchedule,
     courses: List<Course>,
-    coursesById: Map<String, Course>,
     plans: List<PlanItem>,
     animatorsEnabled: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onToggleMonth: () -> Unit,
-    onAddClass: (dayOfWeek: Int) -> Unit,
     onEditClass: (TimetableEntry) -> Unit,
-    onOpenPlanner: () -> Unit,
     onAdjustClass: (SmartOverrideSheetRequest) -> Unit,
     onRestoreOverride: (SmartTimetableOverride) -> Unit,
 ) {
@@ -1030,7 +924,7 @@ private fun CalendarScheduleCard(
         if (weekPagerState.currentPage != targetWeek) {
             programmaticWeekScroll = true
             try {
-                if (animatorsEnabled) weekPagerState.animateScrollToPage(targetWeek)
+                if (animatorsEnabled && !monthExpanded) weekPagerState.animateScrollToPage(targetWeek)
                 else weekPagerState.scrollToPage(targetWeek)
             } finally {
                 programmaticWeekScroll = false
@@ -1065,17 +959,6 @@ private fun CalendarScheduleCard(
     val monthTitle = remember(displayedMonth, locale) {
         DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
     }
-    val selectedDateLabel = remember(today, selectedDate, locale) {
-        val pattern = if (selectedDate.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
-        val dateText = DateTimeFormatter.ofPattern(pattern, locale).format(selectedDate)
-        when (selectedDate) {
-            today -> "Today · $dateText"
-            today.plusDays(1) -> "Tomorrow · $dateText"
-            today.minusDays(1) -> "Yesterday · $dateText"
-            else -> dateText
-        }
-    }
-
     GroupedCard(
         modifier = Modifier.testTag("home_calendar_schedule_card"),
         contentPadding = PaddingValues(0.dp),
@@ -1109,7 +992,7 @@ private fun CalendarScheduleCard(
                         onClick = {
                             onSelectDate(today)
                             scope.launch {
-                                if (animatorsEnabled) weekPagerState.animateScrollToPage(INITIAL_WEEK_PAGE)
+                                if (animatorsEnabled && !monthExpanded) weekPagerState.animateScrollToPage(INITIAL_WEEK_PAGE)
                                 else weekPagerState.scrollToPage(INITIAL_WEEK_PAGE)
                                 if (monthExpanded) {
                                     if (animatorsEnabled) monthPagerState.animateScrollToPage(INITIAL_MONTH_PAGE)
@@ -1123,7 +1006,7 @@ private fun CalendarScheduleCard(
                         Text(
                             text = stringResource(R.string.home_calendar_today),
                             style = MsritianTheme.typography.action,
-                            color = homeActionTextColor(),
+                            color = if (selectedDate == today && displayedMonth == baseMonth) colors.muted else homeActionTextColor(),
                             maxLines = 1,
                         )
                     }
@@ -1171,29 +1054,31 @@ private fun CalendarScheduleCard(
                 }
             }
 
-            HorizontalPager(
-                state = weekPagerState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("home_weekly_pager"),
-            ) { page ->
-                val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
-                val days = remember(weekStart) { weekDates(weekStart) }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                ) {
-                    days.forEach { date ->
-                        CalendarDayCell(
-                            date = date,
-                            isSelected = date == selectedDate,
-                            isToday = date == today,
-                            hasClasses = smartIndex.hasActiveClasses(date),
-                            hasPlans = smartIndex.hasPendingPlans(date),
-                            isHoliday = smartIndex.isHoliday(date),
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSelectDate(date) },
-                        )
+            if (!monthExpanded) {
+                HorizontalPager(
+                    state = weekPagerState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_weekly_pager"),
+                ) { page ->
+                    val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
+                    val days = remember(weekStart) { weekDates(weekStart) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                    ) {
+                        days.forEach { date ->
+                            CalendarDayCell(
+                                date = date,
+                                isSelected = date == selectedDate,
+                                isToday = date == today,
+                                hasClasses = smartIndex.hasActiveClasses(date),
+                                hasPlans = smartIndex.hasPendingPlans(date),
+                                isHoliday = smartIndex.isHoliday(date),
+                                modifier = Modifier.weight(1f),
+                                onClick = { onSelectDate(date) },
+                            )
+                        }
                     }
                 }
             }
@@ -1297,210 +1182,46 @@ private fun CalendarScheduleCard(
 
         HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
 
-        val nonHolidayPlans = remember(plans) { plans.filterNot { it.kind == PlanKind.HOLIDAY } }
-        val scheduleEntries = remember(selectedSmartDay.activeClasses, nonHolidayPlans) {
-            buildSmartDayScheduleEntries(selectedSmartDay.activeClasses, nonHolidayPlans)
-        }
-        val hasCourses = courses.isNotEmpty()
-        val hasDayContent = scheduleEntries.isNotEmpty() || selectedSmartDay.isHoliday || selectedSmartDay.hasChanges
-
-        when {
-            !hasDayContent && !hasCourses -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = HomeSpacing.CardInset, end = HomeSpacing.CardInset, top = 12.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
-                ) {
-                    Text(
-                        text = selectedDateLabel,
-                        style = MsritianTheme.typography.subheadline,
-                        color = colors.text,
-                        modifier = Modifier
-                            .semantics { heading() }
-                            .testTag("home_schedule_date_label"),
-                    )
-                    Text(
-                        text = "No courses saved in this semester yet.",
-                        style = MsritianTheme.typography.bodySecondary,
-                        color = colors.muted,
-                        modifier = Modifier.testTag("home_schedule_no_courses"),
-                    )
+        Column(Modifier.fillMaxWidth().padding(horizontal = HomeSpacing.CardInset).padding(top = 8.dp)) {
+            if (plans.isNotEmpty()) {
+                Text("Events", style = MsritianTheme.typography.headline, color = colors.text,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp).semantics { heading() })
+                CollegeEvents(plans, today)
+                HairlineDivider(Modifier.padding(top = 6.dp, bottom = 4.dp))
+            }
+            selectedSmartDay.holidays.filter { it.source != EntrySource.PORTAL }.forEach {
+                Text(it.title, color = colors.warning)
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Timetable", style = MsritianTheme.typography.headline, color = colors.text,
+                    modifier = Modifier.weight(1f).semantics { heading() }.testTag("home_schedule_date_label"))
+                if (courses.isNotEmpty()) {
+                    TertiaryButton(
+                        onClick = { onAdjustClass(SmartOverrideSheetRequest.AddExtra(selectedDate)) },
+                        contentPadding = PaddingValues(vertical = 8.dp),
+                        modifier = Modifier.testTag("home_add_date_class_button"),
+                    ) { Text(stringResource(R.string.smart_add_for_date_action), color = homeActionTextColor()) }
                 }
             }
-            !hasDayContent -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = HomeSpacing.CardInset, end = HomeSpacing.CardInset, top = 12.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                ) {
-                    Text(
-                        text = selectedDateLabel,
-                        style = MsritianTheme.typography.subheadline,
-                        color = colors.text,
-                        modifier = Modifier
-                            .semantics { heading() }
-                            .testTag("home_schedule_date_label"),
-                    )
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "No classes scheduled",
-                            style = MsritianTheme.typography.bodySecondary,
-                            color = colors.muted,
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .testTag("home_schedule_empty_label"),
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TertiaryButton(
-                                onClick = { onAdjustClass(SmartOverrideSheetRequest.AddExtra(selectedDate)) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("home_add_date_class_button"),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.smart_add_for_date_action),
-                                    color = homeActionTextColor(),
-                                    style = MsritianTheme.typography.action,
-                                    maxLines = 1,
-                                )
-                            }
-                            TertiaryButton(
-                                hapticEnabled = true,
-                                onClick = { onAddClass(selectedDate.dayOfWeek.value) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier.testTag("home_add_class_button"),
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.home_add_class_action),
-                                    color = homeActionTextColor(),
-                                    style = MsritianTheme.typography.action,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = if (hasCourses) 4.dp else 12.dp, bottom = 4.dp),
-                ) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = HomeSpacing.CardInset)
-                            .padding(bottom = if (hasCourses) 0.dp else 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = selectedDateLabel,
-                            style = MsritianTheme.typography.subheadline,
-                            color = colors.text,
-                            modifier = Modifier
-                                .padding(end = 8.dp)
-                                .semantics { heading() }
-                                .testTag("home_schedule_date_label"),
-                        )
-                        if (hasCourses) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                TertiaryButton(
-                                    onClick = { onAdjustClass(SmartOverrideSheetRequest.AddExtra(selectedDate)) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier.testTag("home_add_date_class_button"),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.smart_add_for_date_action),
-                                        color = homeActionTextColor(),
-                                        style = MsritianTheme.typography.action,
-                                        maxLines = 1,
-                                    )
-                                }
-                                TertiaryButton(
-                                    hapticEnabled = true,
-                                    onClick = { onAddClass(selectedDate.dayOfWeek.value) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                    modifier = Modifier.testTag("home_add_class_button"),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.home_add_class_action),
-                                        color = homeActionTextColor(),
-                                        style = MsritianTheme.typography.action,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (selectedSmartDay.isHoliday) {
-                        SmartHolidayBanner(
-                            holidays = selectedSmartDay.holidays,
-                            pausedCount = selectedSmartDay.pausedForHoliday.size,
-                            onClick = onOpenPlanner,
-                        )
-                        if (scheduleEntries.isNotEmpty()) {
-                            HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
-                        }
-                    }
-                    scheduleEntries.forEachIndexed { index, entry ->
-                        if (index > 0) HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
-                        when (entry) {
-                            is SmartDayEntry.ClassSession -> SmartTimelineEntryRow(
-                                item = entry.item,
-                                today = today,
-                                now = now,
-                                onEditOriginalOrExtra = {
-                                    val original = entry.item.originalEntry
-                                    if (original != null) {
-                                        onEditClass(original)
-                                    } else {
-                                        onAdjustClass(SmartOverrideSheetRequest.AdjustClass(entry.item))
-                                    }
-                                },
-                                onAdjustDate = {
-                                    onAdjustClass(SmartOverrideSheetRequest.AdjustClass(entry.item))
-                                },
-                            )
-                            is SmartDayEntry.PlanEvent -> SchedulePlanRow(
-                                plan = entry.item,
-                                courseCode = entry.item.courseId?.let { coursesById[it]?.code },
-                                selectedDate = selectedDate,
-                                today = today,
-                                onClick = onOpenPlanner,
-                            )
-                        }
-                    }
-                    SmartDayOverridesSection(
-                        daySchedule = selectedSmartDay,
-                        today = today,
-                        onRestoreOverride = onRestoreOverride,
-                        onAdjustPausedClass = { paused ->
-                            onAdjustClass(
-                                SmartOverrideSheetRequest.AdjustClass(
-                                    scheduled = paused,
-                                    isPausedForHoliday = true,
-                                ),
-                            )
-                        },
-                    )
-                }
+            if (selectedSmartDay.activeClasses.isEmpty() && !selectedSmartDay.hasChanges) {
+                Text("No classes scheduled", style = MsritianTheme.typography.bodySecondary,
+                    color = colors.muted, modifier = Modifier.padding(vertical = 8.dp).testTag("home_schedule_empty_label"))
             }
         }
+        selectedSmartDay.activeClasses.forEachIndexed { index, item ->
+            if (index > 0) HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
+            SmartTimelineEntryRow(
+                item = item, today = today,
+                onEditOriginalOrExtra = {
+                    item.originalEntry?.let(onEditClass) ?: onAdjustClass(SmartOverrideSheetRequest.AdjustClass(item))
+                },
+                onAdjustDate = { onAdjustClass(SmartOverrideSheetRequest.AdjustClass(item)) },
+            )
+        }
+        SmartDayOverridesSection(
+            daySchedule = selectedSmartDay, today = today, onRestoreOverride = onRestoreOverride,
+            onAdjustPausedClass = { onAdjustClass(SmartOverrideSheetRequest.AdjustClass(it, isPausedForHoliday = true)) },
+        )
     }
 }
 
@@ -1544,7 +1265,7 @@ private fun CalendarDayCell(
         if (isToday) append(", today")
         if (isHoliday) append(", holiday")
         if (hasClasses) append(", has classes")
-        if (hasPlans) append(", has planner items")
+        if (hasPlans) append(", has events")
         if (isSelected) append(", selected")
     }
 
@@ -1589,117 +1310,6 @@ private fun CalendarDayCell(
                 Spacer(Modifier.size(4.dp))
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SchedulePlanRow(
-    plan: PlanItem,
-    courseCode: String?,
-    selectedDate: LocalDate,
-    today: LocalDate,
-    onClick: () -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    val timeText = remember(plan.minute, plan.endMinute) {
-        plan.minute?.let { start ->
-            plan.endMinute?.let { end -> "${formatTimeMinute(start)} – ${formatTimeMinute(end)}" }
-                ?: formatTimeMinute(start)
-        }
-    }
-    val subLine = remember(courseCode, plan.location) {
-        listOfNotNull(courseCode, plan.location?.takeIf { it.isNotBlank() }).joinToString(" · ")
-    }
-    val isPortalEvent = plan.source == EntrySource.PORTAL
-    val isOverdue = remember(selectedDate, today, plan.kind, plan.completed) {
-        !plan.completed &&
-            selectedDate.isBefore(today) &&
-            (plan.kind == PlanKind.DEADLINE || plan.kind == PlanKind.STUDY)
-    }
-    val typeColor = if (isOverdue) colors.onErrorContainer else homeActionTextColor()
-    val dotColor = if (isOverdue) colors.error else colors.accent
-    val openPlannerLabel = stringResource(R.string.home_open_planner_action)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-            .clickable(
-                role = Role.Button,
-                onClickLabel = openPlannerLabel,
-                onClick = onClick,
-            )
-            .testTag("home_schedule_plan_${plan.id}")
-            .padding(horizontal = HomeSpacing.CardInset, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-                verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (timeText != null) {
-                    Text(
-                        text = timeText,
-                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                        color = colors.muted,
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                    Text(
-                        text = plan.kind.label,
-                        style = MsritianTheme.typography.captionMedium,
-                        color = typeColor,
-                    )
-                }
-                if (isOverdue) {
-                    Text(
-                        text = stringResource(R.string.home_plan_overdue),
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.onErrorContainer,
-                    )
-                }
-                if (isPortalEvent) {
-                    TagBadge(stringResource(R.string.portal_entry_badge))
-                }
-            }
-            Text(
-                text = plan.title,
-                style = MsritianTheme.typography.headline,
-                color = colors.text,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subLine.isNotEmpty()) {
-                Text(
-                    text = subLine,
-                    style = MsritianTheme.typography.caption,
-                    color = colors.muted,
-                )
-            }
-        }
-
-        Icon(
-            painter = painterResource(R.drawable.ic_chevron),
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = colors.muted,
-        )
     }
 }
 
@@ -2041,4 +1651,11 @@ private fun ExpandChevronGlyph(expanded: Boolean, tint: Color, modifier: Modifie
             style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
+}
+
+internal fun parseCustomAttendanceTarget(raw: String): Int? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
+    val value = trimmed.toIntOrNull() ?: return null
+    return value.takeIf { it in 1..100 }
 }

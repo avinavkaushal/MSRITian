@@ -1,7 +1,0 @@
-<resources>
-    <string name="portal_onboarding_kicker_fresh">Private portal sync</string>
-    <string name="portal_onboarding_kicker_setup">Portal account</string>
-    <string name="portal_onboarding_kicker_edit">Saved credentials</string>
-    <string name="portal_onboarding_credentials_header">Student credentials</string>
-    <string name="portal_onboarding_local_lock_badge">Encrypted on device</string>
-</resources>

@@ -632,7 +632,6 @@ internal fun PortalTimetableDetailSheet(
                 color = colors.text,
                 modifier = Modifier.testTag("portal_timetable_detail_title"),
             )
-            TagBadge(stringResource(R.string.portal_entry_badge))
             GroupedCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(dateLabel, style = MsritianTheme.typography.headline, color = colors.text)
                 Text(timeRange, style = MsritianTheme.typography.bodySecondary.tabularFigures(), color = colors.muted)

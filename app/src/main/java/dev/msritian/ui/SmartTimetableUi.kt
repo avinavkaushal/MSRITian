@@ -122,461 +122,8 @@ private fun formatSmartDateLabel(date: LocalDate, today: LocalDate, locale: Loca
     }
 }
 
-private fun formatSlotCourseHeadline(classes: List<SmartScheduledClass>): String {
-    val first = classes.first()
-    return if (classes.size == 1) {
-        first.course.name
-    } else {
-        classes.joinToString(" / ") { item ->
-            val batch = item.entry.batch?.takeIf { it.isNotBlank() }
-            if (batch != null) "${item.course.code} ($batch)" else item.course.code
-        }
-    }
-}
-
-private fun formatSlotTimeMeta(classes: List<SmartScheduledClass>): String {
-    val first = classes.first()
-    val timeRange = "${formatTimeMinute(first.entry.startMinute)} – ${formatTimeMinute(first.entry.endMinute)}"
-    return if (classes.size == 1) {
-        listOfNotNull(
-            first.course.code,
-            timeRange,
-            first.entry.batch?.takeIf { it.isNotBlank() },
-            first.entry.room?.takeIf { it.isNotBlank() },
-        ).joinToString(" · ")
-    } else {
-        val rooms = classes.mapNotNull { it.entry.room?.takeIf { r -> r.isNotBlank() } }.distinct()
-        listOfNotNull(
-            "${classes.size} parallel sessions",
-            timeRange,
-            rooms.takeIf { it.isNotEmpty() }?.joinToString(" / "),
-        ).joinToString(" · ")
-    }
-}
-
-internal fun formatSmartTodaySubtext(
-    todaySchedule: SmartDaySchedule,
-    countdownState: SmartCountdownState,
-    hasTimetableOrOverrides: Boolean,
-): String = when {
-    todaySchedule.isHoliday && todaySchedule.activeClasses.isEmpty() -> {
-        val title = todaySchedule.holidays.firstOrNull()?.title
-        if (!title.isNullOrBlank()) "Holiday · $title" else "Holiday today"
-    }
-    !hasTimetableOrOverrides -> "No timetable yet"
-    countdownState is SmartCountdownState.ActiveToday && countdownState.inProgress.isNotEmpty() -> {
-        val first = countdownState.inProgress.first()
-        if (countdownState.inProgress.size > 1) {
-            "${first.course.code} +${countdownState.inProgress.size - 1} now"
-        } else {
-            "${first.course.code} now"
-        }
-    }
-    countdownState is SmartCountdownState.ActiveToday && countdownState.nextToday != null -> {
-        val next = countdownState.nextToday
-        val first = next.classes.first()
-        val label = if (next.classes.size > 1) "${first.course.code} +${next.classes.size - 1}" else first.course.code
-        "In ${formatCountdownDuration(next.minutesUntilStart)} · $label"
-    }
-    todaySchedule.cancelledClasses.isNotEmpty() && todaySchedule.activeClasses.isEmpty() -> {
-        val n = todaySchedule.cancelledClasses.size
-        if (n == 1) "1 cancelled today" else "$n cancelled today"
-    }
-    todaySchedule.movedOutClasses.isNotEmpty() && todaySchedule.activeClasses.isEmpty() -> {
-        val n = todaySchedule.movedOutClasses.size
-        if (n == 1) "1 moved today" else "$n moved today"
-    }
-    todaySchedule.activeClasses.isEmpty() -> "None scheduled"
-    else -> "Done for today"
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun SmartNextClassCard(
-    countdownState: SmartCountdownState,
-    now: LocalDateTime,
-    today: LocalDate,
-    onSelectDate: (LocalDate) -> Unit,
-    onOpenPlanner: () -> Unit,
-) {
-    if (countdownState is SmartCountdownState.NoTimetable) return
-    val colors = MsritianTheme.colors
-    val locale = LocalLocale.current.platformLocale
-    val nowMinute = now.hour * 60 + now.minute
-
-    when (countdownState) {
-        SmartCountdownState.NoTimetable -> return
-        is SmartCountdownState.ActiveToday -> {
-            GroupedCard(
-                modifier = Modifier.testTag("home_smart_countdown_card"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (countdownState.inProgress.isNotEmpty()) {
-                    val current = countdownState.inProgress
-                    val first = current.first()
-                    val maxEnd = current.maxOf { it.entry.endMinute }
-                    val minutesLeft = (maxEnd - nowMinute).coerceAtLeast(1)
-                    val leftLabel = stringResource(R.string.smart_countdown_left, formatCountdownDuration(minutesLeft.toLong()))
-
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.success),
-                            )
-                            Text(
-                                text = stringResource(R.string.smart_current_class_title),
-                                style = MsritianTheme.typography.captionMedium,
-                                color = colors.muted,
-                            )
-                        }
-                        CountdownPill(
-                            text = leftLabel,
-                            containerColor = colors.successContainer,
-                            contentColor = colors.onSuccessContainer,
-                            modifier = Modifier.testTag("home_next_class_countdown"),
-                        )
-                    }
-                    Text(
-                        text = formatSlotCourseHeadline(current),
-                        style = MsritianTheme.typography.headline,
-                        color = colors.text,
-                    )
-                    Text(
-                        text = formatSlotTimeMeta(current),
-                        style = MsritianTheme.typography.caption.tabularFigures(),
-                        color = colors.muted,
-                    )
-                    val nextToday = countdownState.nextToday
-                    if (nextToday != null) {
-                        HairlineDivider()
-                        UpcomingSlotCompactRow(
-                            slot = nextToday,
-                            today = today,
-                            locale = locale,
-                            onClick = { onSelectDate(nextToday.date) },
-                        )
-                    }
-                } else if (countdownState.nextToday != null) {
-                    val next = countdownState.nextToday
-                    val countdownText = stringResource(
-                        R.string.smart_countdown_in,
-                        formatCountdownDuration(next.minutesUntilStart),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(role = Role.Button) { onSelectDate(next.date) },
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.smart_next_class_title),
-                                style = MsritianTheme.typography.captionMedium,
-                                color = colors.muted,
-                            )
-                            CountdownPill(
-                                text = countdownText,
-                                containerColor = colors.accentContainer,
-                                contentColor = colors.onAccentContainer,
-                                modifier = Modifier.testTag("home_next_class_countdown"),
-                            )
-                        }
-                        Text(
-                            text = formatSlotCourseHeadline(next.classes),
-                            style = MsritianTheme.typography.headline,
-                            color = colors.text,
-                        )
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = formatSlotTimeMeta(next.classes),
-                                style = MsritianTheme.typography.caption.tabularFigures(),
-                                color = colors.muted,
-                            )
-                            SmartOriginBadges(next.classes.first())
-                        }
-                        if (countdownState.remainingCount > next.classes.size) {
-                            val later = countdownState.remainingCount - next.classes.size
-                            Text(
-                                text = if (later == 1) "1 more class later today" else "$later more classes later today",
-                                style = MsritianTheme.typography.caption,
-                                color = colors.muted,
-                            )
-                        }
-                    }
-                }
-                if (countdownState.holidaysToday.isNotEmpty()) {
-                    Text(
-                        text = "${stringResource(R.string.smart_holiday_label)}: ${countdownState.holidaysToday.joinToString(" · ") { it.title }}",
-                        style = MsritianTheme.typography.caption,
-                        color = colors.muted,
-                    )
-                }
-            }
-        }
-
-        is SmartCountdownState.HolidayToday -> {
-            GroupedCard(
-                modifier = Modifier.testTag("home_smart_countdown_card"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(role = Role.Button, onClick = onOpenPlanner),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.warning),
-                            )
-                            Text(
-                                text = stringResource(R.string.smart_holiday_today_title),
-                                style = MsritianTheme.typography.captionMedium,
-                                color = colors.text,
-                            )
-                        }
-                        if (countdownState.holidays.any { it.source == EntrySource.PORTAL }) {
-                            TagBadge(stringResource(R.string.portal_entry_badge))
-                        }
-                    }
-                    Text(
-                        text = countdownState.holidays.joinToString(" · ") { it.title },
-                        style = MsritianTheme.typography.headline,
-                        color = colors.text,
-                    )
-                    if (countdownState.pausedCount > 0) {
-                        val n = countdownState.pausedCount
-                        Text(
-                            text = if (n == 1) "1 regular class paused" else "$n regular classes paused",
-                            style = MsritianTheme.typography.caption,
-                            color = colors.muted,
-                        )
-                    }
-                }
-                val next = countdownState.nextSession
-                if (next != null) {
-                    HairlineDivider()
-                    UpcomingSlotCompactRow(
-                        slot = next,
-                        today = today,
-                        locale = locale,
-                        onClick = { onSelectDate(next.date) },
-                    )
-                } else {
-                    Text(
-                        text = stringResource(R.string.smart_no_upcoming_week),
-                        style = MsritianTheme.typography.caption,
-                        color = colors.muted,
-                    )
-                }
-            }
-        }
-
-        is SmartCountdownState.UpcomingLater -> {
-            GroupedCard(
-                modifier = Modifier.testTag("home_smart_countdown_card"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val next = countdownState.nextSession
-                val todayNote = when {
-                    countdownState.cancelledTodayCount > 0 && countdownState.todayClassCount == 0 -> {
-                        val n = countdownState.cancelledTodayCount
-                        if (n == 1) "1 class cancelled today" else "$n classes cancelled today"
-                    }
-                    countdownState.movedTodayCount > 0 && countdownState.todayClassCount == 0 -> {
-                        val n = countdownState.movedTodayCount
-                        if (n == 1) "1 class moved today" else "$n classes moved today"
-                    }
-                    else -> null
-                }
-                if (next != null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(role = Role.Button) { onSelectDate(next.date) },
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.smart_next_class_title),
-                                style = MsritianTheme.typography.captionMedium,
-                                color = colors.muted,
-                            )
-                            CountdownPill(
-                                text = stringResource(
-                                    R.string.smart_countdown_in,
-                                    formatCountdownDuration(next.minutesUntilStart),
-                                ),
-                                containerColor = colors.accentContainer,
-                                contentColor = colors.onAccentContainer,
-                                modifier = Modifier.testTag("home_next_class_countdown"),
-                            )
-                        }
-                        Text(
-                            text = formatSlotCourseHeadline(next.classes),
-                            style = MsritianTheme.typography.headline,
-                            color = colors.text,
-                        )
-                        val dayLabel = formatSmartDateLabel(next.date, today, locale)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            itemVerticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "$dayLabel · ${formatSlotTimeMeta(next.classes)}",
-                                style = MsritianTheme.typography.caption.tabularFigures(),
-                                color = colors.muted,
-                            )
-                            SmartOriginBadges(next.classes.first())
-                        }
-                        if (todayNote != null) {
-                            Text(
-                                text = todayNote,
-                                style = MsritianTheme.typography.caption,
-                                color = colors.muted,
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = todayNote ?: stringResource(R.string.smart_next_class_title),
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    Text(
-                        text = if (countdownState.portalScopeEnded && countdownState.portalScopeEnd != null) {
-                            stringResource(
-                                R.string.smart_portal_scope_ended,
-                                DateTimeFormatter.ofPattern("d MMM", locale).format(countdownState.portalScopeEnd),
-                            )
-                        } else {
-                            stringResource(R.string.smart_no_upcoming_week)
-                        },
-                        style = MsritianTheme.typography.bodySecondary,
-                        color = colors.muted,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun UpcomingSlotCompactRow(
-    slot: UpcomingClassSlot,
-    today: LocalDate,
-    locale: Locale,
-    onClick: () -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    val dayText = formatSmartDateLabel(slot.date, today, locale)
-    val countdownText = stringResource(R.string.smart_countdown_in, formatCountdownDuration(slot.minutesUntilStart))
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "${stringResource(R.string.smart_next_class_title)} · $dayText",
-                style = MsritianTheme.typography.captionMedium,
-                color = colors.muted,
-            )
-            CountdownPill(
-                text = countdownText,
-                containerColor = colors.accentContainer,
-                contentColor = colors.onAccentContainer,
-                modifier = Modifier.testTag("home_next_class_countdown"),
-            )
-        }
-        Text(
-            text = formatSlotCourseHeadline(slot.classes),
-            style = MsritianTheme.typography.subheadline,
-            color = colors.text,
-        )
-        Text(
-            text = formatSlotTimeMeta(slot.classes),
-            style = MsritianTheme.typography.caption.tabularFigures(),
-            color = colors.muted,
-        )
-    }
-}
-
-@Composable
-private fun CountdownPill(
-    text: String,
-    containerColor: Color,
-    contentColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = MsritianTheme.shapes.badge,
-        color = containerColor,
-        contentColor = contentColor,
-        modifier = modifier,
-    ) {
-        Text(
-            text = text,
-            style = MsritianTheme.typography.captionMedium.tabularFigures(),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            maxLines = 1,
-        )
-    }
-}
-
 @Composable
 private fun SmartOriginBadges(item: SmartScheduledClass) {
-    if (item.entry.source == EntrySource.PORTAL) {
-        TagBadge(stringResource(R.string.portal_entry_badge))
-    }
     when (item.origin) {
         SmartScheduleOrigin.RESCHEDULED -> TagBadge(stringResource(R.string.smart_rescheduled_badge))
         SmartScheduleOrigin.EXTRA -> TagBadge(stringResource(R.string.smart_extra_badge))
@@ -587,78 +134,9 @@ private fun SmartOriginBadges(item: SmartScheduledClass) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SmartHolidayBanner(
-    holidays: List<PlanItem>,
-    pausedCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (holidays.isEmpty()) return
-    val colors = MsritianTheme.colors
-    val hasPortal = holidays.any { it.source == EntrySource.PORTAL }
-    val sourceText = if (hasPortal) {
-        stringResource(R.string.smart_holiday_from_portal)
-    } else {
-        stringResource(R.string.smart_holiday_from_planner)
-    }
-    val pausedLabel = when {
-        pausedCount == 1 -> "1 regular class paused"
-        pausedCount > 1 -> "$pausedCount regular classes paused"
-        else -> sourceText
-    }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag("smart_holiday_banner_${holidays.first().date}")
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(colors.warning),
-                )
-                Text(
-                    text = stringResource(R.string.smart_holiday_label),
-                    style = MsritianTheme.typography.captionMedium,
-                    color = colors.text,
-                )
-            }
-            if (hasPortal) {
-                TagBadge(stringResource(R.string.portal_entry_badge))
-            }
-        }
-        Text(
-            text = holidays.joinToString(" · ") { it.title },
-            style = MsritianTheme.typography.headline,
-            color = colors.text,
-        )
-        Text(
-            text = pausedLabel,
-            style = MsritianTheme.typography.caption,
-            color = colors.muted,
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 internal fun SmartTimelineEntryRow(
     item: SmartScheduledClass,
     today: LocalDate,
-    now: LocalDateTime,
     onEditOriginalOrExtra: () -> Unit,
     onAdjustDate: () -> Unit,
 ) {
@@ -669,27 +147,6 @@ internal fun SmartTimelineEntryRow(
     val isPast = item.status == TimelineStatus.PAST
     val timeRange = remember(entry.startMinute, entry.endMinute) {
         "${formatTimeMinute(entry.startMinute)} – ${formatTimeMinute(entry.endMinute)}"
-    }
-    val status = when (item.status) {
-        TimelineStatus.PAST -> "Past"
-        TimelineStatus.IN_PROGRESS -> "In progress"
-        TimelineStatus.NEXT -> "Next"
-        TimelineStatus.UPCOMING -> "Upcoming"
-    }
-    val nowMinute = now.hour * 60 + now.minute
-    val countdownChip = remember(item.status, item.targetDate, today, nowMinute, entry.startMinute, entry.endMinute) {
-        if (item.targetDate != today) return@remember null
-        when (item.status) {
-            TimelineStatus.IN_PROGRESS -> {
-                val left = (entry.endMinute - nowMinute).coerceAtLeast(1)
-                "${formatCountdownDuration(left.toLong())} left"
-            }
-            TimelineStatus.NEXT -> {
-                val until = (entry.startMinute - nowMinute).coerceAtLeast(1)
-                "In ${formatCountdownDuration(until.toLong())}"
-            }
-            else -> null
-        }
     }
     val room = entry.room?.takeIf { it.isNotBlank() }
     val batch = entry.batch?.takeIf { it.isNotBlank() }
@@ -721,11 +178,9 @@ internal fun SmartTimelineEntryRow(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(timeRange, style = MsritianTheme.typography.captionMedium.tabularFigures(), color = colors.muted)
-                Text(status, style = MsritianTheme.typography.captionMedium, color = colors.text)
-                if (countdownChip != null) {
-                    TagBadge(countdownChip)
+                if (item.status == TimelineStatus.IN_PROGRESS) {
+                    Text("In progress", style = MsritianTheme.typography.captionMedium, color = colors.accent)
                 }
-                SmartOriginBadges(item)
             }
             Text(
                 text = course.name,
@@ -775,7 +230,7 @@ internal fun SmartTimelineEntryRow(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
+                    .padding(horizontal = 6.dp)
                     .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.End,
             ) {
@@ -1167,9 +622,8 @@ internal fun SmartTimetableOverrideSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
                 .imePadding()
-                .padding(bottom = 20.dp),
+                .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Title(
@@ -1560,53 +1014,7 @@ internal fun SmartTimetableOverrideSheet(
                 }
             }
 
-            PrimaryButton(
-                onClick = {
-                    val kind = if (isAddingExtra || isEditingExtra) {
-                        SmartOverrideKind.EXTRA
-                    } else {
-                        SmartOverrideKind.RESCHEDULED
-                    }
-                    val ovrId = when {
-                        isEditingExtra && existingOverride != null -> existingOverride.id
-                        isAddingExtra -> "extra-${UUID.randomUUID()}"
-                        else -> entryOverrideId(profileId, requireNotNull(originalEntry).id, sourceDate.toString())
-                    }
-                    val built = validateAndBuildSmartOverride(
-                        profileId = profileId,
-                        kind = kind,
-                        overrideId = ovrId,
-                        sourceEntry = if (kind == SmartOverrideKind.EXTRA) null else originalEntry,
-                        course = selectedCourse,
-                        sourceDate = sourceDate,
-                        targetDate = targetDate,
-                        startMinute = parsedStart,
-                        endMinute = parsedEnd,
-                        rawRoom = roomInput,
-                        index = smartIndex,
-                        nowMillis = PortalSyncEnvironment.clock().millis(),
-                        locale = locale,
-                    )
-                    built.onSuccess { override ->
-                        savingLocal = true
-                        scope.launch {
-                            SmartTimetableStore.saveOverride(context, override)
-                            savingLocal = false
-                            onDismiss()
-                        }
-                    }.onFailure { err ->
-                        formError = err.message ?: "Check the class details and try again."
-                    }
-                },
-                enabled = !disabled && selectedCourse != null,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("smart_override_save_button"),
-            ) {
-                Text(stringResource(R.string.smart_override_save_reschedule))
-            }
-
-            if (originalEntry != null) {
+            if (originalEntry != null && originalEntry.source != EntrySource.PORTAL) {
                 TertiaryButton(
                     onClick = {
                         onDismiss()
@@ -1617,24 +1025,65 @@ internal fun SmartTimetableOverrideSheet(
                         .fillMaxWidth()
                         .testTag("smart_override_open_original"),
                 ) {
-                    Text(
-                        if (originalEntry.source == EntrySource.PORTAL) {
-                            stringResource(R.string.smart_override_view_portal)
-                        } else {
-                            stringResource(R.string.smart_override_edit_weekly)
-                        },
-                    )
+                    Text(stringResource(R.string.smart_override_edit_weekly))
                 }
             }
 
-            TertiaryButton(
-                onClick = onDismiss,
-                enabled = !disabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.onboarding_cancel))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                PrimaryButton(
+                    onClick = {
+                        val kind = if (isAddingExtra || isEditingExtra) {
+                            SmartOverrideKind.EXTRA
+                        } else {
+                            SmartOverrideKind.RESCHEDULED
+                        }
+                        val ovrId = when {
+                            isEditingExtra && existingOverride != null -> existingOverride.id
+                            isAddingExtra -> "extra-${UUID.randomUUID()}"
+                            else -> entryOverrideId(profileId, requireNotNull(originalEntry).id, sourceDate.toString())
+                        }
+                        val built = validateAndBuildSmartOverride(
+                            profileId = profileId,
+                            kind = kind,
+                            overrideId = ovrId,
+                            sourceEntry = if (kind == SmartOverrideKind.EXTRA) null else originalEntry,
+                            course = selectedCourse,
+                            sourceDate = sourceDate,
+                            targetDate = targetDate,
+                            startMinute = parsedStart,
+                            endMinute = parsedEnd,
+                            rawRoom = roomInput,
+                            index = smartIndex,
+                            nowMillis = PortalSyncEnvironment.clock().millis(),
+                            locale = locale,
+                        )
+                        built.onSuccess { override ->
+                            savingLocal = true
+                            scope.launch {
+                                SmartTimetableStore.saveOverride(context, override)
+                                savingLocal = false
+                                onDismiss()
+                            }
+                        }.onFailure { err ->
+                            formError = err.message ?: "Check the class details and try again."
+                        }
+                    },
+                    enabled = !disabled && selectedCourse != null,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("smart_override_save_button"),
+                ) {
+                    Text(stringResource(R.string.smart_override_save_reschedule))
+                }
+
+                TertiaryButton(
+                    onClick = onDismiss,
+                    enabled = !disabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.onboarding_cancel))
+                }
             }
-            Spacer(Modifier.height(4.dp))
         }
     }
 }

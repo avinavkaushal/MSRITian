@@ -92,17 +92,7 @@ class AcademicRepository(
         suspend fun onPortalImportCommitted(event: PortalImportCommitEvent)
     }
 
-    private companion object {
-        private const val DEFAULT_IMPORT_HOOK_CLASS = "dev.msritian.history.AcademicChangeImportBridge"
-
-        val defaultImportCommitHook: PortalImportCommitHook? by lazy(LazyThreadSafetyMode.PUBLICATION) {
-            runCatching {
-                Class.forName(DEFAULT_IMPORT_HOOK_CLASS)
-                    .getDeclaredConstructor()
-                    .newInstance() as? PortalImportCommitHook
-            }.getOrNull()
-        }
-    }
+    private val defaultImportCommitHook = dev.msritian.history.AcademicChangeImportBridge()
 
     private val dao = database.academicDao()
     val profiles = dao.observeProfiles()
@@ -470,7 +460,7 @@ class AcademicRepository(
                         }
                     }
 
-                    val stalePortalIds = if (weekRanges.isEmpty()) {
+                    val stalePortalIds = if (weekRanges.isEmpty() || timetableImport.status == PortalSectionStatus.PARTIAL) {
                         emptyList()
                     } else {
                         existingEntries
@@ -501,11 +491,14 @@ class AcademicRepository(
                     val coveredDates = survivingPortalDates +
                         incomingById.values.mapNotNull { it.date?.let(::parseSlotDateOrNull) } +
                         weekRanges.flatMap { listOf(it.first, it.second) }
+                    val hasWeekCoverage = timetableImport.status == PortalSectionStatus.AVAILABLE ||
+                        weekRanges.isNotEmpty() ||
+                        incomingById.isNotEmpty()
                     val mergedStart = coveredDates.minOrNull()?.toString() ?: timetableImport.scopeStart ?: status.timetableScopeStart
                     val mergedEnd = coveredDates.maxOrNull()?.toString() ?: timetableImport.scopeEnd ?: status.timetableScopeEnd
                     status.copy(
                         timetableStatus = timetableImport.status,
-                        timetableSyncedAt = readAt,
+                        timetableSyncedAt = if (hasWeekCoverage) readAt else status.timetableSyncedAt,
                         timetableScopeStart = mergedStart,
                         timetableScopeEnd = mergedEnd,
                     )
@@ -515,39 +508,31 @@ class AcademicRepository(
 
         if (eventsImport != null) {
             status = when (eventsImport.status) {
-                PortalSectionStatus.UNAVAILABLE, PortalSectionStatus.PARTIAL -> {
-                    status.copy(eventsStatus = eventsImport.status)
+                PortalSectionStatus.UNAVAILABLE -> {
+                    status.copy(eventsStatus = PortalSectionStatus.UNAVAILABLE)
+                }
+                PortalSectionStatus.PARTIAL -> {
+                    if (eventsImport.events.isEmpty()) {
+                        status.copy(eventsStatus = PortalSectionStatus.PARTIAL)
+                    } else {
+                        val existingPlans = dao.findPlansForProfile(profileId)
+                        val incomingPlans = buildValidatedPortalPlans(profileId, eventsImport.events, existingPlans)
+                        val existingById = existingPlans.associateBy { it.id }
+                        val toUpsert = incomingPlans.values.filter { existingById[it.id] != it }
+                        if (toUpsert.isNotEmpty()) {
+                            dao.upsertPlans(toUpsert)
+                        }
+                        status.copy(
+                            eventsStatus = PortalSectionStatus.PARTIAL,
+                            eventsSyncedAt = readAt,
+                            eventsStartDate = eventsImport.startDate ?: status.eventsStartDate,
+                            eventsEndDate = eventsImport.endDate ?: status.eventsEndDate,
+                        )
+                    }
                 }
                 PortalSectionStatus.AVAILABLE -> {
                     val existingPlans = dao.findPlansForProfile(profileId)
-                    val existingCompleted = existingPlans
-                        .filter { it.source == EntrySource.PORTAL }
-                        .associate { it.id to it.completed }
-                    val incomingPlans = LinkedHashMap<String, PlanItem>()
-                    for (ev in eventsImport.events) {
-                        val normalizedLocation = normalizePlanLocation(ev.location)
-                        validatePlanFields(
-                            title = ev.title,
-                            date = ev.date,
-                            minute = ev.minute,
-                            endMinute = ev.endMinute,
-                            normalizedLocation = normalizedLocation,
-                        )
-                        val planId = portalPlanItemId("$profileId|${ev.sourceKey}")
-                        incomingPlans[planId] = PlanItem(
-                            profileId = profileId,
-                            id = planId,
-                            kind = ev.kind,
-                            title = ev.title.trim(),
-                            date = ev.date,
-                            minute = ev.minute,
-                            courseId = null,
-                            completed = existingCompleted[planId] ?: false,
-                            source = EntrySource.PORTAL,
-                            endMinute = ev.endMinute,
-                            location = normalizedLocation,
-                        )
-                    }
+                    val incomingPlans = buildValidatedPortalPlans(profileId, eventsImport.events, existingPlans)
                     val staleIds = existingPlans
                         .filter { it.source == EntrySource.PORTAL && it.id !in incomingPlans }
                         .map { it.id }
@@ -570,6 +555,42 @@ class AcademicRepository(
         }
 
         dao.upsertPortalSyncStatus(status)
+    }
+
+    private fun buildValidatedPortalPlans(
+        profileId: String,
+        events: List<PortalEventImport>,
+        existingPlans: List<PlanItem>,
+    ): LinkedHashMap<String, PlanItem> {
+        val existingCompleted = existingPlans
+            .filter { it.source == EntrySource.PORTAL }
+            .associate { it.id to it.completed }
+        val incomingPlans = LinkedHashMap<String, PlanItem>()
+        for (ev in events) {
+            val normalizedLocation = normalizePlanLocation(ev.location)
+            validatePlanFields(
+                title = ev.title,
+                date = ev.date,
+                minute = ev.minute,
+                endMinute = ev.endMinute,
+                normalizedLocation = normalizedLocation,
+            )
+            val planId = portalPlanItemId("$profileId|${ev.sourceKey}")
+            incomingPlans[planId] = PlanItem(
+                profileId = profileId,
+                id = planId,
+                kind = ev.kind,
+                title = ev.title.trim(),
+                date = ev.date,
+                minute = ev.minute,
+                courseId = null,
+                completed = existingCompleted[planId] ?: false,
+                source = EntrySource.PORTAL,
+                endMinute = ev.endMinute,
+                location = normalizedLocation,
+            )
+        }
+        return incomingPlans
     }
 
     private fun resolveWeekRanges(timetableImport: PortalTimetableImport): List<Pair<LocalDate, LocalDate>> {
@@ -696,7 +717,7 @@ class AcademicRepository(
     }
 
     private suspend fun notifyPortalImportCommitted(event: PortalImportCommitEvent) {
-        val hook = importCommitHook ?: defaultImportCommitHook ?: return
+        val hook = importCommitHook ?: defaultImportCommitHook
         try {
             hook.onPortalImportCommitted(event)
         } catch (cancelled: CancellationException) {

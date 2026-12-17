@@ -34,10 +34,10 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 ## First sync
 
 1. Open **MSRITian** and enter your university seat number (USN) and date of birth during setup.
-2. Select **Sync semester** and complete the CAPTCHA and any secondary verification on the official portal.
+2. Tap the **Sync icon** in the top right corner.
 3. Once the app verifies your account and semester, it saves the complete import and returns to **Home**.
 
-Pull down on **Home** or **Academics** to refresh. If the app cannot verify your account or semester, your previous records remain available.
+Pull down on **Academics** to refresh. If the app cannot verify your account or semester, your previous records remain available.
 
 > [!TIP]
 > **Why does my attendance count differ from the portal?** The portal may already include future sessions. MSRITian preserves the portal percentage and labels those sessions **Recorded in advance**. Each session joins your running count on its local date, even offline.

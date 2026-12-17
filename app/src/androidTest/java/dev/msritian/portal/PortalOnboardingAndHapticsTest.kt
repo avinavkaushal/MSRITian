@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -13,6 +14,14 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.FrameLayout
 import androidx.activity.compose.setContent
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.SocketException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -108,6 +117,17 @@ class PortalOnboardingAndHapticsTest {
         awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
     }
 
+    private fun awaitNoLabel(label: String) {
+        val deadline = SystemClock.elapsedRealtime() + 5_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            runner.uiAutomation.clearCache()
+            if (findNodes { it.isVisibleToUser && it.text?.toString() == label }.isEmpty()) return
+            SystemClock.sleep(100)
+        }
+        val editableTexts = findNodes { it.isEditable }.map { it.text?.toString() }
+        fail("Label still present: $label (editables=$editableTexts)")
+    }
+
     private fun awaitLabelContaining(substring: String) {
         awaitNode(substring) {
             it.text?.toString()?.contains(substring) == true ||
@@ -183,6 +203,305 @@ class PortalOnboardingAndHapticsTest {
         Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
     ) as MainActivity
+
+    @Test
+    fun signingInUsesUnifiedStageScreenWithoutShowPortal() {
+        PortalSyncEnvironment.configureTestEnvironment(testDb) { error("No browser expected") }
+        resetEnv()
+        val activity = launchMain()
+        try {
+            var stage by mutableStateOf(SyncStage.SIGNING_IN)
+            var courseCount by mutableIntStateOf(0)
+            var courseIndex by mutableIntStateOf(0)
+            var courseCode by mutableStateOf("")
+            var fetchKind by mutableStateOf("")
+            runner.runOnMainSync {
+                activity.setContent {
+                    DashboardTheme(dark = true) {
+                        when (stage) {
+                            SyncStage.CANCELLED -> PortalCancelledScreen(onRestart = {}, onClose = {})
+                            else -> PortalStageScreen(
+                                stage = stage,
+                                courseCount = courseCount,
+                                currentCourseIndex = courseIndex,
+                                currentCourseCode = courseCode,
+                                currentCourseName = if (courseIndex > 0) "Systems" else "",
+                                currentFetchKind = fetchKind,
+                                progressCurrent = if (courseIndex > 0) 1 else 0,
+                                progressTotal = if (courseCount > 0) courseCount * 2 + 3 else 0,
+                                onCancel = { stage = SyncStage.CANCELLED },
+                            )
+                        }
+                    }
+                }
+            }
+            awaitLabel("Syncing semester")
+            awaitLabel("Signing in…")
+            awaitLabel("Completing portal verification. This takes a few seconds.")
+            awaitLabel("Portal sign-in")
+            awaitLabel("Dashboard verified")
+            assertTrue(
+                "Show portal button must not be shown",
+                findNodes { it.text?.toString() == "Show portal" }.isEmpty(),
+            )
+
+            runner.runOnMainSync {
+                courseCount = 2
+                stage = SyncStage.VERIFYING_ACCOUNT
+            }
+            awaitLabel("Checking signed-in account…")
+            awaitLabel("2 courses")
+
+            runner.runOnMainSync {
+                stage = SyncStage.READING
+                courseIndex = 1
+                courseCode = "CS301"
+                fetchKind = "Attendance"
+            }
+            awaitLabel("Fetching attendance")
+            awaitLabel("Course 1 of 2 · CS301")
+
+            runner.runOnMainSync {
+                stage = SyncStage.SIGNING_IN
+                courseCount = 0
+                courseIndex = 0
+                courseCode = ""
+                fetchKind = ""
+            }
+            awaitLabel("Signing in…")
+            clickLabel(app.getString(R.string.portal_sync_cancel_read))
+            awaitLabel(app.getString(R.string.portal_sync_cancelled))
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    private fun startBenignLoopbackServer(
+        hidePortalDuringAutoSignIn: Boolean = false,
+    ): Triple<ServerSocket, AtomicBoolean, Thread> {
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
+        val port = server.localPort
+        val initialUrl = "http://127.0.0.1:$port/login"
+        val stopping = AtomicBoolean(false)
+        val serverThread = thread(isDaemon = true) {
+            while (!stopping.get()) {
+                try {
+                    val socket = server.accept()
+                    thread(isDaemon = true) {
+                        runCatching {
+                            socket.use { s ->
+                                val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                                while (true) {
+                                    val line = reader.readLine() ?: break
+                                    if (line.isEmpty()) break
+                                }
+                                val html = "<!doctype html><html><body><p>Waiting</p></body></html>"
+                                val bytes = html.toByteArray(Charsets.UTF_8)
+                                val out = s.getOutputStream()
+                                out.write(
+                                    (
+                                        "HTTP/1.1 200 OK\r\n" +
+                                            "Content-Type: text/html; charset=utf-8\r\n" +
+                                            "Content-Length: ${bytes.size}\r\n" +
+                                            "Connection: close\r\n\r\n"
+                                        ).toByteArray(Charsets.US_ASCII),
+                                )
+                                out.write(bytes)
+                                out.flush()
+                            }
+                        }
+                    }
+                } catch (_: SocketException) {
+                    break
+                }
+            }
+        }
+        val target = object : PortalBridgePolicy.SessionTarget {
+            override val initialUrl: String = initialUrl
+            override val allowInsecureConnections: Int = GeckoRuntimeSettings.ALLOW_ALL
+            override val hidePortalDuringAutoSignIn: Boolean = hidePortalDuringAutoSignIn
+            override fun isAllowedTopLevelLoad(
+                candidateUri: String?,
+                target: Int,
+                isRedirect: Boolean,
+                isDirectNavigation: Boolean,
+                consumedInitialLoad: Boolean,
+            ): Boolean = candidateUri == initialUrl
+
+            override fun isAllowedSubframeLoad(candidateUri: String?): Boolean = false
+            override fun isAllowedLocation(url: String?, initialReached: Boolean): Boolean =
+                url == initialUrl || (!initialReached && (url == null || url == "about:blank"))
+
+            override fun isAllowedSenderUrl(senderUrl: String?): Boolean = senderUrl == initialUrl
+        }
+        PortalSyncEnvironment.configureTestEnvironment(testDb) { target }
+        return Triple(server, stopping, serverThread)
+    }
+
+    @Test
+    fun portalSyncActivitySignInCancelBackAndFallback() {
+        val (server, stopping, serverThread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = false)
+        resetEnv()
+        PortalAccountStore(app).configure(
+            usn = "1MS24ZZ000",
+            dob = LocalDate.of(2005, 5, 14),
+            verification = SecondaryVerification("father", "1234"),
+        )
+        val syncActivity = runner.startActivitySync(
+            Intent(app, PortalSyncActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        ) as PortalSyncActivity
+        try {
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+
+            // 1. Trigger SIGNING_IN and verify system Back cancels the whole sign-in process.
+            runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 15_000L) }
+            awaitLabel("Signing in…")
+            awaitLabel("Portal sign-in")
+            assertTrue(
+                "Show portal button must not be shown",
+                findNodes { it.text?.toString() == "Show portal" }.isEmpty(),
+            )
+            runner.runOnMainSync {
+                assertEquals(SyncStage.SIGNING_IN, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isGeckoViewVisibleForTest())
+                assertTrue(syncActivity.isStageOverlayVisibleForTest())
+            }
+            runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            awaitLabel(app.getString(R.string.portal_sync_cancelled))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.CANCELLED, syncActivity.currentSyncStageForTest())
+                assertFalse(syncActivity.isGeckoViewVisibleForTest())
+            }
+
+            // 2. Restart, trigger SIGNING_IN, and verify Cancel button cancels sign-in.
+            clickLabel(app.getString(R.string.portal_sync_action_restart))
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+            runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 15_000L) }
+            awaitLabel("Signing in…")
+            clickLabel(app.getString(R.string.portal_sync_cancel_read))
+            awaitLabel(app.getString(R.string.portal_sync_cancelled))
+
+            // 3. Restart, trigger SIGNING_IN with timeout fallback, and verify hidden portal reveals.
+            clickLabel(app.getString(R.string.portal_sync_action_restart))
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+            runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 2_500L) }
+            awaitLabel("Signing in…")
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isGeckoViewVisibleForTest())
+                assertFalse(syncActivity.isStageOverlayVisibleForTest())
+            }
+        } finally {
+            stopping.set(true)
+            runCatching { server.close() }
+            runCatching { serverThread.join(1_000) }
+            runner.runOnMainSync { syncActivity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun portalSyncActivityHiddenOcrAndSecondaryFallbackFlow() {
+        val (server, stopping, serverThread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = true)
+        resetEnv()
+        PortalAccountStore(app).configure(
+            usn = "1MS24ZZ000",
+            dob = LocalDate.of(2005, 5, 14),
+            verification = null,
+        )
+        val syncActivity = runner.startActivitySync(
+            Intent(app, PortalSyncActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        ) as PortalSyncActivity
+        try {
+            // 1. Starts hidden immediately even without secondary verification configured.
+            awaitLabel(app.getString(R.string.portal_sync_stage_signing_in))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.SIGNING_IN, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isGeckoViewVisibleForTest())
+                assertTrue(syncActivity.isStageOverlayVisibleForTest())
+            }
+
+            // 2. Unrecognized settled loopback page auto-reveals GeckoView via bounded timeout.
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isGeckoViewVisibleForTest())
+                assertFalse(syncActivity.isStageOverlayVisibleForTest())
+            }
+
+            // 3. OCR match stays hidden, and Page 2 with verification=null reveals portal manually.
+            runner.runOnMainSync {
+                syncActivity.triggerSignInForTest(timeoutMs = 15_000L)
+                syncActivity.triggerOcrRecognitionForTest("A7B2C")
+                assertEquals(SyncStage.SIGNING_IN, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isStageOverlayVisibleForTest())
+                syncActivity.triggerSecondaryReadyForTest(clearVerification = true)
+            }
+            awaitLabel(app.getString(R.string.portal_sync_secondary_fallback))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertFalse(syncActivity.isStageOverlayVisibleForTest())
+                assertTrue(syncActivity.isGeckoViewVisibleForTest())
+            }
+
+            // 4. With saved secondary verification, OCR abstention/reject reveals portal while preserving verification.
+            runner.runOnMainSync {
+                syncActivity.triggerSignInForTest(timeoutMs = 15_000L)
+                syncActivity.triggerOcrAttemptFallbackForTest(rejectedByPortal = false)
+            }
+            awaitLabel(app.getString(R.string.portal_sync_ocr_fallback))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertFalse(syncActivity.isStageOverlayVisibleForTest())
+                assertTrue(syncActivity.hasSavedVerificationForTest())
+
+                syncActivity.triggerSignInForTest(timeoutMs = 15_000L)
+                syncActivity.triggerOcrAttemptFallbackForTest(rejectedByPortal = true)
+            }
+            awaitLabel(app.getString(R.string.portal_sync_ocr_fallback))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.hasSavedVerificationForTest())
+
+                // 5. Missing security code image reveals portal cleanly while preserving verification.
+                syncActivity.triggerSignInForTest(timeoutMs = 15_000L)
+                syncActivity.triggerSecurityCodeUnavailableForTest()
+            }
+            awaitLabel(app.getString(R.string.portal_sync_autofill_ready))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.hasSavedVerificationForTest())
+
+                // 6. Page 2 with saved verification stays hidden and clears verification on timeout.
+                syncActivity.triggerSecondaryReadyForTest(clearVerification = false)
+                assertEquals(SyncStage.SIGNING_IN, syncActivity.currentSyncStageForTest())
+                assertTrue(syncActivity.isStageOverlayVisibleForTest())
+                syncActivity.triggerSignInForTest(timeoutMs = 2_000L)
+            }
+            awaitLabel(app.getString(R.string.portal_sync_secondary_fallback))
+            runner.runOnMainSync {
+                assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())
+                assertFalse(syncActivity.isStageOverlayVisibleForTest())
+                assertFalse(syncActivity.hasSavedVerificationForTest())
+            }
+        } finally {
+            stopping.set(true)
+            runCatching { server.close() }
+            runCatching { serverThread.join(1_000) }
+            runner.runOnMainSync { syncActivity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
 
     @Test
     fun sharedCtaButtonsRespectEnabledOptOutAndRecomposition() {
@@ -304,12 +623,15 @@ class PortalOnboardingAndHapticsTest {
             var dark by mutableStateOf(false)
             var busy by mutableStateOf(false)
             var dismissed by mutableIntStateOf(0)
+            val verification = SecondaryVerification("abc", "0" + (100..999).random())
+            var submittedVerification: SecondaryVerification? = null
             val syntheticAccount = AccountSummary(
                 id = "0123456789abcdef0123456789abcdef",
                 account = PortalAccount(
                     id = "0123456789abcdef0123456789abcdef",
                     usn = "1MS24ZZ999",
                     dob = LocalDate.of(2004, 3, 5),
+                    verification = verification,
                 ),
             )
 
@@ -328,7 +650,8 @@ class PortalOnboardingAndHapticsTest {
                                 initialAccount = if (mode == OnboardingMode.EDIT) syntheticAccount else null,
                                 storeError = null,
                                 onClearError = {},
-                                onSubmit = { usn, dob, launchSync ->
+                                onSubmit = { usn, dob, saved, launchSync ->
+                                    submittedVerification = saved
                                     submissions += Triple(usn, dob, launchSync)
                                     busy = true
                                 },
@@ -344,20 +667,25 @@ class PortalOnboardingAndHapticsTest {
             }
 
             awaitLabel(app.getString(R.string.onboarding_fresh_title))
-            awaitLabel(app.getString(R.string.portal_onboarding_credentials_header))
-            awaitLabel(app.getString(R.string.onboarding_privacy_title))
+            awaitLabel(app.getString(R.string.onboarding_fresh_subtitle))
+            clickLabel(app.getString(R.string.onboarding_privacy_info_desc))
+            awaitLabel(app.getString(R.string.onboarding_privacy_sheet_title))
+            awaitLabel(app.getString(R.string.onboarding_privacy_encrypted_title))
+            awaitLabel(app.getString(R.string.onboarding_privacy_portal_only_title))
+            awaitLabel(app.getString(R.string.onboarding_privacy_verification_title))
+            clickLabel(app.getString(R.string.onboarding_privacy_sheet_done))
 
             // Invalid click shows errors and produces 1 button tap haptic without submitting.
-            clickLabel(app.getString(R.string.onboarding_save_and_sync))
-            awaitLabelContaining(app.getString(R.string.onboarding_usn_error))
-            awaitLabelContaining(app.getString(R.string.onboarding_dob_error))
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+            awaitLabelContaining(app.getString(R.string.onboarding_usn_empty_error))
+            awaitLabelContaining(app.getString(R.string.onboarding_dob_empty_error))
             assertEquals(1, haptics.size)
             assertTrue(submissions.isEmpty())
 
             // Valid submission normalizes USN/DOB, fires 1 haptic, and recomposing to busy emits 0 extra.
             setEditableField(0, " 1ms24zz999 ")
             setEditableField(1, "05/03/2004")
-            clickLabel(app.getString(R.string.onboarding_save_and_sync))
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
             awaitLabel(app.getString(R.string.onboarding_saving))
             assertEquals(1, submissions.size)
             assertEquals(Triple("1MS24ZZ999", LocalDate.of(2004, 3, 5), true), submissions.single())
@@ -387,6 +715,8 @@ class PortalOnboardingAndHapticsTest {
             assertEquals(2, haptics.size)
 
             clickLabel(app.getString(R.string.onboarding_save_and_sync))
+            assertTrue(submittedVerification?.method == verification.method)
+            assertTrue(submittedVerification?.digits == verification.digits)
             assertEquals(2, submissions.size)
             assertEquals(Triple("1MS24ZZ999", LocalDate.of(2004, 3, 5), true), submissions[1])
             assertEquals(
@@ -403,6 +733,88 @@ class PortalOnboardingAndHapticsTest {
             clickLabel(app.getString(R.string.onboarding_back))
             assertEquals(1, dismissed)
             assertEquals(3, haptics.size)
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun onboardingValidationVerificationAndPrivacySheetAt200PercentScale() {
+        PortalSyncEnvironment.configureTestEnvironment(testDb) { error("No browser expected") }
+        resetEnv()
+        val activity = launchMain()
+        try {
+            var privacyPolicyClicks by mutableIntStateOf(0)
+            var submittedVerification: SecondaryVerification? = null
+            var submissions by mutableIntStateOf(0)
+
+            runner.runOnMainSync {
+                activity.setContent {
+                    val baseDensity = LocalDensity.current
+                    DashboardTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalDensity provides Density(baseDensity.density, fontScale = 2.0f),
+                        ) {
+                            PortalAccountScreen(
+                                mode = OnboardingMode.SETUP,
+                                dark = false,
+                                busy = false,
+                                initialAccount = null,
+                                storeError = null,
+                                onClearError = {},
+                                onSubmit = { _, _, verification, _ ->
+                                    submittedVerification = verification
+                                    submissions++
+                                },
+                                onDismiss = {},
+                                onOpenPrivacyPolicy = { privacyPolicyClicks++ },
+                            )
+                        }
+                    }
+                }
+            }
+
+            awaitLabel(app.getString(R.string.onboarding_setup_title))
+            clickLabel(app.getString(R.string.onboarding_privacy_info_desc))
+            awaitLabel(app.getString(R.string.onboarding_privacy_sheet_title))
+            clickLabel(app.getString(R.string.onboarding_privacy_policy_action))
+            assertEquals(1, privacyPolicyClicks)
+            clickLabel(app.getString(R.string.onboarding_privacy_sheet_done))
+
+            // Empty submit -> empty errors; invalid partial edits -> format errors; valid edits -> clear live.
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+            awaitLabel(app.getString(R.string.onboarding_usn_empty_error))
+            awaitLabel(app.getString(R.string.onboarding_dob_empty_error))
+
+            setEditableField(0, "1MS")
+            awaitLabel(app.getString(R.string.onboarding_usn_error))
+            setEditableField(0, "1MS24ZZ000")
+            awaitNoLabel(app.getString(R.string.onboarding_usn_error))
+
+            setEditableField(1, "01012099")
+            awaitLabel(app.getString(R.string.onboarding_dob_error))
+            setEditableField(1, "01012004")
+            awaitNoLabel(app.getString(R.string.onboarding_dob_error))
+
+            // Verification dropdown -> ABC ID -> Last 4 digits error & live clear -> submit.
+            clickLabel(app.getString(R.string.onboarding_verification_manual))
+            clickLabel(app.getString(R.string.onboarding_verification_abc))
+            awaitLabel(app.getString(R.string.onboarding_verification_pin_label))
+
+            setEditableField(2, "12")
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+            awaitLabel(app.getString(R.string.onboarding_pin_error))
+            assertEquals(0, submissions)
+
+            setEditableField(2, "1234")
+            awaitNoLabel(app.getString(R.string.onboarding_pin_error))
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+            assertEquals(1, submissions)
+            assertEquals("abc", submittedVerification?.method)
+            assertEquals("1234", submittedVerification?.digits)
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.msritian.R
 import dev.msritian.data.CourseSnapshot
+import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.AppTextField
 import dev.msritian.ui.GroupedCard
 import dev.msritian.ui.HairlineDivider
@@ -67,11 +69,15 @@ import kotlin.math.abs
 
 @Composable
 private fun rememberAccountCreditsState(profileId: String): AccountCreditsState {
-    val context = LocalContext.current
-    val initial = remember(context, profileId) {
+    if (LocalInspectionMode.current) {
+        return AccountCreditsState(accountKey = resolveCreditAccountKey(profileId))
+    }
+    val context = LocalContext.current.applicationContext
+    val dbName = PortalSyncEnvironment.databaseName()
+    val initial = remember(context, profileId, dbName) {
         CreditsGpaStore.getAccountState(context, profileId)
     }
-    val flow = remember(context, profileId) {
+    val flow = remember(context, profileId, dbName) {
         CreditsGpaStore.observeAccountState(context, profileId)
     }
     val state by flow.collectAsStateWithLifecycle(initialValue = initial)
@@ -88,6 +94,7 @@ private fun rememberAccountCreditsState(profileId: String): AccountCreditsState 
 internal fun CourseCreditsAndEligibilityCard(snapshot: CourseSnapshot) {
     CourseDetailCreditsHookCard(
         snapshot = snapshot,
+        knownCourseCodes = emptySet(),
         cardTestTag = "course_detail_credits_eligibility_card",
         editButtonTestTag = "course_detail_edit_credits_button",
     )
@@ -98,9 +105,13 @@ internal fun CourseCreditsAndEligibilityCard(snapshot: CourseSnapshot) {
  * Keeps zero inline editable fields and omits the literal "CGPA" label on the sheet.
  */
 @Composable
-internal fun MarksCourseCreditsAndEligibilityHook(snapshot: CourseSnapshot) {
+internal fun MarksCourseCreditsAndEligibilityHook(
+    snapshot: CourseSnapshot,
+    knownCourseCodes: Set<String> = emptySet(),
+) {
     CourseDetailCreditsHookCard(
         snapshot = snapshot,
+        knownCourseCodes = knownCourseCodes,
         cardTestTag = "marks_detail_credits_eligibility_card",
         editButtonTestTag = "marks_detail_edit_credits_button",
     )
@@ -110,6 +121,7 @@ internal fun MarksCourseCreditsAndEligibilityHook(snapshot: CourseSnapshot) {
 @Composable
 private fun CourseDetailCreditsHookCard(
     snapshot: CourseSnapshot,
+    knownCourseCodes: Set<String>,
     cardTestTag: String,
     editButtonTestTag: String,
 ) {
@@ -129,24 +141,33 @@ private fun CourseDetailCreditsHookCard(
     }
 
     var showEditor by rememberSaveable(course.id) { mutableStateOf(false) }
+    var savingScenario by remember { mutableStateOf(false) }
 
     if (showEditor) {
         CourseCreditsScenarioDialog(
             resolved = resolved,
             scaleMax = sanitizeScaleMax(accountState.scaleMax),
-            onDismiss = { showEditor = false },
+            saving = savingScenario,
+            onDismiss = { if (!savingScenario) showEditor = false },
             onSave = { credits, gradePoint ->
+                if (savingScenario) return@CourseCreditsScenarioDialog
+                savingScenario = true
                 scope.launch {
-                    withContext(Dispatchers.IO) {
-                        CreditsGpaStore.saveCourseScenario(
-                            context = context,
-                            profileId = course.profileId,
-                            courseCode = course.code,
-                            credits = credits,
-                            gradePoint = gradePoint,
-                        )
+                    try {
+                        withContext(Dispatchers.IO) {
+                            CreditsGpaStore.saveCourseScenario(
+                                context = context,
+                                profileId = course.profileId,
+                                courseCode = course.code,
+                                credits = credits,
+                                gradePoint = gradePoint,
+                                knownCourseCodes = knownCourseCodes,
+                            )
+                        }
+                        showEditor = false
+                    } finally {
+                        savingScenario = false
                     }
-                    showEditor = false
                 }
             },
         )
@@ -208,9 +229,10 @@ private fun CourseDetailCreditsHookCard(
 
         val scenario = resolved.studentScenario
         if (scenario != null && (scenario.credits != null || scenario.gradePoint != null)) {
+            val safeScale = sanitizeScaleMax(accountState.scaleMax)
             val scenarioParts = buildList {
                 scenario.credits?.let { add("${formatCreditValue(it)} cr") }
-                scenario.gradePoint?.let { add("${formatCreditValue(it)}/${formatCreditValue(sanitizeScaleMax(accountState.scaleMax))} pt") }
+                scenario.gradePoint?.let { add("${formatCreditValue(it)}/${formatCreditValue(safeScale)} pt") }
             }.joinToString(" · ")
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,7 +248,18 @@ private fun CourseDetailCreditsHookCard(
                 Text(
                     text = scenarioParts,
                     style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                    color = colors.accent,
+                    color = when {
+                        resolved.exceedsScale -> colors.error
+                        colors.isDark -> colors.onAccentContainer
+                        else -> colors.accent
+                    },
+                )
+            }
+            if (resolved.exceedsScale) {
+                Text(
+                    text = "Exceeds /${formatCreditValue(safeScale)} scale · tap below to edit",
+                    style = MsritianTheme.typography.caption,
+                    color = colors.error,
                 )
             }
         }
@@ -281,16 +314,20 @@ internal fun MarksCreditsGpaEntryHook(courses: List<CourseSnapshot>) {
         )
     }
 
+    val history = accountState.examHistory
     val badgeLabel: String
     val badgeBg: Color
     val badgeFg: Color
     when {
-        sgpaEval.publishedSgpa != null || cgpaEval.publishedCgpa != null -> {
+        sgpaEval.publishedSgpa != null || cgpaEval.publishedCgpa != null || history != null -> {
             badgeLabel = stringResource(R.string.phase11_published_badge)
             badgeBg = colors.successContainer
             badgeFg = colors.onSuccessContainer
         }
-        sgpaEval.hasStudentEnteredInputs || cgpaEval.hasStudentEnteredInputs -> {
+        sgpaEval.estimatedSgpa != null ||
+            cgpaEval.estimatedCgpa != null ||
+            sgpaEval.hasStudentEnteredInputs ||
+            cgpaEval.hasStudentEnteredInputs -> {
             badgeLabel = stringResource(R.string.phase11_estimate_badge)
             badgeBg = colors.accentContainer
             badgeFg = colors.onAccentContainer
@@ -302,16 +339,28 @@ internal fun MarksCreditsGpaEntryHook(courses: List<CourseSnapshot>) {
         }
     }
 
-    val shownSgpa = sgpaEval.publishedSgpa ?: sgpaEval.estimatedSgpa
+    val previousResult = history?.terms?.lastOrNull { it.sgpa != null }
+        ?.takeIf { sgpaEval.publishedSgpa == null && sgpaEval.estimatedSgpa == null }
+    val shownSgpa = sgpaEval.publishedSgpa ?: sgpaEval.estimatedSgpa ?: previousResult?.sgpa
     val sgpaCaption = when {
+        previousResult != null -> previousResult.period
+        sgpaEval.publishedSgpa != null && sgpaEval.hasStudentEnteredInputs && sgpaEval.estimatedSgpa != null ->
+            "Published · Est. ${formatGpaValue(sgpaEval.estimatedSgpa)}"
         sgpaEval.publishedSgpa != null -> "Published"
+        sgpaEval.outOfScaleCount > 0 -> "Check scale"
         sgpaEval.estimatedSgpa != null ->
             "Est. · ${sgpaEval.includedCourseCount}/${sgpaEval.totalCourseCount} (${formatCreditValue(sgpaEval.gpaCreditDenominator)} cr)"
+        sgpaEval.publishedCredits != null -> "${formatCreditValue(sgpaEval.publishedCredits)} cr · Not set"
+        sgpaEval.totalAssignedCredits > CREDITS_EPSILON -> "${formatCreditValue(sgpaEval.totalAssignedCredits)} cr · Not set"
         else -> "Not set"
     }
-    val shownCumul = cgpaEval.publishedCgpa ?: cgpaEval.estimatedCgpa
+    val shownCumul = history?.overall ?: cgpaEval.publishedCgpa ?: cgpaEval.estimatedCgpa
     val cumulCaption = when {
+        history?.overall != null -> "Exam History"
+        cgpaEval.publishedCgpa != null && cgpaEval.hasStudentEnteredInputs && cgpaEval.estimatedCgpa != null ->
+            "Published · Est. ${formatGpaValue(cgpaEval.estimatedCgpa)}"
         cgpaEval.publishedCgpa != null -> "Published"
+        cgpaEval.outOfScaleTermCount > 0 || sgpaEval.outOfScaleCount > 0 -> "Check scale"
         cgpaEval.estimatedCgpa != null ->
             "Est. · ${cgpaEval.termContributions.size} ${if (cgpaEval.termContributions.size == 1) "term" else "terms"}"
         else -> "Not set"
@@ -321,7 +370,7 @@ internal fun MarksCreditsGpaEntryHook(courses: List<CourseSnapshot>) {
         eligibility.hasAnyPublishedEligibility && eligibility.unknownCount == 0 ->
             "Eligibility: ${eligibility.eligibleCount} eligible · ${eligibility.ineligibleCount} not eligible"
         eligibility.hasAnyPublishedEligibility ->
-            "Eligibility: ${eligibility.eligibleCount} eligible · ${eligibility.ineligibleCount} ineligible · ${eligibility.unknownCount} unknown"
+            "Eligibility: ${eligibility.eligibleCount} eligible · ${eligibility.ineligibleCount} not eligible · ${eligibility.unknownCount} unknown"
         else ->
             "Eligibility: Unknown (${eligibility.unknownCount} of ${eligibility.totalCourses}) · Tap to edit credits & GPA"
     }
@@ -361,7 +410,7 @@ internal fun MarksCreditsGpaEntryHook(courses: List<CourseSnapshot>) {
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "SGPA",
+                    text = if (previousResult != null) "Previous SGPA" else "SGPA",
                     style = MsritianTheme.typography.captionMedium,
                     color = colors.muted,
                 )
@@ -445,6 +494,7 @@ internal fun SemesterCreditsAndGpaSheet(
     var editingPriorTermId by rememberSaveable(profileId) { mutableStateOf<String?>(null) }
     var addingPriorTerm by rememberSaveable(profileId) { mutableStateOf(false) }
     var showScaleDialog by rememberSaveable(profileId) { mutableStateOf(false) }
+    var savingDialogAction by remember { mutableStateOf(false) }
 
     val editingResolved = editingCourseCode?.let { code ->
         resolved.firstOrNull { normalizeCourseCode(it.course.code) == code }
@@ -453,25 +503,35 @@ internal fun SemesterCreditsAndGpaSheet(
         CourseCreditsScenarioDialog(
             resolved = editingResolved,
             scaleMax = sanitizeScaleMax(accountState.scaleMax),
-            onDismiss = { editingCourseCode = null },
+            saving = savingDialogAction,
+            onDismiss = { if (!savingDialogAction) editingCourseCode = null },
             onSave = { credits, gradePoint ->
+                if (savingDialogAction) return@CourseCreditsScenarioDialog
+                savingDialogAction = true
                 scope.launch {
-                    withContext(Dispatchers.IO) {
-                        CreditsGpaStore.saveCourseScenario(
-                            context = context,
-                            profileId = profileId,
-                            courseCode = editingResolved.course.code,
-                            credits = credits,
-                            gradePoint = gradePoint,
-                            knownCourseCodes = knownCourseCodes,
-                        )
+                    try {
+                        withContext(Dispatchers.IO) {
+                            CreditsGpaStore.saveCourseScenario(
+                                context = context,
+                                profileId = profileId,
+                                courseCode = editingResolved.course.code,
+                                credits = credits,
+                                gradePoint = gradePoint,
+                                knownCourseCodes = knownCourseCodes,
+                            )
+                        }
+                        editingCourseCode = null
+                    } finally {
+                        savingDialogAction = false
                     }
-                    editingCourseCode = null
                 }
             },
         )
     }
 
+    val activeSemesterNumber = remember(profileId, publishedSemester) {
+        publishedSemester?.semester ?: extractSemesterFromProfileId(profileId)
+    }
     val editingPrior = editingPriorTermId?.let { id ->
         accountState.priorSemesters.firstOrNull { it.id == id }
     }
@@ -479,28 +539,46 @@ internal fun SemesterCreditsAndGpaSheet(
         PriorSemesterEditorDialog(
             initialEntry = editingPrior,
             scaleMax = sanitizeScaleMax(accountState.scaleMax),
+            activeSemesterNumber = activeSemesterNumber,
             existingSummaries = accountState.semesterSummaries.values.toList(),
+            existingPriorSemesters = accountState.priorSemesters,
+            saving = savingDialogAction,
             onDismiss = {
-                addingPriorTerm = false
-                editingPriorTermId = null
-            },
-            onSave = { entry ->
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        CreditsGpaStore.savePriorSemester(context, profileId, entry)
-                    }
+                if (!savingDialogAction) {
                     addingPriorTerm = false
                     editingPriorTermId = null
                 }
             },
-            onDelete = editingPrior?.let { existing ->
-                {
-                    scope.launch {
+            onSave = { entry ->
+                if (savingDialogAction) return@PriorSemesterEditorDialog
+                savingDialogAction = true
+                scope.launch {
+                    try {
                         withContext(Dispatchers.IO) {
-                            CreditsGpaStore.deletePriorSemester(context, profileId, existing.id)
+                            CreditsGpaStore.savePriorSemester(context, profileId, entry)
                         }
                         addingPriorTerm = false
                         editingPriorTermId = null
+                    } finally {
+                        savingDialogAction = false
+                    }
+                }
+            },
+            onDelete = editingPrior?.let { existing ->
+                {
+                    if (!savingDialogAction) {
+                        savingDialogAction = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    CreditsGpaStore.deletePriorSemester(context, profileId, existing.id)
+                                }
+                                addingPriorTerm = false
+                                editingPriorTermId = null
+                            } finally {
+                                savingDialogAction = false
+                            }
+                        }
                     }
                 }
             },
@@ -510,13 +588,20 @@ internal fun SemesterCreditsAndGpaSheet(
     if (showScaleDialog) {
         ScaleEditorDialog(
             currentScale = sanitizeScaleMax(accountState.scaleMax),
-            onDismiss = { showScaleDialog = false },
+            saving = savingDialogAction,
+            onDismiss = { if (!savingDialogAction) showScaleDialog = false },
             onSave = { newScale ->
+                if (savingDialogAction) return@ScaleEditorDialog
+                savingDialogAction = true
                 scope.launch {
-                    withContext(Dispatchers.IO) {
-                        CreditsGpaStore.setScaleMax(context, profileId, newScale)
+                    try {
+                        withContext(Dispatchers.IO) {
+                            CreditsGpaStore.setScaleMax(context, profileId, newScale)
+                        }
+                        showScaleDialog = false
+                    } finally {
+                        savingDialogAction = false
                     }
-                    showScaleDialog = false
                 }
             },
         )
@@ -560,6 +645,27 @@ internal fun SemesterCreditsAndGpaSheet(
                 }
             }
 
+            accountState.examHistory?.let { history ->
+                GroupedCard {
+                    Text("Exam History", style = MsritianTheme.typography.headline)
+                    history.overall?.let { Text("Cumulative GPA  ${formatGpaValue(it)}") }
+                    if (history.terms.isNotEmpty()) {
+                        Row {
+                            Text("Exam period", Modifier.weight(1.6f))
+                            Text("SGPA", Modifier.weight(1f))
+                            Text("CGPA", Modifier.weight(1f))
+                        }
+                        history.terms.forEach { term ->
+                            Row {
+                                Text(term.period, Modifier.weight(1.6f))
+                                Text(formatGpaValue(term.sgpa), Modifier.weight(1f))
+                                Text(formatGpaValue(term.cgpa), Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Published Records (Strict provenance)
             GroupedCard(
                 modifier = Modifier.testTag("phase11_published_card"),
@@ -600,14 +706,23 @@ internal fun SemesterCreditsAndGpaSheet(
                     )
                     MetricTile(
                         label = "Published CGPA",
-                        value = cgpaEval.publishedCgpa?.let(::formatGpaValue) ?: "Not published",
-                        isAvailable = cgpaEval.publishedCgpa != null,
+                        value = (accountState.examHistory?.overall ?: cgpaEval.publishedCgpa)?.let(::formatGpaValue) ?: "Not published",
+                        isAvailable = accountState.examHistory?.overall != null || cgpaEval.publishedCgpa != null,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("phase11_published_cgpa_value"),
                     )
                 }
 
+                val publishedCreditsText = when {
+                    publishedSemester?.earnedCredits != null &&
+                        publishedSemester.registeredCredits != null &&
+                        abs(publishedSemester.earnedCredits - publishedSemester.registeredCredits) > CREDITS_EPSILON ->
+                        "${formatCreditValue(publishedSemester.earnedCredits)} earned / ${formatCreditValue(publishedSemester.registeredCredits)} reg cr"
+                    sgpaEval.publishedCredits != null ->
+                        "${formatCreditValue(sgpaEval.publishedCredits)} cr"
+                    else -> "Not published"
+                }
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -619,11 +734,29 @@ internal fun SemesterCreditsAndGpaSheet(
                         color = colors.muted,
                     )
                     Text(
-                        text = sgpaEval.publishedCredits?.let { "${formatCreditValue(it)} cr" }
-                            ?: "Not published",
+                        text = publishedCreditsText,
                         style = MsritianTheme.typography.numericBody,
                         color = if (sgpaEval.publishedCredits != null) colors.text else colors.muted,
                     )
+                }
+
+                sgpaEval.publishedScaleMax?.let { pubScale ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Published scale",
+                            style = MsritianTheme.typography.bodySecondary,
+                            color = colors.muted,
+                        )
+                        Text(
+                            text = "/${formatCreditValue(pubScale)}",
+                            style = MsritianTheme.typography.numericBody,
+                            color = colors.text,
+                        )
+                    }
                 }
 
                 HairlineDivider()
@@ -641,10 +774,13 @@ internal fun SemesterCreditsAndGpaSheet(
                         color = colors.muted,
                     )
                 }
-                publishedSemester?.sourceDate?.let { date ->
-                    val prefix = publishedSemester.sourceLabel?.let { "$it · " }.orEmpty()
+                val publishedSourceLine = listOfNotNull(
+                    publishedSemester?.sourceLabel,
+                    publishedSemester?.sourceDate?.let { "Source date $it" },
+                ).joinToString(" · ")
+                if (publishedSourceLine.isNotEmpty()) {
                     Text(
-                        text = "${prefix}Source date $date",
+                        text = publishedSourceLine,
                         style = MsritianTheme.typography.caption,
                         color = colors.muted,
                     )
@@ -724,13 +860,14 @@ internal fun SemesterCreditsAndGpaSheet(
                             modifier = Modifier.testTag("phase11_estimated_sgpa_value"),
                         )
                         Text(
-                            text = if (sgpaEval.estimatedSgpa != null) {
-                                "${sgpaEval.includedCourseCount}/${sgpaEval.totalCourseCount} courses · ${formatCreditValue(sgpaEval.gpaCreditDenominator)} cr"
-                            } else {
-                                "Enter credits & grade points"
+                            text = when {
+                                sgpaEval.outOfScaleCount > 0 -> "Check scale"
+                                sgpaEval.estimatedSgpa != null ->
+                                    "${sgpaEval.includedCourseCount}/${sgpaEval.totalCourseCount} courses · ${formatCreditValue(sgpaEval.gpaCreditDenominator)} cr"
+                                else -> "Enter credits & grade points"
                             },
                             style = MsritianTheme.typography.caption.tabularFigures(),
-                            color = colors.muted,
+                            color = if (sgpaEval.outOfScaleCount > 0) colors.error else colors.muted,
                         )
                     }
                     Column(
@@ -749,13 +886,14 @@ internal fun SemesterCreditsAndGpaSheet(
                             modifier = Modifier.testTag("phase11_estimated_cgpa_value"),
                         )
                         Text(
-                            text = if (cgpaEval.estimatedCgpa != null) {
-                                "${cgpaEval.termContributions.size} ${if (cgpaEval.termContributions.size == 1) "term" else "terms"} · ${formatCreditValue(cgpaEval.totalCreditsIncluded)} cr"
-                            } else {
-                                "No GPA terms yet"
+                            text = when {
+                                cgpaEval.outOfScaleTermCount > 0 || sgpaEval.outOfScaleCount > 0 -> "Check scale"
+                                cgpaEval.estimatedCgpa != null ->
+                                    "${cgpaEval.termContributions.size} ${if (cgpaEval.termContributions.size == 1) "term" else "terms"} · ${formatCreditValue(cgpaEval.totalCreditsIncluded)} cr"
+                                else -> "No GPA terms yet"
                             },
                             style = MsritianTheme.typography.caption.tabularFigures(),
-                            color = colors.muted,
+                            color = if (cgpaEval.outOfScaleTermCount > 0 || sgpaEval.outOfScaleCount > 0) colors.error else colors.muted,
                         )
                     }
                 }
@@ -932,6 +1070,7 @@ internal fun SemesterCreditsAndGpaSheet(
                         if (index > 0) HairlineDivider()
                         CgpaTermRow(
                             term = term,
+                            scaleMax = sanitizeScaleMax(accountState.scaleMax),
                             onEditPrior = term.editablePriorId?.let { id ->
                                 { editingPriorTermId = id }
                             },
@@ -1033,12 +1172,19 @@ private fun Phase11CourseRow(
             )
 
             val gpLabel = when (item.gradePointProvenance) {
-                ValueProvenance.PUBLISHED -> "Published: ${formatCreditValue(requireNotNull(item.effectiveGradePoint))} pt"
-                ValueProvenance.STUDENT_SCENARIO -> "Scenario: ${formatCreditValue(requireNotNull(item.effectiveGradePoint))}/${formatCreditValue(scaleMax)} pt"
-                ValueProvenance.UNAVAILABLE -> if (item.effectiveCredits != null && item.effectiveCredits <= CREDITS_EPSILON) {
-                    "Non-credit"
-                } else {
-                    "Grade pt not set"
+                ValueProvenance.PUBLISHED -> {
+                    val gradePrefix = item.publishedMeta?.gradeLabel?.let { "$it · " }.orEmpty()
+                    "Published: $gradePrefix${formatCreditValue(requireNotNull(item.effectiveGradePoint))} pt"
+                }
+                ValueProvenance.STUDENT_SCENARIO ->
+                    "Scenario: ${formatCreditValue(requireNotNull(item.effectiveGradePoint))}/${formatCreditValue(scaleMax)} pt"
+                ValueProvenance.UNAVAILABLE -> when {
+                    item.publishedMeta?.gradeLabel != null ->
+                        "Published grade: ${item.publishedMeta.gradeLabel}"
+                    item.effectiveCredits != null && item.effectiveCredits <= CREDITS_EPSILON ->
+                        "Non-credit"
+                    else ->
+                        "Grade pt not set"
                 }
             }
             SmallBadge(
@@ -1140,6 +1286,7 @@ private fun EligibilityRow(resolved: ResolvedCourseAcademicInfo) {
 @Composable
 private fun CgpaTermRow(
     term: CgpaTermContribution,
+    scaleMax: Double,
     onEditPrior: (() -> Unit)?,
 ) {
     val colors = MsritianTheme.colors
@@ -1177,8 +1324,13 @@ private fun CgpaTermRow(
                     )
                 }
             }
+            val termDetail = if (term.credits != null && term.sgpa != null) {
+                "${formatCreditValue(term.credits)} cr · SGPA ${formatGpaValue(term.sgpa)}"
+            } else {
+                "Exceeds /${formatCreditValue(scaleMax)} scale"
+            }
             Text(
-                text = "${formatCreditValue(term.credits)} cr · SGPA ${formatGpaValue(term.sgpa)}",
+                text = termDetail,
                 style = MsritianTheme.typography.caption.tabularFigures(),
                 color = if (term.exceedsScale) colors.error else colors.muted,
             )
@@ -1200,6 +1352,7 @@ private fun CgpaTermRow(
 private fun CourseCreditsScenarioDialog(
     resolved: ResolvedCourseAcademicInfo,
     scaleMax: Double,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (credits: Double?, gradePoint: Double?) -> Unit,
 ) {
@@ -1286,7 +1439,16 @@ private fun CourseCreditsScenarioDialog(
                     placeholder = { Text(resolved.publishedMeta?.credits?.let(::formatCreditValue) ?: "e.g. 4") },
                     isError = creditsInvalid != null,
                     supportingText = creditsInvalid?.let { err -> { Text(err.message) } }
-                        ?: { Text("Enter 0 to ${formatCreditValue(MAX_COURSE_CREDITS)} (leave blank to clear)") },
+                        ?: {
+                            val pubCr = resolved.publishedMeta?.credits
+                            Text(
+                                if (pubCr != null) {
+                                    "Enter 0 to ${formatCreditValue(MAX_COURSE_CREDITS)} (blank uses published ${formatCreditValue(pubCr)} cr)"
+                                } else {
+                                    "Enter 0 to ${formatCreditValue(MAX_COURSE_CREDITS)} (leave blank to clear)"
+                                },
+                            )
+                        },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Next,
@@ -1300,7 +1462,10 @@ private fun CourseCreditsScenarioDialog(
                     label = { Text("Grade point (0–${formatCreditValue(scaleMax)})") },
                     placeholder = { Text(resolved.publishedMeta?.gradePoints?.let(::formatCreditValue) ?: "e.g. 9") },
                     isError = gradePointInvalid != null,
-                    supportingText = gradePointInvalid?.let { err -> { Text(err.message) } },
+                    supportingText = gradePointInvalid?.let { err -> { Text(err.message) } }
+                        ?: resolved.publishedMeta?.gradePoints?.let { pubGp ->
+                            { Text("Blank uses published ${formatCreditValue(pubGp)} pt") }
+                        },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Done,
@@ -1366,7 +1531,7 @@ private fun CourseCreditsScenarioDialog(
                     val gp = (gradePointResult as? NumericInputResult.Valid)?.value
                     onSave(cr, gp)
                 },
-                enabled = canSave,
+                enabled = canSave && !saving,
                 modifier = Modifier.testTag("course_scenario_save_button"),
             ) {
                 Text(stringResource(R.string.phase11_save))
@@ -1375,6 +1540,7 @@ private fun CourseCreditsScenarioDialog(
         dismissButton = {
             TertiaryButton(
                 onClick = onDismiss,
+                enabled = !saving,
                 modifier = Modifier.testTag("course_scenario_cancel_button"),
             ) {
                 Text(stringResource(R.string.phase11_cancel))
@@ -1387,7 +1553,10 @@ private fun CourseCreditsScenarioDialog(
 private fun PriorSemesterEditorDialog(
     initialEntry: PriorSemesterScenarioEntry?,
     scaleMax: Double,
+    activeSemesterNumber: Int?,
     existingSummaries: List<AccountSemesterScenarioSummary>,
+    existingPriorSemesters: List<PriorSemesterScenarioEntry>,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (PriorSemesterScenarioEntry) -> Unit,
     onDelete: (() -> Unit)?,
@@ -1416,9 +1585,17 @@ private fun PriorSemesterEditorDialog(
         )
     }
 
-    val duplicateSemesterWarning = remember(validation.semesterNumber, existingSummaries) {
+    val duplicateSemesterWarning = remember(
+        validation.semesterNumber,
+        activeSemesterNumber,
+        existingSummaries,
+        existingPriorSemesters,
+        initialEntry?.id,
+    ) {
         val sem = validation.semesterNumber ?: return@remember false
-        existingSummaries.any { it.semester == sem }
+        (activeSemesterNumber != null && activeSemesterNumber == sem) ||
+            existingSummaries.any { it.semester == sem } ||
+            existingPriorSemesters.any { it.id != initialEntry?.id && it.semesterNumber == sem }
     }
 
     AlertDialog(
@@ -1517,6 +1694,7 @@ private fun PriorSemesterEditorDialog(
                 if (onDelete != null) {
                     TertiaryButton(
                         onClick = onDelete,
+                        enabled = !saving,
                         modifier = Modifier.testTag("prior_term_delete_button"),
                     ) {
                         Text(stringResource(R.string.phase11_delete), color = colors.error)
@@ -1540,6 +1718,7 @@ private fun PriorSemesterEditorDialog(
                         )
                     }
                 },
+                enabled = !saving,
                 modifier = Modifier.testTag("prior_term_save_button"),
             ) {
                 Text(stringResource(R.string.phase11_save))
@@ -1548,6 +1727,7 @@ private fun PriorSemesterEditorDialog(
         dismissButton = {
             TertiaryButton(
                 onClick = onDismiss,
+                enabled = !saving,
                 modifier = Modifier.testTag("prior_term_cancel_button"),
             ) {
                 Text(stringResource(R.string.phase11_cancel))
@@ -1559,6 +1739,7 @@ private fun PriorSemesterEditorDialog(
 @Composable
 private fun ScaleEditorDialog(
     currentScale: Double,
+    saving: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (Double) -> Unit,
 ) {
@@ -1580,20 +1761,26 @@ private fun ScaleEditorDialog(
             )
         },
         text = {
-            AppTextField(
-                value = input,
-                onValueChange = { input = it.filterNot(Char::isISOControl).take(12) },
-                modifier = Modifier.testTag("phase11_custom_scale_input"),
-                label = { Text("Maximum grade point") },
-                placeholder = { Text("e.g. 10") },
-                isError = invalid != null,
-                supportingText = invalid?.let { { Text(it.message) } }
-                    ?: { Text("Enter ${formatCreditValue(MIN_GRADE_POINT_SCALE)} to ${formatCreditValue(MAX_GRADE_POINT_SCALE)}") },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = ImeAction.Done,
-                ),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                AppTextField(
+                    value = input,
+                    onValueChange = { input = it.filterNot(Char::isISOControl).take(12) },
+                    modifier = Modifier.testTag("phase11_custom_scale_input"),
+                    label = { Text("Maximum grade point") },
+                    placeholder = { Text("e.g. 10") },
+                    isError = invalid != null,
+                    supportingText = invalid?.let { { Text(it.message) } }
+                        ?: { Text("Enter ${formatCreditValue(MIN_GRADE_POINT_SCALE)} to ${formatCreditValue(MAX_GRADE_POINT_SCALE)}") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Done,
+                    ),
+                )
+            }
         },
         confirmButton = {
             PrimaryButton(
@@ -1601,14 +1788,18 @@ private fun ScaleEditorDialog(
                     val parsed = (result as? NumericInputResult.Valid)?.value
                     if (parsed != null) onSave(parsed)
                 },
-                enabled = result is NumericInputResult.Valid,
+                enabled = result is NumericInputResult.Valid && !saving,
                 modifier = Modifier.testTag("phase11_custom_scale_apply"),
             ) {
                 Text(stringResource(R.string.phase11_apply))
             }
         },
         dismissButton = {
-            TertiaryButton(onClick = onDismiss) {
+            TertiaryButton(
+                onClick = onDismiss,
+                enabled = !saving,
+                modifier = Modifier.testTag("phase11_custom_scale_cancel"),
+            ) {
                 Text(stringResource(R.string.phase11_cancel))
             }
         },

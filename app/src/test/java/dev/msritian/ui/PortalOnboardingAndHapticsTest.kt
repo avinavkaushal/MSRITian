@@ -2,6 +2,7 @@ package dev.msritian.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.text.AnnotatedString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -182,5 +183,49 @@ class PortalOnboardingAndHapticsTest {
         ) { clicks++ }
         assertEquals(1, triggered.size)
         assertEquals(2, clicks)
+    }
+
+    @Test
+    fun dobVisualTransformationFormatsDigitsAndMapsOffsetsSafely() {
+        val vt = DobVisualTransformation()
+
+        assertEquals("", vt.filter(AnnotatedString("")).text.text)
+        assertEquals("0", vt.filter(AnnotatedString("0")).text.text)
+        assertEquals("01/", vt.filter(AnnotatedString("01")).text.text)
+        assertEquals("01/0", vt.filter(AnnotatedString("010")).text.text)
+        assertEquals("01/01/", vt.filter(AnnotatedString("0101")).text.text)
+        assertEquals("01/01/2", vt.filter(AnnotatedString("01012")).text.text)
+        assertEquals("01/01/2000", vt.filter(AnnotatedString("01012000")).text.text)
+
+        val full = vt.filter(AnnotatedString("01012000"))
+        assertEquals(0, full.offsetMapping.originalToTransformed(0))
+        assertEquals(1, full.offsetMapping.originalToTransformed(1))
+        assertEquals(3, full.offsetMapping.originalToTransformed(2))
+        assertEquals(4, full.offsetMapping.originalToTransformed(3))
+        assertEquals(6, full.offsetMapping.originalToTransformed(4))
+        assertEquals(10, full.offsetMapping.originalToTransformed(8))
+
+        for (len in 0..8) {
+            val sample = "01012000".take(len)
+            val transformed = vt.filter(AnnotatedString(sample))
+            for (orig in 0..sample.length) {
+                val mapped = transformed.offsetMapping.originalToTransformed(orig)
+                assertTrue(mapped in 0..transformed.text.length)
+                assertEquals(orig, transformed.offsetMapping.transformedToOriginal(mapped))
+            }
+            for (t in 0..transformed.text.length) {
+                val back = transformed.offsetMapping.transformedToOriginal(t)
+                assertTrue(back in 0..sample.length)
+            }
+        }
+    }
+
+    @Test
+    fun usnAndDobInputFiltersNormalizeAndBoundInputs() {
+        assertEquals("1MS24ZZ000", filterUsnInput(" 1ms-24zz_000! "))
+        assertEquals("1MS24ZZ0001234567890", filterUsnInput("1ms24zz0001234567890123"))
+        assertEquals("01012000", filterDobDigits("01/01/2000"))
+        assertEquals("01012000", filterDobDigits("0101200099"))
+        assertEquals("01/01/2000", formatDobDigits("01012000"))
     }
 }

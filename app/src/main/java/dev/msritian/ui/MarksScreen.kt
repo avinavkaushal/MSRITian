@@ -51,6 +51,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
+import dev.msritian.credits.MarksCourseCreditsAndEligibilityHook
+import dev.msritian.credits.MarksCreditsGpaEntryHook
+import dev.msritian.credits.normalizeCourseCode
 import dev.msritian.data.ApplicableMarksComponent
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.CourseType
@@ -69,6 +72,7 @@ import dev.msritian.data.evaluateMarksTarget
 import dev.msritian.data.marksTargetPresets
 import dev.msritian.data.parseMarksNumber
 import dev.msritian.data.scenarioMaxScore
+import dev.msritian.data.singleTestLab
 import dev.msritian.data.usesThreeTests
 import kotlin.math.abs
 
@@ -82,6 +86,9 @@ internal fun MarksSection(
     courses: List<CourseSnapshot>,
 ) {
     val profileKey = courses.firstOrNull()?.course?.profileId.orEmpty()
+    val knownCourseCodes = remember(courses) {
+        courses.map { normalizeCourseCode(it.course.code) }.filter { it.isNotEmpty() }.toSet()
+    }
     var selectedCourseId by rememberSaveable(profileKey) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(courses) {
@@ -97,6 +104,7 @@ internal fun MarksSection(
     if (selectedSnapshot != null) {
         MarksCourseDetailSheet(
             snapshot = selectedSnapshot,
+            knownCourseCodes = knownCourseCodes,
             onDismiss = { selectedCourseId = null },
         )
     }
@@ -108,6 +116,7 @@ internal fun MarksSection(
                 onClick = { selectedCourseId = snapshot.course.id },
             )
         }
+        MarksCreditsGpaEntryHook(courses = courses)
     }
 }
 
@@ -271,12 +280,14 @@ private fun FinalCieCircularGauge(
 @Composable
 internal fun MarksCourseDetailSheet(
     snapshot: CourseSnapshot,
+    knownCourseCodes: Set<String> = emptySet(),
     onDismiss: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val course = snapshot.course
 
     val scenarios = remember(snapshot.assessments) { availableMarksScenarios(snapshot.assessments) }
+    val isSingleTestLab = remember(snapshot.assessments) { singleTestLab(snapshot.assessments) != null }
     val initialScenario = remember(snapshot.assessments) { defaultMarksScenario(snapshot.assessments) }
 
     var selectedScenario by rememberSaveable(course.id) { mutableStateOf(initialScenario) }
@@ -467,6 +478,7 @@ internal fun MarksCourseDetailSheet(
             MarksTargetCalculatorCard(
                 courseMaxCie = course.maxCie,
                 scenarios = scenarios,
+                isSingleTestLab = isSingleTestLab,
                 selectedScenario = effectiveScenario,
                 slots = calculatorSlots,
                 scenarioMax = scenarioMax,
@@ -498,6 +510,11 @@ internal fun MarksCourseDetailSheet(
                     targetCustomized = false
                     estimateInputs = emptyMap()
                 },
+            )
+
+            MarksCourseCreditsAndEligibilityHook(
+                snapshot = snapshot,
+                knownCourseCodes = knownCourseCodes,
             )
         }
     }
@@ -597,6 +614,7 @@ private fun MarksComponentsCard(
 private fun MarksTargetCalculatorCard(
     courseMaxCie: Double?,
     scenarios: List<MarksScenario>,
+    isSingleTestLab: Boolean,
     selectedScenario: MarksScenario,
     slots: List<MarksCalculatorSlot>,
     scenarioMax: Double,
@@ -655,7 +673,7 @@ private fun MarksTargetCalculatorCard(
             }
         }
 
-        if (scenarios.size == 1 && slots.isNotEmpty()) {
+        if (!isSingleTestLab && scenarios.size == 1 && slots.isNotEmpty()) {
             Text("Direct sum", style = MsritianTheme.typography.caption, color = colors.muted)
         }
         if (scenarios.size > 1) {

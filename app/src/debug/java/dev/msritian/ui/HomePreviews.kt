@@ -63,8 +63,8 @@ private fun HomeFixture(dark: Boolean, scheduled: Boolean) {
     DashboardTheme(dark) {
         Column(Modifier.fillMaxSize().background(MsritianTheme.colors.background).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            HomeScreen(state, busy = !scheduled, error = null, syncStatusMessage = null,
-                today = today, onSyncClick = {}, openPlanner = {}, onAddClass = {}, onEditClass = {},
+            HomeScreen(state, busy = !scheduled, error = null,
+                today = today, onSyncClick = {}, onEditClass = {},
                 attendanceTarget = 75, onAttendanceTargetChange = {}, onOpenBelowTargetCourses = {},
                 onOpenCourse = {})
         }

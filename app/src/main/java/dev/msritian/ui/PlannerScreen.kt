@@ -1,7 +1,6 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
-import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -9,6 +8,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -39,15 +39,28 @@ import dev.msritian.R
 import dev.msritian.data.*
 import dev.msritian.portal.PortalSyncEnvironment
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 
-private enum class PlannerView(val label: String) {
-    AGENDA("Agenda"), WEEK("Week"), DONE("Done")
+internal enum class PlannerView(val label: String) {
+    AGENDA("Agenda"), WEEK("Week"), ARCHIVE("Archive")
+}
+
+internal fun planDestination(item: PlanItem): PlannerView = when {
+    item.source == EntrySource.PORTAL -> PlannerView.WEEK
+    item.completed -> PlannerView.ARCHIVE
+    else -> PlannerView.AGENDA
+}
+
+internal fun collegeEventsOn(items: List<PlanItem>, date: LocalDate): List<PlanItem> {
+    val day = date.toString()
+    return items.filter { it.source == EntrySource.PORTAL && it.date == day }
 }
 
 private fun planDate(date: LocalDate, today: LocalDate): String {
@@ -70,25 +83,27 @@ internal fun formatNextReminderLabel(
     return "${planDate(zoned.toLocalDate(), today)} ${formatTimeMinute(minute)}"
 }
 
-internal fun comingUpItems(items: List<PlanItem>, today: LocalDate): List<PlanItem> {
-    val day = today.toString()
-    val end = today.plusDays(7).toString()
-    val overdue = items.lastOrNull {
-        !it.completed && it.date < day && (it.kind == PlanKind.DEADLINE || it.kind == PlanKind.STUDY)
-    }
-    return listOfNotNull(overdue) + items.filter { !it.completed && it.date > day && it.date <= end }.take(3)
-}
-
 @Composable
-internal fun HomePlans(items: List<PlanItem>, today: LocalDate, openPlanner: () -> Unit) {
-    val visible = remember(items, today) { comingUpItems(items, today) }
-    if (visible.isEmpty()) return
-    GroupedCard(onClick = openPlanner) {
-        Text("Coming up", style = MsritianTheme.typography.headline, color = MsritianTheme.colors.accent)
-        visible.forEach { item ->
-            HairlineDivider()
-            PlanSummary(item, today, null)
+internal fun CollegeEvents(events: List<PlanItem>, today: LocalDate) {
+    val colors = MsritianTheme.colors
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    events.forEach { event ->
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button) { selectedId = event.id }
+                .heightIn(min = 44.dp).padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(when (event.kind) {
+                PlanKind.HOLIDAY -> colors.warning
+                PlanKind.EXAM -> colors.success
+                else -> colors.accent
+            }, CircleShape))
+            Text(event.title, style = MsritianTheme.typography.subheadline, color = colors.text)
         }
+    }
+    events.find { it.id == selectedId }?.let { item ->
+        PortalPlanDetailSheet(item, today) { selectedId = null }
     }
 }
 
@@ -329,7 +344,7 @@ internal fun PlannerReminderCard(
 ) {
     val colors = MsritianTheme.colors
 
-    GroupedCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    GroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -337,12 +352,13 @@ internal fun PlannerReminderCard(
                 .clip(MsritianTheme.shapes.small)
                 .toggleable(
                     value = reminders.optedIn,
+                    interactionSource = null,
+                    indication = null,
                     enabled = !busy,
                     role = Role.Switch,
                     onValueChange = onToggle,
                 )
-                .testTag("profile_reminders_switch")
-                .padding(vertical = 2.dp),
+                .testTag("profile_reminders_switch"),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -356,13 +372,7 @@ internal fun PlannerReminderCard(
                 checked = reminders.optedIn,
                 onCheckedChange = null,
                 enabled = !busy,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = colors.onAccent,
-                    checkedTrackColor = colors.accent,
-                    uncheckedThumbColor = colors.muted,
-                    uncheckedTrackColor = colors.controls,
-                    uncheckedBorderColor = colors.input,
-                ),
+                colors = settingsSwitchColors(),
             )
         }
 
@@ -380,6 +390,11 @@ internal fun PlannerReminderCard(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PlannerScreen(
+    view: PlannerView,
+    onViewChange: (PlannerView) -> Unit,
+    addingPlan: Boolean,
+    onAddHandled: () -> Unit,
+    planSaving: Boolean,
     state: DashboardState,
     today: LocalDate,
     busy: Boolean,
@@ -397,21 +412,25 @@ internal fun PlannerScreen(
     val profile = state.profile
     val colors = MsritianTheme.colors
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    var view by rememberSaveable { mutableStateOf(PlannerView.AGENDA) }
     var editing by rememberSaveable { mutableStateOf<String?>(null) }
-    var inspectingPortalPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var highlightedPlanId by remember { mutableStateOf<String?>(null) }
     val courses = remember(state.courses) { state.courses.associate { it.course.id to it.course } }
 
+    LaunchedEffect(addingPlan) {
+        if (addingPlan) {
+            editing = ""
+            onAddHandled()
+        }
+    }
     LaunchedEffect(focusedPlanId, state.plans, state.loaded) {
         val targetId = focusedPlanId ?: return@LaunchedEffect
         val matched = state.plans.find { it.id == targetId }
         if (matched != null) {
-            view = if (matched.completed) PlannerView.DONE else PlannerView.AGENDA
+            onViewChange(planDestination(matched))
             highlightedPlanId = matched.id
             onClearFocusedPlan()
         } else if (state.loaded) {
-            view = PlannerView.AGENDA
+            onViewChange(PlannerView.AGENDA)
             onClearFocusedPlan()
         }
     }
@@ -420,6 +439,33 @@ internal fun PlannerScreen(
             delay(2_500L)
             highlightedPlanId = null
         }
+    }
+
+    if (view == PlannerView.ARCHIVE) {
+        androidx.activity.compose.BackHandler { onViewChange(PlannerView.AGENDA) }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Title("Archive")
+            TertiaryButton(onClick = { onViewChange(PlannerView.AGENDA) }) { Text("Back") }
+        }
+        if (error != null) NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
+        val archived = state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }
+        if (archived.isEmpty()) PlannerEmptyState(view)
+        archived.asReversed().forEach { item ->
+            key(item.id) {
+                GroupedCard {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(painterResource(R.drawable.ic_task_complete), "Completed",
+                            modifier = Modifier.padding(end = 12.dp).size(23.dp), tint = colors.success)
+                        PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
+                        IconButton(enabled = !busy, onClick = { onToggleCompleted(item) }) {
+                            Icon(painterResource(R.drawable.ic_plan_unarchive), "Unarchive ${item.title}", tint = colors.accent)
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
 
     FlowRow(
@@ -435,6 +481,13 @@ internal fun PlannerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (view != PlannerView.WEEK) {
+                    IconButton(
+                        onClick = { onViewChange(PlannerView.ARCHIVE) },
+                        modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight)
+                            .background(colors.surface, CircleShape).border(1.dp, colors.input, CircleShape),
+                    ) {
+                        Icon(painterResource(R.drawable.ic_plan_archive), "Archive", tint = colors.muted)
+                    }
                     ReminderBellToggle(
                         reminders = state.plannerReminders,
                         today = today,
@@ -446,10 +499,6 @@ internal fun PlannerScreen(
                     PrimaryButton(onClick = { editClass(TimetableEditorRequest.Add(today.dayOfWeek.value)) }) {
                         Text("Add class")
                     }
-                } else {
-                    PrimaryButton(onClick = { clearError(); editing = "" }, enabled = !busy) {
-                        Text("Add item")
-                    }
                 }
             }
         }
@@ -458,7 +507,7 @@ internal fun PlannerScreen(
         Text("Sync a semester to start planning.", color = colors.muted)
         return
     }
-    SegmentedControl(PlannerView.entries, view, { view = it }, { it.label })
+    SegmentedControl(PlannerView.entries.filterNot { it == PlannerView.ARCHIVE }, view, onViewChange, { it.label })
     if (error != null && editing == null) {
         NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
     }
@@ -477,16 +526,14 @@ internal fun PlannerScreen(
             today = today,
             courses = courses,
             editClass = editClass,
+            busy = busy,
         )
         return
     }
-    val done = view == PlannerView.DONE
-    val items = state.plans.filter { it.completed == done }.let { if (done) it.reversed() else it }
+    val haptics = rememberActionHaptics()
+    val items = state.plans.filter { planDestination(it) == PlannerView.AGENDA }
     if (items.isEmpty()) {
-        GroupedCard {
-            Text(if (done) "Nothing completed yet" else "Your agenda is clear", style = MsritianTheme.typography.headline)
-            if (!done) Text("Add a deadline, exam or reminder.", style = MsritianTheme.typography.bodySecondary, color = colors.muted)
-        }
+        PlannerEmptyState(view)
     }
     items.forEach { item ->
         key(item.id) {
@@ -502,58 +549,48 @@ internal fun PlannerScreen(
                 animationSpec = if (animatorsEnabled) tween(220) else snap(),
                 label = "planHighlightBorder",
             )
-            GroupedCard(
-                onClick = {
-                    clearError()
-                    if (item.source == EntrySource.PORTAL) {
-                        inspectingPortalPlanId = item.id
-                    } else {
-                        editing = item.id
-                    }
-                },
+            val openItem: () -> Unit = {
+                clearError()
+                editing = item.id
+            }
+            SwipeablePlan(
                 enabled = !busy,
-                border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
-                modifier = Modifier
-                    .bringIntoViewRequester(bringIntoViewRequester)
-                    .testTag("planner_item_${item.id}"),
+                onToggle = { onToggleCompleted(item) },
+                onOpen = openItem,
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                GroupedCard(
+                    onClick = openItem,
+                    enabled = !busy,
+                    border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
+                    modifier = Modifier
+                        .bringIntoViewRequester(bringIntoViewRequester)
+                        .testTag("planner_item_${item.id}"),
                 ) {
-                    Checkbox(
-                        checked = item.completed,
-                        enabled = !busy,
-                        modifier = Modifier.semantics {
-                            contentDescription = if (done) "Reopen ${item.title}" else "Complete ${item.title}"
-                        },
-                        onCheckedChange = {
-                            onToggleCompleted(item)
-                        },
-                    )
-                    PlanSummary(
-                        item = item,
-                        today = today,
-                        course = courses[item.courseId]?.code,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .semantics { contentDescription = "Complete ${item.title}" }
+                                .toggleable(false, enabled = !busy, role = Role.Checkbox) {
+                                    haptics.trigger(ActionHapticKind.SECONDARY_CTA)
+                                    onToggleCompleted(item)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(Modifier.size(23.dp).border(2.dp, colors.muted, CircleShape))
+                        }
+                        PlanSummary(
+                            item = item,
+                            today = today,
+                            course = courses[item.courseId]?.code,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
-        }
-    }
-    inspectingPortalPlanId?.let { portalPlanId ->
-        val item = state.plans.find { it.id == portalPlanId }
-        if (item != null) {
-            PortalPlanDetailSheet(
-                item = item,
-                today = today,
-                busy = busy,
-                onToggleCompleted = {
-                    onToggleCompleted(item)
-                },
-                onDismiss = { inspectingPortalPlanId = null },
-            )
         }
     }
     editing?.let { id ->
@@ -565,13 +602,13 @@ internal fun PlannerScreen(
                 existing = existing,
                 courses = courses.values.toList(),
                 reminders = state.plannerReminders,
-                busy = busy,
+                busy = planSaving,
                 error = error,
                 dismiss = { clearError(); editing = null },
                 submit = { item, delete ->
                     onChange(item, delete) {
                         editing = null
-                        if (!delete && existing == null) view = PlannerView.AGENDA
+                        if (!delete && existing == null) onViewChange(PlannerView.AGENDA)
                     }
                 },
             )
@@ -603,6 +640,31 @@ private fun PlanEditor(
     var menu by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val day = remember(date, today) { runCatching { LocalDate.parse(date) }.getOrElse { today } }
+    var pickingDate by rememberSaveable { mutableStateOf(false) }
+    if (pickingDate) {
+        val picker = rememberDatePickerState(
+            initialSelectedDateMillis = day.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        )
+        val palette = dashboardDatePickerColors()
+        DatePickerDialog(
+            onDismissRequest = { pickingDate = false },
+            colors = palette,
+            properties = androidx.compose.ui.window.DialogProperties(
+                securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn,
+            ),
+            confirmButton = {
+                TertiaryButton(enabled = picker.selectedDateMillis != null, onClick = {
+                    picker.selectedDateMillis?.let {
+                        date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                    }
+                    pickingDate = false
+                }) { Text("Set date") }
+            },
+            dismissButton = {
+                TertiaryButton(onClick = { pickingDate = false }) { Text("Cancel") }
+            },
+        ) { DatePicker(state = picker, colors = palette) }
+    }
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -663,15 +725,7 @@ private fun PlanEditor(
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 SecondaryButton(
-                    onClick = {
-                        DatePickerDialog(
-                            context,
-                            { _, y, m, d -> date = LocalDate.of(y, m + 1, d).toString() },
-                            day.year,
-                            day.monthValue - 1,
-                            day.dayOfMonth,
-                        ).show()
-                    },
+                    onClick = { pickingDate = true },
                     enabled = !busy,
                 ) { Text(planDate(day, today)) }
                 SecondaryButton(
@@ -761,9 +815,24 @@ private fun PlannerWeekScheduleSection(
     profile: Profile,
     today: LocalDate,
     courses: Map<String, Course>,
+    busy: Boolean,
     editClass: (TimetableEditorRequest) -> Unit,
 ) {
     val colors = MsritianTheme.colors
+    val overrides = rememberSmartTimetableOverrides(profile.id)
+    val index = remember(profile.id, state.timetable, courses, state.plans, overrides) {
+        buildSmartTimetableIndex(state.timetable, courses, state.plans, overrides, profile.id)
+    }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var request by remember(profile.id) { mutableStateOf<SmartOverrideSheetRequest?>(null) }
+    request?.let { current ->
+        SmartTimetableOverrideSheet(
+            request = current, profileId = profile.id, courses = courses.values.toList(),
+            smartIndex = index, today = today, busy = busy, onDismiss = { request = null },
+            onOpenOriginalEntry = { editClass(TimetableEditorRequest.Edit(it)) },
+        )
+    }
     val todayWeek = remember(today) { weekStartFor(today) }
     val portalWeekStarts = remember(state.timetable) {
         state.timetable
@@ -775,8 +844,8 @@ private fun PlannerWeekScheduleSection(
             .sorted()
             .toList()
     }
-    val hasClassesThisWeek = remember(state.timetable, todayWeek) {
-        weekDates(todayWeek).any { d -> state.timetable.any { it.appliesToDate(d) } }
+    val hasClassesThisWeek = remember(index, todayWeek, state.plans) {
+        weekDates(todayWeek).any { collegeEventsOn(state.plans, it).isNotEmpty() || index.hasActiveClasses(it) || it in index.overridesBySourceDate || it in index.portalByDate }
     }
     val defaultWeekStart = remember(todayWeek, portalWeekStarts, hasClassesThisWeek) {
         if (hasClassesThisWeek || portalWeekStarts.isEmpty()) {
@@ -792,45 +861,9 @@ private fun PlannerWeekScheduleSection(
         runCatching { LocalDate.parse(selectedWeekIso) }.getOrElse { defaultWeekStart }
     }
     val weekDays = remember(selectedWeek) { weekDates(selectedWeek) }
-    val headerMeta = remember(profile.branch, profile.section) {
-        listOfNotNull(
-            profile.branch?.takeIf { it.isNotBlank() },
-            profile.section?.takeIf { it.isNotBlank() }?.let { "Sec $it" },
-        ).joinToString(" · ")
-    }
-    val syncStatus = state.portalSyncStatus
-    val statusNote = remember(syncStatus) {
-        when (syncStatus?.timetableStatus) {
-            PortalSectionStatus.AVAILABLE -> {
-                val start = syncStatus.timetableScopeStart
-                val end = syncStatus.timetableScopeEnd
-                if (start != null && end != null) "Portal timetable: $start to $end" else null
-            }
-            PortalSectionStatus.PARTIAL -> "Partial portal timetable synced; cached weeks preserved."
-            PortalSectionStatus.UNAVAILABLE -> {
-                if (syncStatus.timetableSyncedAt != null) {
-                    "Portal timetable unavailable on last sync; showing previously saved classes."
-                } else {
-                    null
-                }
-            }
-            null -> null
-        }
-    }
-
-    if (headerMeta.isNotEmpty() || statusNote != null) {
-        GroupedCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (headerMeta.isNotEmpty()) {
-                Text(headerMeta, style = MsritianTheme.typography.headline, color = colors.text)
-            }
-            if (statusNote != null) {
-                Text(statusNote, style = MsritianTheme.typography.caption, color = colors.muted)
-            }
-        }
-    }
-
-    if (state.timetable.isEmpty()) {
-        Text("No weekly classes yet.", color = colors.muted)
+    if (!index.hasAnyEntries && !index.hasAnyOverrides && index.holidaysByDate.isEmpty() &&
+        state.plans.none { it.source == EntrySource.PORTAL }) {
+        PlannerEmptyState(PlannerView.WEEK)
         return
     }
 
@@ -868,60 +901,44 @@ private fun PlannerWeekScheduleSection(
     var renderedAny = false
     for (date in weekDays) {
         val day = date.dayOfWeek.value
-        val entries = state.timetable
-            .filter { it.appliesToDate(date) }
-            .sortedWith(
-                compareBy<TimetableEntry> { it.startMinute }
-                    .thenBy { it.endMinute }
-                    .thenBy { courses[it.courseId]?.code.orEmpty() }
-                    .thenBy { it.batch.orEmpty() }
-                    .thenBy { it.id },
-            )
-        if (entries.isEmpty()) continue
+        val schedule = remember(index, date, today) {
+            resolveSmartDaySchedule(date, today.atStartOfDay(), index)
+        }
+        val events = collegeEventsOn(state.plans, date)
+        if (events.isEmpty() && schedule.activeClasses.isEmpty() && !schedule.hasChanges && !schedule.isHoliday) continue
         renderedAny = true
         Text(
-            text = if (entries.any { it.source == EntrySource.PORTAL }) {
-                "${dayOfWeekFullName(day)} · ${date.format(DateTimeFormatter.ofPattern("d MMM"))}"
-            } else {
-                dayOfWeekFullName(day)
-            },
+            text = "${dayOfWeekFullName(day)} · ${date.format(DateTimeFormatter.ofPattern("d MMM"))}",
             style = MsritianTheme.typography.headline,
             color = if (date == today) colors.accent else colors.text,
             modifier = Modifier.semantics { heading() },
         )
-        entries.forEach { entry ->
-            GroupedCard(
-                onClick = { editClass(TimetableEditorRequest.Edit(entry)) },
-                modifier = Modifier.testTag("planner_week_entry_${entry.id}"),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = courses[entry.courseId]?.name.orEmpty(),
-                        style = MsritianTheme.typography.headline,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (entry.source == EntrySource.PORTAL) {
-                        TagBadge(stringResource(R.string.portal_entry_badge))
-                    }
-                }
-                Text(
-                    listOfNotNull(
-                        "${formatTimeMinute(entry.startMinute)} – ${formatTimeMinute(entry.endMinute)}",
-                        entry.batch,
-                        entry.room,
-                    ).joinToString(" · "),
-                    color = colors.muted,
-                    style = MsritianTheme.typography.captionMedium,
-                )
-            }
+        CollegeEvents(events, today)
+        schedule.holidays.filter { it.source != EntrySource.PORTAL }.forEach {
+            Text(it.title, color = colors.muted)
         }
+        schedule.activeClasses.forEach { item ->
+            PlannerSmartWeekClassCard(
+                item = item,
+                today = today,
+                onEditOriginalOrExtra = {
+                    if (item.originalEntry != null) editClass(TimetableEditorRequest.Edit(item.originalEntry))
+                    else request = SmartOverrideSheetRequest.AdjustClass(item)
+                },
+                onAdjustDate = { request = SmartOverrideSheetRequest.AdjustClass(item) },
+            )
+        }
+        SmartDayOverridesSection(
+            daySchedule = schedule,
+            today = today,
+            onRestoreOverride = { override ->
+                scope.launch { SmartTimetableStore.removeOverride(context, profile.id, override.id) }
+            },
+            onAdjustPausedClass = { request = SmartOverrideSheetRequest.AdjustClass(it, isPausedForHoliday = true) },
+        )
     }
     if (!renderedAny) {
-        Text("No classes scheduled for this week.", color = colors.muted)
+        PlannerEmptyState(PlannerView.WEEK, selectedWeekEmpty = true)
     }
 }
 
@@ -930,8 +947,6 @@ private fun PlannerWeekScheduleSection(
 private fun PortalPlanDetailSheet(
     item: PlanItem,
     today: LocalDate,
-    busy: Boolean,
-    onToggleCompleted: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -965,13 +980,7 @@ private fun PortalPlanDetailSheet(
                 color = colors.text,
                 modifier = Modifier.testTag("portal_plan_detail_title"),
             )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                TagBadge(stringResource(R.string.portal_entry_badge))
-                TagBadge(item.kind.label)
-            }
+            if (item.kind != PlanKind.REMINDER) TagBadge(item.kind.label)
             GroupedCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(dateText, style = MsritianTheme.typography.headline, color = colors.text)
                 if (timeText != null) {
@@ -987,16 +996,8 @@ private fun PortalPlanDetailSheet(
                 color = colors.muted,
                 modifier = Modifier.testTag("portal_plan_readonly_note"),
             )
-            PrimaryButton(
-                onClick = onToggleCompleted,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(if (item.completed) "Reopen" else "Mark done")
-            }
             SecondaryButton(
                 onClick = onDismiss,
-                enabled = !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.portal_entry_close))

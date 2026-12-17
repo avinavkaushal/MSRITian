@@ -2,6 +2,7 @@ package dev.msritian.ui
 
 import android.app.Application
 import android.content.Context
+import android.net.Uri
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -13,7 +14,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.Room
+import dev.msritian.backup.BackupException
+import dev.msritian.backup.BackupExportSummary
+import dev.msritian.backup.BackupRestoreSummary
+import dev.msritian.backup.LocalBackupStorage
 import dev.msritian.data.*
+import dev.msritian.export.AndroidPdfExporter
+import dev.msritian.export.PdfExportSummary
+import dev.msritian.export.PdfReportOptions
 import dev.msritian.portal.PortalAccount
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
@@ -23,6 +31,8 @@ import dev.msritian.reminders.SystemNotificationStatus
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.ensureReminderNotificationChannel
 import dev.msritian.sync.DemoPortal
+import dev.msritian.widget.HomeWidgetManager
+import dev.msritian.widget.HomeWidgetPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,7 +79,9 @@ class AccountSummary internal constructor(
     }
 
     override fun equals(other: Any?): Boolean =
-        other is AccountSummary && id == other.id && account.usn == other.account.usn && account.dob == other.account.dob
+        other is AccountSummary && id == other.id && account.usn == other.account.usn && account.dob == other.account.dob &&
+            account.verification?.method == other.account.verification?.method &&
+            account.verification?.digits == other.account.verification?.digits
 
     override fun hashCode(): Int = 31 * (31 * id.hashCode() + account.usn.hashCode()) + account.dob.hashCode()
 
@@ -251,6 +263,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
 
         @Synchronized
+        internal fun sharedDatabase(app: Application): AcademicDatabase {
+            sharedRepository(app)
+            return requireNotNull(database)
+        }
+
+        @Synchronized
         internal fun closeSharedDatabase() {
             instance = null
             instanceDbName = null
@@ -280,6 +298,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             PlannerReminderManager.reconcile(context)
+            HomeWidgetManager.refresh(context)
         }
     }
 
@@ -294,6 +313,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     @Volatile private var enableRemindersOnSettingsReturn = false
 
     init {
+        dev.msritian.history.AcademicChangeManager.attachContext(application)
         reloadAccount()
     }
 
@@ -382,8 +402,30 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         emit(DashboardState(loadError = true, accountLoaded = true))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardState())
 
+    val semesterHistory: StateFlow<List<SemesterHistorySummary>> = observeAccountSemesterHistory(
+        database = sharedDatabase(getApplication()),
+        accountIdFlow = _accountState.map { if (it.loadError) null else it.summary?.id }.distinctUntilChanged(),
+        activeProfileIdFlow = prefs.map { it[activeProfile] }.distinctUntilChanged(),
+        todayProvider = { LocalDate.now(PortalSyncEnvironment.clock()) },
+    ).catch {
+        emit(emptyList())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val widgetDetailsEnabled: StateFlow<Boolean> = combine(
+        prefs,
+        _accountState.map { if (it.loadError) null else it.summary?.id }.distinctUntilChanged(),
+    ) { prefValues, accountId ->
+        HomeWidgetPrefs.isDetailsEnabled(prefValues, accountId)
+    }.catch {
+        emit(false)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
+    private val _planSaving = MutableStateFlow(false)
+    val planSaving = _planSaving.asStateFlow()
+    private val _timetableSaving = MutableStateFlow(false)
+    val timetableSaving = _timetableSaving.asStateFlow()
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
     private val _timetableError = MutableStateFlow<String?>(null)
@@ -424,15 +466,23 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                         store.edit { it[PlannerReminderPrefs.activeAccountId] = activeAccountId }
                         if (currentStored != null) {
                             PlannerReminderManager.onAccountChanged(getApplication())
+                            HomeWidgetManager.onSignedOut(getApplication(), currentStored)
                         } else {
                             PlannerReminderManager.reconcile(getApplication())
+                            HomeWidgetManager.refresh(getApplication())
                         }
                     } else {
                         PlannerReminderManager.reconcile(getApplication())
+                        HomeWidgetManager.refresh(getApplication())
                     }
                 } else if (currentStored != null) {
                     PlannerReminderManager.onSignedOut(getApplication())
+                    HomeWidgetManager.onSignedOut(getApplication(), currentStored)
+                } else {
+                    HomeWidgetManager.refresh(getApplication())
                 }
+            } else {
+                HomeWidgetManager.refresh(getApplication())
             }
         }
     }
@@ -440,6 +490,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     internal fun configureAccount(
         rawUsn: String,
         dob: LocalDate,
+        verification: dev.msritian.portal.SecondaryVerification? = null,
         onSuccess: (AccountSummary) -> Unit,
     ) {
         if (!_busy.compareAndSet(expect = false, update = true)) return
@@ -455,7 +506,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 val previousAccountId = _accountState.value.summary?.id
                 val saved = accountMutex.withLock {
                     val configured = withContext(Dispatchers.IO) {
-                        accountStore().configure(cleanUsn, dob)
+                        accountStore().configure(cleanUsn, dob, verification)
                     }
                     AccountSummary(configured.id, configured).also { summary ->
                         _accountState.value = AccountLoadState(summary = summary, loaded = true, loadError = false)
@@ -479,11 +530,14 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 if (previousAccountId != null && previousAccountId != saved.id) {
+                    dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(getApplication(), null)
                     _reminderDeniedHint.value = false
                     enableRemindersOnSettingsReturn = false
                     PlannerReminderManager.onAccountChanged(getApplication())
+                    HomeWidgetManager.onSignedOut(getApplication(), previousAccountId)
                 } else {
                     PlannerReminderManager.reconcile(getApplication())
+                    HomeWidgetManager.refresh(getApplication())
                 }
                 onSuccess(saved)
             } catch (e: CancellationException) {
@@ -503,12 +557,15 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         clearError()
         viewModelScope.launch {
             try {
+                val app = getApplication<Application>()
+                val previousAccountId = _accountState.value.summary?.id
                 enableRemindersOnSettingsReturn = false
                 _reminderDeniedHint.value = false
-                PlannerReminderManager.onSignedOut(getApplication())
+                PlannerReminderManager.onSignedOut(app)
                 accountMutex.withLock {
                     withContext(Dispatchers.IO) {
                         accountStore().forget()
+                        dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(app, null)
                     }
                     _accountState.value = AccountLoadState(summary = null, loaded = true, loadError = false)
                 }
@@ -517,6 +574,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     prefs.remove(onboardingDismissedKey)
                     prefs.remove(PlannerReminderPrefs.activeAccountId)
                 }
+                HomeWidgetManager.onSignedOut(app, previousAccountId)
                 done()
             } catch (e: CancellationException) {
                 throw e
@@ -615,12 +673,217 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
 
     fun removePortal(id: String) = write { repository.removePortal(id) }
 
-    fun chooseProfile(id: String) = write {
-        select(id)
-        PlannerReminderManager.reconcile(getApplication())
+    fun chooseProfile(id: String) = switchSemester(id)
+
+    internal fun switchSemester(targetProfileId: String, done: () -> Unit = {}) {
+        if (!_busy.compareAndSet(expect = false, update = true)) return
+        clearError()
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                val target = accountMutex.withLock {
+                    val account = _accountState.value.takeUnless { it.loadError }?.summary
+                        ?: throw IllegalArgumentException("Sign in to switch semesters.")
+                    val allProfiles = repository.profiles.first()
+                    resolveSafeSemesterSwitchTarget(allProfiles, account.id, targetProfileId)
+                        ?: throw IllegalArgumentException("Selected semester does not belong to the active account.")
+                }
+                select(target.id)
+                PlannerReminderManager.reconcile(app)
+                HomeWidgetManager.refresh(app)
+                done()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                _error.value = e.message ?: "Could not switch semesters."
+            } catch (_: Exception) {
+                _error.value = "Could not switch semesters. Try again."
+            } finally {
+                _busy.value = false
+            }
+        }
     }
 
-    fun chooseAppearance(value: Appearance) = write {
+    internal fun setHomeWidgetDetailsEnabled(enabled: Boolean) {
+        val accountId = _accountState.value.takeUnless { it.loadError }?.summary?.id ?: return
+        viewModelScope.launch {
+            runCatching {
+                store.edit { prefs ->
+                    if (enabled) {
+                        prefs[HomeWidgetPrefs.detailsEnabledForAccount(accountId)] = true
+                    } else {
+                        prefs.remove(HomeWidgetPrefs.detailsEnabledForAccount(accountId))
+                    }
+                }
+                HomeWidgetManager.refreshNow(getApplication())
+            }
+        }
+    }
+
+    internal fun exportEncryptedBackup(
+        uri: Uri,
+        passphrase: CharArray,
+        onResult: (Result<BackupExportSummary>) -> Unit,
+    ) {
+        if (!_busy.compareAndSet(expect = false, update = true)) {
+            passphrase.fill('\u0000')
+            onResult(Result.failure(IllegalStateException("Another task is in progress. Please wait.")))
+            return
+        }
+        viewModelScope.launch {
+            var result: Result<BackupExportSummary>? = null
+            try {
+                val app = getApplication<Application>()
+                val account = accountMutex.withLock {
+                    _accountState.value.takeUnless { it.loadError }?.summary
+                } ?: throw BackupException("Sign in to your portal account before exporting a backup.")
+                val selectedProfileId = prefs.first()[activeProfile]
+                val (bytes, summary) = withContext(Dispatchers.IO) {
+                    LocalBackupStorage.sealAccountBackup(
+                        database = sharedDatabase(app),
+                        accountId = account.id,
+                        accountUsn = account.usn,
+                        activeProfileId = selectedProfileId,
+                        passphrase = passphrase,
+                        clock = PortalSyncEnvironment.clock(),
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: app.contentResolver.openOutputStream(uri)
+                        ?: throw BackupException("Could not open the chosen destination file.")
+                    out.use { stream ->
+                        stream.write(bytes)
+                        stream.flush()
+                    }
+                }
+                result = Result.success(summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result = Result.failure(e)
+            } finally {
+                passphrase.fill('\u0000')
+                _busy.value = false
+                result?.let { onResult(it) }
+            }
+        }
+    }
+
+    internal fun restoreEncryptedBackup(
+        uri: Uri,
+        passphrase: CharArray,
+        onResult: (Result<BackupRestoreSummary>) -> Unit,
+    ) {
+        if (!_busy.compareAndSet(expect = false, update = true)) {
+            passphrase.fill('\u0000')
+            onResult(Result.failure(IllegalStateException("Another task is in progress. Please wait.")))
+            return
+        }
+        viewModelScope.launch {
+            var result: Result<BackupRestoreSummary>? = null
+            try {
+                val app = getApplication<Application>()
+                val summary = accountMutex.withLock {
+                    val account = _accountState.value.takeUnless { it.loadError }?.summary
+                        ?: throw BackupException("Sign in to your portal account before restoring a backup.")
+                    val db = sharedDatabase(app)
+                    val restored = withContext(Dispatchers.IO) {
+                        val input = app.contentResolver.openInputStream(uri)
+                            ?: throw BackupException("Could not open the selected backup file.")
+                        input.use { stream ->
+                            LocalBackupStorage.restoreAccountBackupNonDestructive(
+                                database = db,
+                                accountId = account.id,
+                                accountUsn = account.usn,
+                                passphrase = passphrase,
+                                clock = PortalSyncEnvironment.clock(),
+                                input = stream,
+                            )
+                        }
+                    }
+                    val allProfiles = repository.profiles.first()
+                    val visible = visibleProfilesForAccount(allProfiles, account.id)
+                    val currentSelectedId = store.data
+                        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+                        .first()[activeProfile]
+                    val currentValid = currentSelectedId?.let { id ->
+                        visible.any { it.id == id }
+                    } == true
+                    if (!currentValid) {
+                        val fallbackId = restored.selectedProfileId?.takeIf { id ->
+                            visible.any { it.id == id }
+                        } ?: visible.maxByOrNull { it.semester }?.id
+                        if (fallbackId != null) {
+                            store.edit { it[activeProfile] = fallbackId }
+                        }
+                    }
+                    restored
+                }
+                PlannerReminderManager.reconcile(app)
+                HomeWidgetManager.refresh(app)
+                result = Result.success(summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result = Result.failure(e)
+            } finally {
+                passphrase.fill('\u0000')
+                _busy.value = false
+                result?.let { onResult(it) }
+            }
+        }
+    }
+
+    internal fun exportSemesterPdf(
+        uri: Uri,
+        profileId: String,
+        includeUsn: Boolean,
+        onResult: (Result<PdfExportSummary>) -> Unit,
+    ) {
+        if (!_busy.compareAndSet(expect = false, update = true)) {
+            onResult(Result.failure(IllegalStateException("Another task is in progress. Please wait.")))
+            return
+        }
+        viewModelScope.launch {
+            var result: Result<PdfExportSummary>? = null
+            try {
+                val app = getApplication<Application>()
+                val account = accountMutex.withLock {
+                    _accountState.value.takeUnless { it.loadError }?.summary
+                } ?: throw IllegalStateException("Sign in to your portal account before exporting a PDF.")
+                val (bytes, summary) = withContext(Dispatchers.IO) {
+                    AndroidPdfExporter.buildAndRenderSemesterPdfBytes(
+                        database = sharedDatabase(app),
+                        accountId = account.id,
+                        accountUsn = account.usn,
+                        profileId = profileId,
+                        options = PdfReportOptions(includeUsn = includeUsn),
+                        clock = PortalSyncEnvironment.clock(),
+                    )
+                }
+                withContext(Dispatchers.IO) {
+                    val out = runCatching { app.contentResolver.openOutputStream(uri, "wt") }.getOrNull()
+                        ?: app.contentResolver.openOutputStream(uri)
+                        ?: throw IOException("Could not open the chosen PDF destination.")
+                    out.use { stream ->
+                        stream.write(bytes)
+                        stream.flush()
+                    }
+                }
+                result = Result.success(summary)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                result = Result.failure(e)
+            } finally {
+                _busy.value = false
+                result?.let { onResult(it) }
+            }
+        }
+    }
+
+    fun chooseAppearance(value: Appearance) = write(saving = null) {
         store.edit { it[theme] = value.name }
     }
 
@@ -634,18 +897,20 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         repository.saveAssessment(assessment.courseId, assessment)
     }
 
-    internal fun changePlan(item: PlanItem, delete: Boolean, done: () -> Unit) = write(done) {
+    internal fun changePlan(item: PlanItem, delete: Boolean, done: () -> Unit) = write(done, saving = _planSaving) {
         val profile = requireNotNull(state.value.profile)
         require(profile.id == item.profileId)
         if (delete) repository.deletePlan(profile.id, item.id) else repository.savePlan(profile.id, item)
         PlannerReminderManager.reconcile(getApplication())
+        HomeWidgetManager.refresh(getApplication())
     }
 
-    internal fun togglePlanCompleted(item: PlanItem, done: () -> Unit = {}) = write(done) {
+    internal fun togglePlanCompleted(item: PlanItem, done: () -> Unit = {}) = write(done, saving = null) {
         val profile = requireNotNull(state.value.profile)
         require(profile.id == item.profileId)
         repository.setPlanCompleted(profile.id, item.id, !item.completed)
         PlannerReminderManager.reconcile(getApplication())
+        HomeWidgetManager.refresh(getApplication())
     }
 
     internal fun refreshReminderState() {
@@ -706,7 +971,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    internal fun setPlannerRemindersEnabled(enabled: Boolean, done: () -> Unit = {}) = write(done) {
+    internal fun setPlannerRemindersEnabled(enabled: Boolean, done: () -> Unit = {}) = write(done, saving = null) {
         val accountId = _accountState.value.summary?.id ?: return@write
         if (!enabled) {
             enableRemindersOnSettingsReturn = false
@@ -717,9 +982,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             _reminderDeniedHint.value = false
             ensureReminderNotificationChannel(getApplication())
         }
-        store.edit { prefs ->
-            prefs[PlannerReminderPrefs.activeAccountId] = accountId
-            prefs[PlannerReminderPrefs.enabledForAccount(accountId)] = enabled
+        accountMutex.withLock {
+            if (_accountState.value.summary?.id != accountId) return@write
+            store.edit { prefs ->
+                prefs[PlannerReminderPrefs.activeAccountId] = accountId
+                prefs[PlannerReminderPrefs.enabledForAccount(accountId)] = enabled
+            }
         }
         PlannerReminderManager.reconcile(getApplication())
     }
@@ -729,11 +997,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         entry: TimetableEntry,
         done: () -> Unit,
     ) {
-        if (!_busy.compareAndSet(expect = false, update = true)) return
+        if (!_timetableSaving.compareAndSet(expect = false, update = true)) return
         _timetableError.value = null
         viewModelScope.launch {
             try {
                 repository.saveTimetableEntry(profileId, entry)
+                HomeWidgetManager.refresh(getApplication())
                 done()
             } catch (e: CancellationException) {
                 throw e
@@ -742,7 +1011,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 _timetableError.value = "Could not save the class to this device. Try again."
             } finally {
-                _busy.value = false
+                _timetableSaving.value = false
             }
         }
     }
@@ -752,11 +1021,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         entryId: String,
         done: () -> Unit,
     ) {
-        if (!_busy.compareAndSet(expect = false, update = true)) return
+        if (!_timetableSaving.compareAndSet(expect = false, update = true)) return
         _timetableError.value = null
         viewModelScope.launch {
             try {
                 repository.deleteTimetableEntry(profileId, entryId)
+                HomeWidgetManager.refresh(getApplication())
                 done()
             } catch (e: CancellationException) {
                 throw e
@@ -765,15 +1035,19 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 _timetableError.value = "Could not delete the class from this device. Try again."
             } finally {
-                _busy.value = false
+                _timetableSaving.value = false
             }
         }
     }
 
     private suspend fun select(id: String) { selectActiveProfile(getApplication(), id) }
 
-    private fun write(done: () -> Unit = {}, action: suspend () -> Unit) {
-        if (!_busy.compareAndSet(expect = false, update = true)) return
+    private fun write(
+        done: () -> Unit = {},
+        saving: MutableStateFlow<Boolean>? = _busy,
+        action: suspend () -> Unit,
+    ) {
+        if (saving != null && !saving.compareAndSet(expect = false, update = true)) return
         clearError()
         viewModelScope.launch {
             try {
@@ -786,7 +1060,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (_: Exception) {
                 _error.value = "Could not save to this device. Try again."
             } finally {
-                _busy.value = false
+                saving?.value = false
             }
         }
     }

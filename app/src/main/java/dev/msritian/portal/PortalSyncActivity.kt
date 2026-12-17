@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -17,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,8 +64,10 @@ import dev.msritian.ui.DashboardModel
 import dev.msritian.ui.DashboardTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
@@ -108,6 +113,7 @@ class PortalSyncActivity : ComponentActivity() {
         val pageLoading: Boolean = false,
         val pageProgress: Int = 0,
         val autofillApplied: Boolean = false,
+        val secondaryAvailable: Boolean = false,
         val statusText: String = "",
         val statusIsError: Boolean = false,
         val statusIsWarning: Boolean = false,
@@ -125,6 +131,7 @@ class PortalSyncActivity : ComponentActivity() {
         val failureReason: FailureReason? = null,
         val recoveryText: String = "",
         val saving: Boolean = false,
+        val unresolvedPreview: PortalPreview? = null,
     )
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -132,6 +139,8 @@ class PortalSyncActivity : ComponentActivity() {
     private val stepStallTimeoutRunnable = Runnable { onReadTimedOut() }
 
     private var uiState by mutableStateOf(UiState())
+    private val signInTimeout = Runnable { onSignInTimedOut() }
+    private var signInTimeoutDeadlineMs = 0L
     private var darkTheme: Boolean = false
 
     private lateinit var geckoView: GeckoView
@@ -157,8 +166,15 @@ class PortalSyncActivity : ComponentActivity() {
     private var lastPageStartUrl: String? = null
     private var canGoBackInSession = false
 
+    // Never persisted, saved to instance state, or retried after a submission.
+    private var verification by mutableStateOf<SecondaryVerification?>(null)
     private var autofillSentForCurrentPort = false
     private var autoReadStartedForCurrentPort = false
+    private var ocrAttemptedForSession = false
+    private var ocrRejectedOrAbstained = false
+    private var ocrInProgress = false
+    private var secondarySignInStartedForSession = false
+    private var ocrJob: Job? = null
     private var verifyingAccount = false
     private var pendingVerifyId = 0L
 
@@ -176,7 +192,7 @@ class PortalSyncActivity : ComponentActivity() {
         override fun handleOnBackPressed() {
             when {
                 uiState.saving -> Unit
-                verifyingAccount || readingInProgress -> cancelActiveRead()
+                uiState.syncStage == SyncStage.SIGNING_IN || verifyingAccount || readingInProgress -> cancelActiveRead()
                 uiState.syncStage == SyncStage.CANCELLED -> closeToDashboard()
                 !uiState.failedClosed && canGoBackInSession -> session?.goBack()
                 else -> closeToDashboard()
@@ -186,6 +202,7 @@ class PortalSyncActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        dev.msritian.history.AcademicChangeManager.attachContext(application)
         window.setFlags(
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE,
@@ -253,7 +270,8 @@ class PortalSyncActivity : ComponentActivity() {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
                 DashboardTheme(dark) {
                     when {
-                        uiState.syncStage == SyncStage.VERIFYING_ACCOUNT ||
+                        uiState.syncStage == SyncStage.SIGNING_IN ||
+                            uiState.syncStage == SyncStage.VERIFYING_ACCOUNT ||
                             uiState.syncStage == SyncStage.READING ||
                             uiState.syncStage == SyncStage.SAVING -> {
                             PortalStageScreen(
@@ -273,6 +291,11 @@ class PortalSyncActivity : ComponentActivity() {
                                 onRestart = ::startBrowserSession,
                                 onClose = ::closeToDashboard,
                             )
+                        }
+                        uiState.unresolvedPreview != null -> {
+                            uiState.unresolvedPreview?.let { preview ->
+                                ConfirmSemesterScreen(preview)
+                            }
                         }
                         uiState.failedClosed -> {
                             PortalFailureScreen(
@@ -296,8 +319,11 @@ class PortalSyncActivity : ComponentActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ),
             )
-            addView(geckoView)
-            addView(reviewContainer)
+            // Cover the live view without detaching or pausing Gecko during sign-in.
+            addView(android.widget.FrameLayout(this@PortalSyncActivity).apply {
+                addView(geckoView, -1, -1)
+                addView(reviewContainer, -1, -1)
+            }, LinearLayout.LayoutParams(-1, 0, 1f))
             setOnApplyWindowInsetsListener { view, insets ->
                 val bars = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.ime(),
@@ -312,7 +338,8 @@ class PortalSyncActivity : ComponentActivity() {
     @Composable
     private fun BrowserHeaderAndControls(state: UiState) {
         val c = MaterialTheme.colorScheme
-        val inStageOverlay = state.syncStage == SyncStage.VERIFYING_ACCOUNT ||
+        val inStageOverlay = state.syncStage == SyncStage.SIGNING_IN ||
+            state.syncStage == SyncStage.VERIFYING_ACCOUNT ||
             state.syncStage == SyncStage.READING ||
             state.syncStage == SyncStage.SAVING ||
             state.syncStage == SyncStage.CANCELLED
@@ -326,6 +353,7 @@ class PortalSyncActivity : ComponentActivity() {
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = when (state.syncStage) {
+                                SyncStage.SIGNING_IN,
                                 SyncStage.VERIFYING_ACCOUNT,
                                 SyncStage.READING,
                                 SyncStage.SAVING -> stringResource(R.string.portal_sync_stage_title)
@@ -379,6 +407,9 @@ class PortalSyncActivity : ComponentActivity() {
                     }
                 }
 
+                if ((state.autofillApplied || state.secondaryAvailable) && !inStageOverlay && !state.failedClosed) {
+                    VerificationAction()
+                }
                 val showLoadingStatus = !state.reading && (state.starting || state.pageLoading)
                 if (!inStageOverlay && !state.failedClosed && showLoadingStatus) {
                     Column(
@@ -397,6 +428,7 @@ class PortalSyncActivity : ComponentActivity() {
                         if (!state.starting && state.pageLoading && state.pageProgress in 1..99) {
                             LinearProgressIndicator(
                                 progress = { (state.pageProgress / 100f).coerceIn(0f, 1f) },
+                                drawStopIndicator = {},
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else {
@@ -405,6 +437,105 @@ class PortalSyncActivity : ComponentActivity() {
                     }
                 }
                 HorizontalDivider(color = c.outlineVariant)
+            }
+        }
+    }
+
+    @Composable
+    private fun VerificationAction() {
+        var editing by remember { mutableStateOf(false) }
+        TertiaryButton(onClick = {
+            if (verification == null) editing = true else verification = null
+        }) {
+            Text(if (verification == null) "Set up secondary verification" else "Cancel automatic verification")
+        }
+        if (!editing) return
+        val choices = listOf("Father’s mobile", "Mother’s mobile", "ABC ID")
+        var selected by remember { mutableStateOf(0) }
+        var digits by remember { mutableStateOf("") }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editing = false },
+            title = { Text("Secondary verification") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Submit once for this sync. The four digits aren’t saved.")
+                    choices.forEachIndexed { index, label ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            if (selected != index) digits = ""
+                            selected = index
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.RadioButton(selected == index, onClick = null,
+                                modifier = Modifier.padding(12.dp))
+                            Text(label)
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = digits,
+                        onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) digits = it },
+                        label = { Text("Last four digits") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                        ),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    )
+                }
+            },
+            confirmButton = {
+                TertiaryButton(enabled = digits.length == 4, onClick = {
+                    verification = SecondaryVerification(listOf("father", "mother", "abc")[selected], digits)
+                    // The page may have announced readiness before the student opted in.
+                    if (uiState.secondaryAvailable) {
+                        activePort?.postMessage(JSONObject().put("type", "secondaryProbe"))
+                    }
+                    editing = false
+                }) { Text(if (uiState.secondaryAvailable) "Submit in 5 seconds" else "Submit after login") }
+            },
+            dismissButton = { TertiaryButton(onClick = { editing = false }) { Text("Cancel") } },
+        )
+    }
+
+    @Composable
+    private fun ConfirmSemesterScreen(preview: PortalPreview) {
+        var selected by remember(preview) { mutableStateOf<Int?>(null) }
+        val colors = MaterialTheme.colorScheme
+        Column(
+            modifier = Modifier.fillMaxSize().background(colors.background)
+                .verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Confirm your semester", style = MaterialTheme.typography.headlineSmall,
+                color = colors.onBackground, modifier = Modifier.semantics { heading() })
+            Text("Your courses loaded, but the semester could not be confirmed. Check the semester on your portal timetable before saving.",
+                color = colors.onBackground)
+            Text(preview.courses.joinToString(" · ") { it.course.code },
+                style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
+            for (row in (1..12).chunked(3)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { number ->
+                        androidx.compose.material3.FilterChip(
+                            selected = selected == number,
+                            onClick = { selected = number },
+                            label = { Text("Sem $number") },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        )
+                    }
+                }
+            }
+            PrimaryButton(
+                enabled = selected != null,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    val term = selected
+                    if (term != null && uiState.unresolvedPreview === preview) {
+                        autoSaveCompleteBatch(preview.copy(suggestedSemester = term))
+                    }
+                },
+            ) {
+                Text(selected?.let { "Save to semester $it" } ?: "Select a semester")
+            }
+            SecondaryButton(onClick = ::closeToDashboard, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancel without saving")
             }
         }
     }
@@ -495,6 +626,11 @@ class PortalSyncActivity : ComponentActivity() {
         identityConfirmed = false
         autofillSentForCurrentPort = false
         autoReadStartedForCurrentPort = false
+        ocrAttemptedForSession = false
+        ocrRejectedOrAbstained = false
+        secondarySignInStartedForSession = false
+        cancelOcrJob()
+        clearSignInTimeout()
         clearReadState()
         consumedInitialLoad = false
         initialLocationReached = false
@@ -542,9 +678,7 @@ class PortalSyncActivity : ComponentActivity() {
         lifecycleScope.launch {
             val accountOutcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    PortalAccountStore(applicationContext).current()?.let {
-                        CapturedAccountSnapshot(id = it.id, usn = it.usn, dob = it.dob)
-                    }
+                    PortalAccountStore(applicationContext).current()
                 }
             }
             if (isFinishing || isDestroyed || tearingDown || browserFailedClosed || sessionGeneration != gen) {
@@ -562,7 +696,18 @@ class PortalSyncActivity : ComponentActivity() {
             val target = PortalSyncEnvironment.createSessionTarget()
             sessionTarget = target
             sessionTargetActive = true
-            capturedAccount = account
+            capturedAccount = CapturedAccountSnapshot(account.id, account.usn, account.dob)
+            verification = account.verification.takeIf { target is PortalBridgePolicy.LivePortalTarget }
+            if (target is PortalBridgePolicy.LivePortalTarget) {
+                lifecycleScope.launch {
+                    runCatching {
+                        PortalSyncEnvironment.securityCodeRecognizer(applicationContext).warmUp()
+                    }
+                }
+            }
+            if (target.hidePortalDuringAutoSignIn) {
+                showSignIn(SIGN_IN_PAGE_LOAD_TIMEOUT_MS)
+            }
             launchGeckoSession(gen, target)
         }
     }
@@ -723,7 +868,11 @@ class PortalSyncActivity : ComponentActivity() {
             starting = false,
             pageLoading = true,
             pageProgress = 0,
-            statusText = getString(R.string.portal_sync_loading_page),
+            statusText = if (uiState.syncStage == SyncStage.SIGNING_IN) {
+                uiState.statusText
+            } else {
+                getString(R.string.portal_sync_loading_page)
+            },
             statusIsError = false,
             statusIsWarning = false,
         )
@@ -828,7 +977,7 @@ class PortalSyncActivity : ComponentActivity() {
                 senderUrl = sender.url,
                 hasAccount = capturedAccount != null,
             ) &&
-            uiState.syncStage == SyncStage.BROWSER
+            (uiState.syncStage == SyncStage.BROWSER || uiState.syncStage == SyncStage.SIGNING_IN)
         ) {
             port.postMessage(JSONObject().put("type", "autofillProbe"))
         }
@@ -877,7 +1026,22 @@ class PortalSyncActivity : ComponentActivity() {
         if (fromPort != null) {
             when (type) {
                 "loginFormReady" -> handleLoginFormReady(sender, fromPort)
+                "loginSubmitted" -> {
+                    if (fromPort === activePort && uiState.autofillApplied &&
+                        PortalBridgePolicy.isLiveAutofillAllowed(sessionTarget, sender.url, capturedAccount != null)
+                    ) onLoginSubmittedTransition()
+                }
+                "secondaryReady" -> {
+                    if (fromPort !== activePort || browserFailedClosed || readingInProgress || verifyingAccount ||
+                        (uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
+                        uiState.roster.isNotEmpty() ||
+                        !PortalBridgePolicy.isLiveAutofillAllowed(sessionTarget, sender.url, capturedAccount != null)
+                    ) return
+                    handleSecondaryReadyState(fromPort, sessionGeneration)
+                }
                 "loginFilled" -> handleLoginFilled(json, sender, fromPort)
+                "securityCodeReady" -> handleSecurityCodeReady(json, sender, fromPort)
+                "securityCodeUnavailable" -> handleSecurityCodeUnavailable(sender, fromPort)
                 "roster" -> handleRosterMessage(json)
                 "accountVerified" -> handleAccountVerified(json, fromPort)
                 "readProgress" -> handleReadProgressMessage(json)
@@ -901,7 +1065,8 @@ class PortalSyncActivity : ComponentActivity() {
         fromPort: WebExtension.Port,
     ) {
         if (fromPort !== activePort || browserFailedClosed || readingInProgress || verifyingAccount ||
-            uiState.syncStage != SyncStage.BROWSER || uiState.roster.isNotEmpty()
+            (uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
+            uiState.roster.isNotEmpty()
         ) {
             return
         }
@@ -909,6 +1074,15 @@ class PortalSyncActivity : ComponentActivity() {
         val account = capturedAccount ?: return
         if (!PortalBridgePolicy.isLiveAutofillAllowed(sessionTarget, sender.url, hasAccount = true)) {
             return
+        }
+        if (uiState.syncStage == SyncStage.SIGNING_IN) {
+            if (ocrAttemptedForSession) {
+                applyLoginFormRejectedFallback()
+            } else {
+                scheduleSignInTimeout(SIGN_IN_OCR_SUBMIT_TIMEOUT_MS)
+            }
+        } else if (ocrAttemptedForSession) {
+            ocrRejectedOrAbstained = true
         }
         autofillSentForCurrentPort = true
         fromPort.postMessage(
@@ -933,8 +1107,186 @@ class PortalSyncActivity : ComponentActivity() {
         ) {
             return
         }
+        val activeStage = uiState.syncStage == SyncStage.BROWSER || uiState.syncStage == SyncStage.SIGNING_IN
         if (json.opt("filled") as? Boolean == true &&
-            uiState.syncStage == SyncStage.BROWSER &&
+            activeStage &&
+            uiState.roster.isEmpty() &&
+            !readingInProgress &&
+            !verifyingAccount &&
+            !uiState.statusIsError &&
+            !uiState.statusIsWarning
+        ) {
+            if (!ocrAttemptedForSession) {
+                ocrAttemptedForSession = true
+                if (uiState.syncStage == SyncStage.SIGNING_IN) {
+                    scheduleSignInTimeout(SIGN_IN_OCR_SUBMIT_TIMEOUT_MS)
+                }
+                uiState = uiState.copy(
+                    autofillApplied = true,
+                    statusText = if (uiState.syncStage == SyncStage.SIGNING_IN) {
+                        uiState.statusText
+                    } else {
+                        getString(R.string.portal_sync_reading_security_code)
+                    },
+                )
+                fromPort.postMessage(JSONObject().put("type", "securityCodeProbe"))
+            } else {
+                uiState = uiState.copy(
+                    autofillApplied = true,
+                    statusText = if (uiState.syncStage == SyncStage.SIGNING_IN) {
+                        uiState.statusText
+                    } else {
+                        getString(
+                            if (ocrRejectedOrAbstained) R.string.portal_sync_ocr_fallback
+                            else R.string.portal_sync_autofill_ready,
+                        )
+                    },
+                )
+                fromPort.postMessage(JSONObject().put("type", "securityCodeAbstained"))
+            }
+        } else if (json.opt("filled") as? Boolean != true && uiState.syncStage == SyncStage.SIGNING_IN) {
+            revealPortalForManualEntry(
+                clearVerification = false,
+                statusTextValue = getString(R.string.portal_sync_waiting),
+            )
+        }
+    }
+
+    private fun handleSecurityCodeUnavailable(
+        sender: WebExtension.MessageSender,
+        fromPort: WebExtension.Port,
+    ) {
+        if (fromPort !== activePort || browserFailedClosed) return
+        if (!PortalBridgePolicy.isLiveAutofillAllowed(sessionTarget, sender.url, capturedAccount != null)) {
+            return
+        }
+        applySecurityCodeUnavailableFallback()
+    }
+
+    private fun handleSecurityCodeReady(
+        json: JSONObject,
+        sender: WebExtension.MessageSender,
+        fromPort: WebExtension.Port,
+    ) {
+        if (fromPort !== activePort || browserFailedClosed || readingInProgress || verifyingAccount ||
+            (uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
+            uiState.roster.isNotEmpty()
+        ) {
+            return
+        }
+        if (!PortalBridgePolicy.isLiveAutofillAllowed(sessionTarget, sender.url, capturedAccount != null)) {
+            return
+        }
+        val image = json.opt("image") as? String
+        val mime = json.opt("mime") as? String
+        val keys = json.keys().asSequence().toList()
+        if (!PortalBridgePolicy.isValidSecurityCodeImagePayload(keys, image, mime)) {
+            failClosed(FailureReason.UNEXPECTED_PAYLOAD)
+            return
+        }
+        val validImage = image ?: return
+        val validMime = mime ?: return
+        if (ocrInProgress || ocrRejectedOrAbstained) return
+
+        val gen = sessionGeneration
+        ocrInProgress = true
+        ocrJob?.cancel()
+        if (uiState.syncStage == SyncStage.SIGNING_IN) {
+            scheduleSignInTimeout(SIGN_IN_OCR_SUBMIT_TIMEOUT_MS)
+        } else {
+            uiState = uiState.copy(
+                statusText = getString(R.string.portal_sync_reading_security_code),
+            )
+        }
+        ocrJob = lifecycleScope.launch {
+            val recognized = withTimeoutOrNull(OCR_RECOGNIZE_TIMEOUT_MS) {
+                runCatching {
+                    PortalSyncEnvironment.securityCodeRecognizer(applicationContext)
+                        .recognize(validImage, validMime)
+                }.getOrNull()
+            }
+            if (isFinishing || isDestroyed || tearingDown || browserFailedClosed ||
+                sessionGeneration != gen || activePort !== fromPort ||
+                readingInProgress || verifyingAccount || ocrRejectedOrAbstained ||
+                uiState.roster.isNotEmpty() ||
+                !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            ) {
+                ocrInProgress = false
+                return@launch
+            }
+            ocrInProgress = false
+            applyOcrRecognitionOutcome(recognized, fromPort)
+        }
+    }
+
+    private fun onLoginSubmittedTransition() {
+        if (verification != null || uiState.syncStage == SyncStage.SIGNING_IN) {
+            showSignIn(SIGN_IN_FALLBACK_TIMEOUT_MS)
+        }
+    }
+
+    private fun handleSecondaryReadyState(
+        fromPort: WebExtension.Port?,
+        gen: Long,
+    ) {
+        val pending = verification
+        uiState = uiState.copy(secondaryAvailable = true)
+        if (pending == null) {
+            if (uiState.syncStage == SyncStage.SIGNING_IN) {
+                revealPortalForManualEntry(
+                    clearVerification = true,
+                    statusTextValue = getString(R.string.portal_sync_secondary_fallback),
+                )
+            } else if (!uiState.statusIsError && !uiState.statusIsWarning) {
+                uiState = uiState.copy(
+                    statusText = getString(R.string.portal_sync_secondary_fallback),
+                )
+            }
+            return
+        }
+        secondarySignInStartedForSession = true
+        showSignIn(SIGN_IN_FALLBACK_TIMEOUT_MS)
+        if (fromPort == null) return
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(5_000)
+            if (verification !== pending || gen != sessionGeneration ||
+                fromPort !== activePort || browserFailedClosed || tearingDown ||
+                isFinishing || isDestroyed || !uiState.secondaryAvailable ||
+                (uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
+                readingInProgress || verifyingAccount ||
+                uiState.roster.isNotEmpty() || !lifecycle.currentState.isAtLeast(
+                    androidx.lifecycle.Lifecycle.State.RESUMED,
+                )
+            ) {
+                return@launch
+            }
+            verification = null
+            uiState = uiState.copy(secondaryAvailable = false)
+            fromPort.postMessage(
+                JSONObject().put("type", "verifyOnce")
+                    .put("method", pending.method)
+                    .put("digits", pending.digits),
+            )
+        }
+    }
+
+    private fun applyLoginFormRejectedFallback() {
+        ocrRejectedOrAbstained = true
+        revealPortalForManualEntry(
+            clearVerification = false,
+            statusTextValue = getString(R.string.portal_sync_ocr_fallback),
+        )
+    }
+
+    private fun applySecurityCodeUnavailableFallback() {
+        ocrRejectedOrAbstained = true
+        ocrInProgress = false
+        if (uiState.syncStage == SyncStage.SIGNING_IN) {
+            revealPortalForManualEntry(
+                clearVerification = false,
+                statusTextValue = getString(R.string.portal_sync_autofill_ready),
+            )
+        } else if (uiState.syncStage == SyncStage.BROWSER &&
             uiState.roster.isEmpty() &&
             !readingInProgress &&
             !verifyingAccount &&
@@ -942,13 +1294,40 @@ class PortalSyncActivity : ComponentActivity() {
             !uiState.statusIsWarning
         ) {
             uiState = uiState.copy(
-                autofillApplied = true,
                 statusText = getString(R.string.portal_sync_autofill_ready),
             )
         }
     }
 
+    private fun applyOcrRecognitionOutcome(
+        recognized: String?,
+        fromPort: WebExtension.Port?,
+    ) {
+        if (recognized != null && PortalBridgePolicy.isValidSecurityCode(recognized)) {
+            if (uiState.syncStage == SyncStage.SIGNING_IN || verification != null) {
+                showSignIn(SIGN_IN_OCR_SUBMIT_TIMEOUT_MS)
+            } else if (!uiState.statusIsError && !uiState.statusIsWarning) {
+                uiState = uiState.copy(
+                    statusText = getString(R.string.portal_sync_ocr_submitting),
+                )
+            }
+            fromPort?.postMessage(
+                JSONObject()
+                    .put("type", "submitSecurityCode")
+                    .put("code", recognized),
+            )
+        } else {
+            ocrRejectedOrAbstained = true
+            revealPortalForManualEntry(
+                clearVerification = false,
+                statusTextValue = getString(R.string.portal_sync_ocr_fallback),
+            )
+            fromPort?.postMessage(JSONObject().put("type", "securityCodeAbstained"))
+        }
+    }
+
     private fun handleRosterMessage(json: JSONObject) {
+        verification = null
         if (uiState.syncStage == SyncStage.SAVING ||
             uiState.syncStage == SyncStage.CANCELLED ||
             uiState.failedClosed
@@ -1020,6 +1399,7 @@ class PortalSyncActivity : ComponentActivity() {
             pageLoading = false,
             pageProgress = 100,
             autofillApplied = false,
+            secondaryAvailable = false,
             roster = entries,
             portReady = activePort != null,
             statusText = getString(R.string.portal_sync_stage_starting_read),
@@ -1315,7 +1695,8 @@ class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun cancelActiveRead() {
-        if ((!readingInProgress && !verifyingAccount) ||
+        val wasSigningIn = uiState.syncStage == SyncStage.SIGNING_IN
+        if ((!wasSigningIn && !readingInProgress && !verifyingAccount) ||
             browserFailedClosed ||
             uiState.saving
         ) {
@@ -1323,8 +1704,13 @@ class PortalSyncActivity : ComponentActivity() {
         }
         val cancelledId = pendingReadId
         val wasReading = readingInProgress
+        clearSignInTimeout()
+        verification = null
+        secondarySignInStartedForSession = false
         clearReadState()
-        if (wasReading) {
+        if (wasSigningIn) {
+            teardownBrowserSession()
+        } else if (wasReading) {
             activePort?.postMessage(
                 JSONObject()
                     .put("type", "cancelRead")
@@ -1359,8 +1745,15 @@ class PortalSyncActivity : ComponentActivity() {
         mainHandler.removeCallbacks(stepStallTimeoutRunnable)
     }
 
+    private fun cancelOcrJob() {
+        ocrJob?.cancel()
+        ocrJob = null
+        ocrInProgress = false
+    }
+
     private fun clearReadState() {
         clearReadTimers()
+        cancelOcrJob()
         verifyingAccount = false
         pendingVerifyId = 0L
         readingInProgress = false
@@ -1374,6 +1767,7 @@ class PortalSyncActivity : ComponentActivity() {
         updateContentVisibility(showReviewOrFailure = true)
         uiState = uiState.copy(
             syncStage = SyncStage.SAVING,
+            unresolvedPreview = null,
             starting = false,
             pageLoading = false,
             pageProgress = 100,
@@ -1406,10 +1800,14 @@ class PortalSyncActivity : ComponentActivity() {
                 }
                 SaveOutcome.SemesterUnresolved -> {
                     uiState = uiState.copy(saving = false)
-                    if (!browserFailedClosed) {
-                        failClosed(FailureReason.SEMESTER_UNRESOLVED)
+                    if (browserFailedClosed) {
+                        showFailureScreen(deferredFailure?.first ?: FailureReason.SEMESTER_UNRESOLVED)
                     } else {
-                        showFailureScreen(FailureReason.SEMESTER_UNRESOLVED)
+                        // Disconnect before waiting for input. Keep only the verified batch in
+                        // activity memory. Confirmation runs the account and Room checks again.
+                        failClosed(FailureReason.SEMESTER_UNRESOLVED)
+                        trustedStudentName = verifiedName
+                        uiState = uiState.copy(unresolvedPreview = preview)
                     }
                 }
                 is SaveOutcome.SemesterConflict -> {
@@ -1478,6 +1876,9 @@ class PortalSyncActivity : ComponentActivity() {
                     studentName = verifiedName,
                 )
             }
+            preview.examHistory?.let { history ->
+                dev.msritian.credits.CreditsGpaStore.saveExamHistory(app, savedBatch.profile.id, history)
+            }
             DashboardModel.recordPortalSync(
                 context = app,
                 accountId = captured.id,
@@ -1512,9 +1913,106 @@ class PortalSyncActivity : ComponentActivity() {
         finish()
     }
 
+    private fun showSignIn(timeoutMs: Long = SIGN_IN_FALLBACK_TIMEOUT_MS) {
+        if ((uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
+            browserFailedClosed || tearingDown || isFinishing || isDestroyed
+        ) {
+            return
+        }
+        window.insetsController?.hide(WindowInsets.Type.ime())
+        geckoView.clearFocus()
+        geckoView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        geckoView.visibility = View.VISIBLE
+        reviewContainer.visibility = View.VISIBLE
+        uiState = uiState.copy(
+            syncStage = SyncStage.SIGNING_IN,
+            statusText = getString(R.string.portal_sync_stage_signing_in),
+            statusIsError = false,
+            statusIsWarning = false,
+        )
+        scheduleSignInTimeout(timeoutMs)
+    }
+
+    private fun scheduleSignInTimeout(timeoutMs: Long) {
+        signInTimeoutDeadlineMs = SystemClock.elapsedRealtime() + timeoutMs
+        mainHandler.removeCallbacks(signInTimeout)
+        mainHandler.postDelayed(signInTimeout, timeoutMs)
+    }
+
+    private fun capSignInTimeout(maxRemainingMs: Long) {
+        if (uiState.syncStage != SyncStage.SIGNING_IN) return
+        val cappedDeadline = SystemClock.elapsedRealtime() + maxRemainingMs
+        if (signInTimeoutDeadlineMs <= 0L || cappedDeadline < signInTimeoutDeadlineMs) {
+            scheduleSignInTimeout(maxRemainingMs)
+        }
+    }
+
+    private fun clearSignInTimeout() {
+        signInTimeoutDeadlineMs = 0L
+        mainHandler.removeCallbacks(signInTimeout)
+    }
+
+    private fun revealPortalForManualEntry(
+        clearVerification: Boolean,
+        statusTextValue: String? = null,
+    ) {
+        cancelOcrJob()
+        if (clearVerification) {
+            verification = null
+            secondarySignInStartedForSession = false
+        }
+        updateContentVisibility(false)
+        if (statusTextValue != null &&
+            uiState.syncStage == SyncStage.BROWSER &&
+            !uiState.statusIsError &&
+            !uiState.statusIsWarning
+        ) {
+            uiState = uiState.copy(statusText = statusTextValue)
+        }
+    }
+
+    private fun onSignInTimedOut() {
+        if (uiState.syncStage != SyncStage.SIGNING_IN) return
+        ocrRejectedOrAbstained = true
+        val statusOverride = when {
+            uiState.secondaryAvailable || secondarySignInStartedForSession ->
+                getString(R.string.portal_sync_secondary_fallback)
+            uiState.autofillApplied -> getString(R.string.portal_sync_ocr_fallback)
+            else -> null
+        }
+        revealPortalForManualEntry(
+            clearVerification = secondarySignInStartedForSession || uiState.secondaryAvailable,
+            statusTextValue = statusOverride,
+        )
+    }
+
+    private fun showPortalManually() {
+        if (uiState.syncStage != SyncStage.SIGNING_IN) return
+        ocrRejectedOrAbstained = true
+        revealPortalForManualEntry(clearVerification = true)
+    }
+
+    override fun onPause() {
+        showPortalManually()
+        super.onPause()
+    }
+
     private fun updateContentVisibility(showReviewOrFailure: Boolean) {
+        clearSignInTimeout()
+        geckoView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         geckoView.visibility = if (showReviewOrFailure) View.GONE else View.VISIBLE
         reviewContainer.visibility = if (showReviewOrFailure) View.VISIBLE else View.GONE
+        if (!showReviewOrFailure && uiState.syncStage == SyncStage.SIGNING_IN) {
+            uiState = uiState.copy(
+                syncStage = SyncStage.BROWSER,
+                statusText = when {
+                    uiState.statusIsError || uiState.statusIsWarning -> uiState.statusText
+                    uiState.secondaryAvailable -> getString(R.string.portal_sync_secondary_fallback)
+                    uiState.autofillApplied -> getString(R.string.portal_sync_autofill_ready)
+                    else -> getString(R.string.portal_sync_waiting)
+                },
+            )
+        }
     }
 
     private fun configureSessionDelegates(targetSession: GeckoSession, gen: Long) {
@@ -1626,7 +2124,7 @@ class PortalSyncActivity : ComponentActivity() {
                 if (!readingInProgress &&
                     !verifyingAccount &&
                     !uiState.saving &&
-                    uiState.syncStage == SyncStage.BROWSER
+                    (uiState.syncStage == SyncStage.BROWSER || uiState.syncStage == SyncStage.SIGNING_IN)
                 ) {
                     trustedStudentName = null
                     uiState = uiState.copy(
@@ -1634,9 +2132,14 @@ class PortalSyncActivity : ComponentActivity() {
                         pageLoading = true,
                         pageProgress = 0,
                         autofillApplied = false,
+                        secondaryAvailable = false,
                         roster = emptyList(),
                         portReady = false,
-                        statusText = getString(R.string.portal_sync_loading_page),
+                        statusText = if (uiState.syncStage == SyncStage.BROWSER) {
+                            getString(R.string.portal_sync_loading_page)
+                        } else {
+                            uiState.statusText
+                        },
                         statusIsError = false,
                         statusIsWarning = false,
                     )
@@ -1650,7 +2153,7 @@ class PortalSyncActivity : ComponentActivity() {
                     readingInProgress ||
                     verifyingAccount ||
                     uiState.saving ||
-                    uiState.syncStage != SyncStage.BROWSER
+                    (uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN)
                 ) {
                     return
                 }
@@ -1662,7 +2165,7 @@ class PortalSyncActivity : ComponentActivity() {
                 }
                 uiState = uiState.copy(
                     pageProgress = bounded,
-                    statusText = text,
+                    statusText = if (uiState.syncStage == SyncStage.BROWSER) text else uiState.statusText,
                 )
             }
 
@@ -1678,21 +2181,25 @@ class PortalSyncActivity : ComponentActivity() {
                         (lastLocationUrl != null && lastLocationUrl != "about:blank")
                     )
                 if (!realLoadFinished) return
-                if (uiState.syncStage != SyncStage.BROWSER ||
+                if ((uiState.syncStage != SyncStage.BROWSER && uiState.syncStage != SyncStage.SIGNING_IN) ||
                     readingInProgress ||
                     verifyingAccount ||
                     uiState.saving
                 ) {
                     return
                 }
-                val waitingText = if (uiState.roster.isEmpty() &&
+                val waitingText = if (uiState.syncStage == SyncStage.BROWSER &&
+                    uiState.roster.isEmpty() &&
                     !uiState.statusIsError &&
                     !uiState.statusIsWarning
                 ) {
-                    if (uiState.autofillApplied) {
-                        getString(R.string.portal_sync_autofill_ready)
-                    } else {
-                        getString(R.string.portal_sync_waiting)
+                    when {
+                        ocrInProgress -> uiState.statusText
+                        uiState.secondaryAvailable -> uiState.statusText.takeIf { it.isNotEmpty() }
+                            ?: getString(R.string.portal_sync_secondary_fallback)
+                        uiState.autofillApplied -> uiState.statusText.takeIf { it.isNotEmpty() }
+                            ?: getString(R.string.portal_sync_autofill_ready)
+                        else -> getString(R.string.portal_sync_waiting)
                     }
                 } else {
                     uiState.statusText
@@ -1703,6 +2210,15 @@ class PortalSyncActivity : ComponentActivity() {
                     pageProgress = 100,
                     statusText = waitingText,
                 )
+                if (uiState.syncStage == SyncStage.SIGNING_IN &&
+                    !ocrInProgress &&
+                    !autofillSentForCurrentPort &&
+                    !uiState.autofillApplied &&
+                    !uiState.secondaryAvailable &&
+                    uiState.roster.isEmpty()
+                ) {
+                    capSignInTimeout(SIGN_IN_SETTLED_UNRECOGNIZED_TIMEOUT_MS)
+                }
             }
         }
 
@@ -1761,6 +2277,7 @@ class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun failClosed(reason: FailureReason, detailOverride: String? = null) {
+        verification = null
         if (browserFailedClosed) return
         browserFailedClosed = true
         clearReadState()
@@ -1811,12 +2328,14 @@ class PortalSyncActivity : ComponentActivity() {
         activePort = null
         portToClose?.disconnect()
         if (!browserFailedClosed &&
+            uiState.syncStage != SyncStage.SIGNING_IN &&
             uiState.syncStage != SyncStage.SAVING &&
             uiState.syncStage != SyncStage.CANCELLED
         ) {
             uiState = uiState.copy(
                 syncStage = SyncStage.BROWSER,
                 autofillApplied = false,
+                secondaryAvailable = false,
                 roster = emptyList(),
                 portReady = false,
                 reading = false,
@@ -1827,6 +2346,13 @@ class PortalSyncActivity : ComponentActivity() {
                 currentCourseName = "",
                 currentFetchKind = "",
                 progressText = "",
+            )
+        } else if (!browserFailedClosed && uiState.syncStage == SyncStage.SIGNING_IN) {
+            uiState = uiState.copy(
+                autofillApplied = false,
+                secondaryAvailable = false,
+                roster = emptyList(),
+                portReady = false,
             )
         }
     }
@@ -1845,6 +2371,9 @@ class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun teardownBrowserSession() {
+        clearSignInTimeout()
+        verification = null
+        secondarySignInStartedForSession = false
         tearingDown = true
         sessionGeneration++
         pendingStartRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -1854,6 +2383,10 @@ class PortalSyncActivity : ComponentActivity() {
         trustedStudentName = null
         autofillSentForCurrentPort = false
         autoReadStartedForCurrentPort = false
+        ocrAttemptedForSession = false
+        ocrRejectedOrAbstained = false
+        secondarySignInStartedForSession = false
+        cancelOcrJob()
         lastLocationUrl = null
         lastPageStartUrl = null
         extensionAttached = false
@@ -1964,6 +2497,41 @@ class PortalSyncActivity : ComponentActivity() {
     internal fun currentRuntimeSettingsForTest(): GeckoRuntimeSettings? = runtime?.settings
     internal fun isPortReadyForTest(): Boolean = uiState.portReady
     internal fun currentStatusTextForTest(): String = uiState.statusText
+    internal fun currentSyncStageForTest(): SyncStage = uiState.syncStage
+    internal fun isGeckoViewVisibleForTest(): Boolean = geckoView.visibility == View.VISIBLE
+    internal fun isStageOverlayVisibleForTest(): Boolean = reviewContainer.visibility == View.VISIBLE
+    internal fun hasSavedVerificationForTest(): Boolean = verification != null
+    internal fun triggerSignInForTest(timeoutMs: Long = SIGN_IN_FALLBACK_TIMEOUT_MS) {
+        verification = SecondaryVerification("father", "1234")
+        showSignIn(timeoutMs)
+    }
+
+    internal fun triggerOcrAttemptFallbackForTest(rejectedByPortal: Boolean = false) {
+        ocrAttemptedForSession = true
+        uiState = uiState.copy(autofillApplied = true)
+        if (rejectedByPortal) {
+            applyLoginFormRejectedFallback()
+        } else {
+            applyOcrRecognitionOutcome(recognized = null, fromPort = null)
+        }
+    }
+
+    internal fun triggerSecurityCodeUnavailableForTest() {
+        ocrAttemptedForSession = true
+        uiState = uiState.copy(autofillApplied = true)
+        applySecurityCodeUnavailableFallback()
+    }
+
+    internal fun triggerOcrRecognitionForTest(recognized: String?) {
+        ocrAttemptedForSession = true
+        uiState = uiState.copy(autofillApplied = true)
+        applyOcrRecognitionOutcome(recognized = recognized, fromPort = null)
+    }
+
+    internal fun triggerSecondaryReadyForTest(clearVerification: Boolean = false) {
+        if (clearVerification) verification = null
+        handleSecondaryReadyState(fromPort = null, gen = sessionGeneration)
+    }
 
     companion object {
         const val EXTRA_DARK = "dark"
@@ -1971,6 +2539,11 @@ class PortalSyncActivity : ComponentActivity() {
         const val EXTRA_SYNCED_SEMESTER = "synced_semester"
         const val EXTRA_SYNCED_PROFILE_ID = "synced_profile_id"
         private const val CLEAR_DATA_WAIT_TIMEOUT_MS = 8_000L
+        private const val SIGN_IN_PAGE_LOAD_TIMEOUT_MS = 25_000L
+        private const val SIGN_IN_SETTLED_UNRECOGNIZED_TIMEOUT_MS = 4_000L
+        private const val SIGN_IN_FALLBACK_TIMEOUT_MS = 15_000L
+        private const val SIGN_IN_OCR_SUBMIT_TIMEOUT_MS = 20_000L
+        private const val OCR_RECOGNIZE_TIMEOUT_MS = 8_000L
 
         @Volatile
         private var sharedRuntime: GeckoRuntime? = null

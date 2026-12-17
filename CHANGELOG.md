@@ -137,3 +137,67 @@ Close the app-initiated Firefox sync tab after confirmed delivery for review or 
 
 - Recognize a student name above the ID in the portal photo block. Home shows the first word and Profile retains the full source name. A normal semester sync can recover the name on an existing account.
 - Updated the bundled portal extension to 2.6. Names still require a matching account. Conflicting or missing names leave a previously verified name intact.
+
+## 2026-12-15 · Phases 7 & 8 · Portal timetable and Calendar of Events
+
+- Completed and verified portal timetable and Calendar of Events import through extension 2.7 (`parse.js` / `bridge.js`), `PortalPreview`, `AcademicRepository` (Room v4), Home, Planner, and Profile while keeping admission-year/month semester estimation removed.
+- Hardened timetable header detection (`branch`, `semester`, `section` across inline, ordinal, and table headers), exact enrolled course matching across overlapping schemes (including slash-joined cells), explicit room/batch vs faculty classification, COE ordinal titles and split headers without false dashboard-link matches, and non-destructive `PARTIAL` COE event imports alongside preserved manual entries and pre-existing Phase 9–12 code.
+
+## 2026-12-16 · Phase 11 · Credits, explicit eligibility, SGPA and CGPA
+
+- Completed `dev.msritian.credits` calculations, atomic account-and-semester-isolated JSON storage (`CreditsGpaStore`), and Compose sheets/dialogs preserving published zeroes distinct from missing values and never inferring exam eligibility or numeric grades.
+- Wired additive Phase 11 hooks into `MarksScreen` (`MarksCreditsGpaEntryHook`, `MarksCourseCreditsAndEligibilityHook`) and `CourseDetailScreen` (`CourseCreditsAndEligibilityCard`) alongside synthetic unit (`Phase11CreditsGpaTest`) and compiled UI instrumentation (`Phase11CreditsGpaUiTest`) suites.
+
+## 2026-12-16 · Phase 12 · Semester history, widget, encrypted backup and PDF export
+
+- Wired `semesterHistory` and `widgetDetailsEnabled` StateFlows plus safe semester switching (`switchSemester`, `chooseProfile`), widget opt-in persistence (`setHomeWidgetDetailsEnabled`), encrypted backup/restore (`exportEncryptedBackup`, `restoreEncryptedBackup`), and PDF export (`exportSemesterPdf`) into `DashboardModel`, and wired `PreviousSemesterBanner`, `SemesterSwitcherSheet`, `SemesterHistorySection`, and `Phase12ToolsSection` into `Dashboard`.
+- Registered `MsritianHomeWidgetProvider` in `AndroidManifest.xml`, connected `HomeWidgetManager` refresh/sign-out/lock hooks across `DashboardModel`, `SmartTimetableStore`, and `PlannerReminderManager`, and aligned widget schedule resolution with Phase 9 smart overrides/holidays and personal-only open task counts.
+- Hardened `LocalBackupEngine`, `LocalBackupStorage`, and `AndroidPdfExporter` (bounded pre-stream sealing/rendering, strict duplicate ID and control-char validation, dynamic summary block wrapping, and `maxCie` fallback preservation) and added synthetic JVM (`SemesterHistoryTest`, `HomeWidgetPolicyTest`, `AcademicPdfReportTest`, `LocalBackupEngineTest`) and compiled instrumentation (`Phase12FeaturesTest`) test suites.
+
+## v1.0.0 (27)
+
+Combined the dashboard and lab fixes, portal bridge 2.11, credits and GPA, semester history, widget, encrypted backup and PDF export.
+
+## v1.0.1 (28)
+
+Fixed optional secondary verification for the four-box layout while retaining single-field support. Setup is also available after the verification page opens. Extension 2.12.
+
+## v1.0.2 (29)
+
+Login details can optionally remember the verification method and four digits. The private sync waits two seconds before one submission. Select Enter each time and save to remove the saved method and digits.
+
+## v1.0.3 (30)
+
+- Restored the v1.0.0 dashboard follow-up alongside v1.0.2 encrypted login details. Course slides now run only on detail transitions. The compact Settings rows have five-second explanations and the redundant history card is gone.
+- Restored the attendance and schedule widget and optional portal Exam History import for dated GPA values. Extension 2.13.
+- Changed the single secondary verification pause to five seconds. Stop-on-denial behavior remains unchanged.
+- Restored the verification dropdown, account change detection and Week badge cleanup from the later v1.0.0 checkout.
+
+## v1.0.4 (31) · Compact release
+
+Enabled R8 and resource shrinking for release builds. The local compact release uses compressed native libraries and the existing local signing key for in-place updates. Sync remains entirely on-device. The standard release is unsigned unless localUpgrade is requested.
+
+## v1.0.5 (32) · Sign-in feedback
+
+Show a signing-in screen over the active browser when verification is configured. Students can switch to manual verification. The existing five-second pause and dashboard identity checks remain in place. Bridge 2.14.
+
+## v1.0.51 (33) · Unified sign-in and fetching stage
+
+Merged the sign-in overlay into `PortalStageScreen` (`SyncStage.SIGNING_IN`) so authentication and semester fetching share one continuous screen, and removed the `Show portal` button. Cancel and system Back during sign-in stop the session without fetching data, while the 15-second fallback still reveals the live portal underneath if sign-in stalls. Preserved `v1.0.5` under `app/build/verified/1.0.5/`.
+
+
+## v1.0.6 (34) · Local DdddOCR CAPTCHA automation
+
+- Added clean-room on-device CAPTCHA recognition using MIT-licensed DdddOCR ONNX models (`assets/ocr/common_old.onnx` and dynamically quantized `assets/ocr/common_int8.onnx`, license at `assets/licenses/DdddOCR.txt`) via `com.microsoft.onnxruntime:onnxruntime-android:1.32.0`.
+- Added `DdddOcrCharsets.kt`, `SecurityCodeImageProcessor.kt`, and `DdddSecurityCodeRecognizer.kt` in `dev.msritian.portal`: image/MIME/magic validation, alpha-on-white compositing, raw + center-crop views, Lanczos-3 resize (`height = 64`), BT.601 grayscale tensor `[1, 1, 64, width]`, greedy CTC decoding per model charset, 4-of-4 consensus (`^[A-Za-z0-9]{5}$`), and `>= 0.95` crop softmax gate.
+- Updated `bridge.js` (`2.15`) and `PortalSyncActivity.kt` with a dedicated memory-only probe/submit handshake (`BLOCKED_PAYLOAD_KEYS` preserved), human-like key-event entry, bounded reCAPTCHA settle wait, and single-attempt manual fallback (no auto-retry loop).
+- Stripped `ai.onnxruntime.TelemetryInitializer` from `AndroidManifest.xml`, disabled runtime telemetry via `setTelemetry(false)`, kept `ACCESS_NETWORK_STATE` for `GeckoNetworkManager`, and added `app/proguard-rules.pro` (`-keep class ai.onnxruntime.** { *; }`) so R8 preserves ORT JNI classes.
+- Verified APK: `app/build/verified/1.0.6/MSRITian-v1.0.6.apk` (`123,925,256` bytes, compact R8 release build + `mapping.txt.gz`). Live portal CAPTCHA run remains unverified offline and awaits participant testing.
+
+
+## v1.0.8 (36) · Hidden auto sign-in & contrast-normalized DdddOCR
+
+- Kept the portal hidden behind the unified `Signing in…` overlay (`SyncStage.SIGNING_IN`, with `GeckoView` live underneath) from the start of a live portal sync—including when secondary verification is set to manual—and added clean manual fallback on any Page 1 failure (`fillLogin` false, `securityCodeUnavailable`, OCR abstention/timeout, Page 1 reload after guess, or unrecognized settled page) while preserving saved Page 2 verification (`PortalBridgePolicy.kt`, `PortalSyncActivity.kt`).
+- Automatically reveals `GeckoView` on Page 2 (`secondaryReady`) with `"Secondary verification required · enter your code below to sign in."` when secondary verification is not saved in the app, and reveals with verification cleared on Page 2 timeout or backgrounding.
+- Upgraded the native DdddOCR pipeline based on benchmarking against the reference Python `DdddRecognizer`: added bounded `1%–99%` luminance contrast normalization fallback on strict Tier 1 abstention (`SecurityCodeImageProcessor.normalizeContrast`, `DdddSecurityCodeRecognizer`), added upstream `DdddOcr` whitespace-trimming parity (`DdddOcrCharsets`), raised OCR timeout budget (`8_000L` ms), and bumped the built-in extension to `2.16` normalizing `data:image/jpg` data URLs (`bridge.js`).
+- Verified release build: `app/build/verified/1.0.8/MSRITian-v1.0.8.apk` (`123,927,104` bytes + `mapping.txt.gz`).

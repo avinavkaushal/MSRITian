@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.msritian.portal.PortalSyncEnvironment
+import dev.msritian.widget.HomeWidgetManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -23,6 +24,9 @@ import java.io.IOException
 internal object SmartTimetableStore {
     private fun overridesKey(): Preferences.Key<String> =
         stringPreferencesKey("phase9_smart_timetable_overrides_${PortalSyncEnvironment.databaseName()}")
+
+    fun loadOverrides(prefs: Preferences, profileId: String): List<SmartTimetableOverride> =
+        decodeSmartOverrides(prefs[overridesKey()]).filter { it.profileId == profileId }
 
     fun observeOverrides(context: Context, profileId: String): Flow<List<SmartTimetableOverride>> {
         val key = overridesKey()
@@ -42,7 +46,7 @@ internal object SmartTimetableStore {
             PortalSyncEnvironment.preferences(context).edit { prefs ->
                 val current = decodeSmartOverrides(prefs[key])
                 val filtered = current.filterNot { existing ->
-                    existing.id == override.id || (
+                    (existing.profileId == override.profileId && existing.id == override.id) || (
                         override.kind != SmartOverrideKind.EXTRA &&
                             existing.profileId == override.profileId &&
                             existing.kind != SmartOverrideKind.EXTRA &&
@@ -54,6 +58,7 @@ internal object SmartTimetableStore {
                 if (encoded.isEmpty()) prefs.remove(key) else prefs[key] = encoded
             }
         }
+        HomeWidgetManager.refresh(context)
     }
 
     suspend fun removeOverride(context: Context, profileId: String, overrideId: String) {
@@ -68,6 +73,7 @@ internal object SmartTimetableStore {
                 }
             }
         }
+        HomeWidgetManager.refresh(context)
     }
 
     suspend fun clearProfileOverrides(context: Context, profileId: String) {
@@ -82,6 +88,7 @@ internal object SmartTimetableStore {
                 }
             }
         }
+        HomeWidgetManager.refresh(context)
     }
 }
 

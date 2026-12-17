@@ -99,11 +99,13 @@ function runBridge({
   frame = false,
   bodyText = "Student Ref: 1MS24ZZ000",
   selectors = {},
+  forms = [],
   tables = [],
   links = [],
   fetchImpl,
   domParserDocs = new Map(),
   immediateTimeoutMatchMs = null,
+  createElementImpl,
 } = {}) {
   const href = origin + pathname;
   const messages = [];
@@ -114,6 +116,7 @@ function runBridge({
   let connected = false;
   let disconnected = false;
   const windowObj = {
+    innerHeight: 800,
     addEventListener(type, fn) {
       listeners[type] = fn;
     },
@@ -121,7 +124,9 @@ function runBridge({
   windowObj.top = frame ? {} : windowObj;
 
   const documentObj = {
+    forms,
     body: { textContent: bodyText, innerText: bodyText },
+    createElement: createElementImpl,
     querySelector(sel) {
       return selectors[sel] ?? null;
     },
@@ -1184,6 +1189,16 @@ test("CourseParser.loginForm and fillLogin enforce official HTTPS visibility and
 test("bridge autofill handshake fills only on official HTTPS login form once without submit, and never on synthetic hosts", async () => {
   const submitCalls = [];
   const liveForm = makeLoginFormFixture({ submitCalls });
+  let scrolls = 0;
+  let notifySubmit;
+  liveForm.form.addEventListener = (name, callback) => {
+    if (name === "submit") notifySubmit = callback;
+  };
+  liveForm.form.querySelector = () => liveForm.captcha;
+  liveForm.captcha.getBoundingClientRect = () => ({ bottom: 900 });
+  liveForm.captcha.scrollIntoView = () => {
+    scrolls++;
+  };
   const liveSession = runBridge({
     origin: "https://parents.msrit.edu",
     pathname: "/newparents/",
@@ -1211,6 +1226,7 @@ test("bridge autofill handshake fills only on official HTTPS login form once wit
   assert.equal(liveForm.selects[2].value, "32");
   assert.deepEqual(submitCalls, []);
   assert.equal(liveForm.captcha.value, "");
+  assert.equal(scrolls, 0);
   assert.deepEqual(liveSession.portMessages.at(-1), {
     type: "loginFilled",
     inIncognitoContext: true,
@@ -1226,6 +1242,14 @@ test("bridge autofill handshake fills only on official HTTPS login form once wit
   await liveSession.sendPortMessage({ type: "fillLogin", usn: "1MS24OTHER", dob: "2000-01-01" });
   assert.equal(liveForm.usn.value, "1MS24ZZ000");
   assert.equal(liveSession.portMessages.length, 2);
+
+  notifySubmit({ defaultPrevented: true });
+  assert.equal(liveSession.portMessages.length, 2);
+  notifySubmit({ defaultPrevented: false });
+  assert.deepEqual(liveSession.portMessages.at(-1), {
+    type: "loginSubmitted", inIncognitoContext: true, isTopWindow: true,
+  });
+  assert.deepEqual(submitCalls, []);
 
   // Synthetic host with a fake login form must NEVER connect for autofill.
   const synthForm = makeLoginFormFixture({ action: "http://127.0.0.1:43210/login" });
@@ -1630,7 +1654,7 @@ test("CourseParser.events parses COE monthly event text without inventing events
   );
 });
 
-test("bridge discovers only visible same-origin schedule links, follows bounded week navigation, and reports explicit conflicts", async () => {
+test("bridge discovers same-origin schedule links in open and collapsed menus, follows bounded week navigation, and reports explicit conflicts", async () => {
   const origin = "http://127.0.0.1:43211";
   const dashboardTable = makeTable([
     ["Code", "Subject", "Section", "Hours", "Att", "CIE"],
@@ -1789,6 +1813,46 @@ test("bridge discovers only visible same-origin schedule links, follows bounded 
   assert.equal(parsed.events.status, "AVAILABLE");
   assert.equal(parsed.events.events.length, 1);
 
+  // A mobile sidebar can have no rendered rectangles until expanded.
+  docs.set("HISTORY", {
+    body: { textContent: "Cumulative History CGPA 8.04 Odd Feb 2024 Credits earned: 18 SGPA: 0 CGPA: COURSE CODE Even May 2024 SGPA: 8.4 CGPA: CGPA : 7.52" },
+    querySelector: () => null, querySelectorAll: () => [],
+  });
+  htmlByPath.set(origin + "/exams", "HISTORY");
+  const menu = runBridge({
+    origin, pathname: "/dashboard", bodyText: "B.E. CS, SEM 03, SEC B\nCalendar of Events\nEVENTS\nTIME TABLE", tables: [dashboardTable],
+    links: [
+      fakeAnchor("TIME\n TABLE ", "/timetable", { rects: [] }),
+      fakeAnchor("EVENTS", "/events", { rects: [] }),
+      fakeAnchor("Exam History", "/exams", { rects: [] }),
+      fakeAnchor("Events", "https://evil.example/path", { rects: [] }),
+    ],
+    domParserDocs: docs,
+    fetchImpl: async url => ({
+      ok: true, status: 200, type: "basic", redirected: false, url,
+      headers: { get: () => "text/html" }, text: async () => htmlByPath.get(url) ?? "",
+    }),
+  });
+  await menu.sendPortMessage({ type: "readSemester", readId: 12, includeSchedule: true, codes: ["24CS31"] });
+  const mobile = JSON.parse(menu.portMessages.find(m => m.type === "semesterPayload").payload);
+  assert.equal(mobile.timetable.entries.length, 2);
+  assert.equal(mobile.events.events.length, 1);
+  assert.deepEqual(mobile.examHistory, { overall: 8.04, terms: [
+    { period: "Odd Feb 2024", sgpa: 0, cgpa: null },
+    { period: "Even May 2024", sgpa: 8.4, cgpa: 7.52 },
+  ] });
+
+  const calendar = docs.get("COE").body;
+  const original = calendar.innerText;
+  calendar.innerText = "COE For 4th SEMESTER\n" + original;
+  await menu.sendPortMessage({ type: "readSemester", readId: 13, includeSchedule: true, codes: ["24CS31"] });
+  const isolated = JSON.parse(menu.portMessages.filter(m => m.type === "semesterPayload").at(-1).payload);
+  assert.equal(isolated.semesterConflict, false);
+  assert.equal(isolated.semester, 3);
+  assert.equal(isolated.events.status, "UNAVAILABLE");
+  assert.equal(isolated.timetable.entries.length, 2);
+  calendar.innerText = original;
+
   // Conflicting semester between dashboard ("Current semester: 4") and timetable ("SEM 03") sets semesterConflict = true
   const conflictSession = runBridge({
     origin,
@@ -1816,4 +1880,514 @@ test("bridge discovers only visible same-origin schedule links, follows bounded 
   const conflictPayload = JSON.parse(conflictSession.portMessages.find(m => m.type === "semesterPayload").payload);
   assert.equal(conflictPayload.semesterConflict, true);
   assert.equal(conflictPayload.semester, 0);
+});
+
+test("CourseParser.timetable handles split table headers, slash/alternate scheme codes, room labels, faculty names, and conflicts", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+
+  const splitHeaderDoc = domElement(
+    "body",
+    domElement(
+      "table",
+      domElement("tr", domElement("td", "B.E. CS"), domElement("td", "SEM 03"), domElement("td", "SEC B")),
+    ),
+    domElement("h3", "Timetable for MONDAY 07-09-2026"),
+    domElement(
+      "div",
+      domElement("div", "09:00 - 10:50"),
+      domElement("div", "21CS31/24CS31 - Sample Course"),
+      domElement("div", "Ananya K"),
+      domElement("div", "Room: ESB 204"),
+    ),
+    domElement(
+      "div",
+      domElement("div", "11:05 - 12:00"),
+      domElement("div", "24CS31A - Alternate Suffix"),
+      domElement("div", "Prof. Someone"),
+      domElement("div", "Room 204"),
+    ),
+    domElement(
+      "div",
+      domElement("div", "14:00 - 16:45"),
+      domElement("div", "24CSL36 - Sample Lab"),
+      domElement("div", "Dr. Lab"),
+      domElement("div", "LAB 101 (Batch 1)"),
+    ),
+  );
+  const parsedSplit = structuredClone(
+    parser.timetable({ body: splitHeaderDoc, querySelectorAll: () => [] }, ["24CS31", "24CSL36"]),
+  );
+  assert.equal(parsedSplit.status, "AVAILABLE");
+  assert.equal(parsedSplit.semester, 3);
+  assert.equal(parsedSplit.branch, "CS");
+  assert.equal(parsedSplit.section, "B");
+  assert.deepEqual(parsedSplit.entries, [
+    {
+      courseCode: "24CS31",
+      date: "2026-09-07",
+      dayOfWeek: 1,
+      startMinute: 540,
+      endMinute: 650,
+      room: "ESB 204",
+      batch: null,
+    },
+    {
+      courseCode: "24CSL36",
+      date: "2026-09-07",
+      dayOfWeek: 1,
+      startMinute: 840,
+      endMinute: 1005,
+      room: "LAB 101",
+      batch: "BATCH 1",
+    },
+  ]);
+
+  const ordinalHeaderDoc = {
+    body: {
+      innerText:
+        "B.E. CS, 3rd SEM, SEC B\nTimetable TUESDAY 08-09-2026\n09:00 - 10:00\n24CS31 - Sample Course\nAnanya K\nRoom 204",
+    },
+    querySelectorAll: () => [],
+  };
+  const parsedOrdinal = structuredClone(parser.timetable(ordinalHeaderDoc, ["24CS31"]));
+  assert.equal(parsedOrdinal.status, "AVAILABLE");
+  assert.equal(parsedOrdinal.semester, 3);
+  assert.equal(parsedOrdinal.branch, "CS");
+  assert.equal(parsedOrdinal.section, "B");
+  assert.equal(parsedOrdinal.entries.single?.room ?? parsedOrdinal.entries[0].room, "Room 204");
+
+  // Room conflict on identical course/date/time/batch fails closed
+  const roomConflictDoc = {
+    body: {
+      innerText:
+        "B.E. CS, SEM 03, SEC B\nTimetable MONDAY 07-09-2026\n09:00 - 10:00\n24CS31 - Sample\nESB 204\n09:00 - 10:00\n24CS31 - Sample\nLHC 101",
+    },
+    querySelectorAll: () => [],
+  };
+  assert.equal(parser.timetable(roomConflictDoc, ["24CS31"]).conflict, true);
+
+  // Mismatched weekday/date heading marks status PARTIAL while preserving valid days
+  const badHeadingDoc = {
+    body: {
+      innerText:
+        "B.E. CS, SEM 03, SEC B\nTimetable TUESDAY 07-09-2026\n09:00 - 10:00\n24CS31 - Ignored Bad Date\nTimetable TUESDAY 08-09-2026\n10:00 - 11:00\n24CS31 - Valid Day",
+    },
+    querySelectorAll: () => [],
+  };
+  const partialDay = structuredClone(parser.timetable(badHeadingDoc, ["24CS31"]));
+  assert.equal(partialDay.status, "PARTIAL");
+  assert.equal(partialDay.entries.length, 1);
+  assert.equal(partialDay.entries[0].date, "2026-09-08");
+});
+
+test("CourseParser.events handles split COE banners, ordinal titles, date ranges, year rollover, and partial lines", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+  const coeDoc = {
+    body: {
+      innerText: [
+        "Calendar of Events",
+        "B.E. CS 3rd SEMESTER 2026-2027",
+        "Start Date : 2026-09-01",
+        "End Date : 2027-01-31",
+        "SEPTEMBER-2026",
+        "1 2 3",
+        "Events",
+        "Sep 7th - 1st-Year Orientation",
+        "Sep 1st - 3rd-Semester Briefing",
+        "Sep 15th - 17th - Minor-Exam I",
+        "DECEMBER-2026",
+        "Events",
+        "Jan 5th - Reopening",
+        "Note: 10 - Bring ID",
+        "JANUARY-2027",
+        "Events",
+        "No Events",
+      ].join("\n"),
+    },
+    querySelectorAll: () => [],
+  };
+  const parsed = structuredClone(parser.events(coeDoc, []));
+  assert.equal(parsed.status, "AVAILABLE");
+  assert.equal(parsed.semester, 3);
+  assert.equal(parsed.startDate, "2026-09-01");
+  assert.equal(parsed.endDate, "2027-01-31");
+  assert.deepEqual(
+    parsed.events.map(e => [e.date, e.kind, e.title]),
+    [
+      ["2026-09-07", "REMINDER", "1st-Year Orientation"],
+      ["2026-09-01", "REMINDER", "3rd-Semester Briefing"],
+      ["2026-09-15", "EXAM", "Minor-Exam I"],
+      ["2026-09-16", "EXAM", "Minor-Exam I"],
+      ["2026-09-17", "EXAM", "Minor-Exam I"],
+      ["2027-01-05", "REMINDER", "Reopening"],
+    ],
+  );
+
+  // Skipped malformed event line marks PARTIAL while still returning valid parsed events
+  const partialCoe = {
+    body: {
+      innerText: [
+        "COE For B.E. CS 3rd SEMESTER 2026-2027",
+        "SEPTEMBER-2026",
+        "Events",
+        "Sep 31st - Invalid Calendar Date",
+        "Sep 7th-Orientation",
+      ].join("\n"),
+    },
+    querySelectorAll: () => [],
+  };
+  const parsedPartial = structuredClone(parser.events(partialCoe, []));
+  assert.equal(parsedPartial.status, "PARTIAL");
+  assert.equal(parsedPartial.events.length, 1);
+  assert.equal(parsedPartial.events[0].title, "Orientation");
+
+  // Dashboard text containing a "Calendar of Events" link label must NOT mark inline events as AVAILABLE
+  const dashboardLinkDoc = {
+    body: {
+      innerText: "Student Name: Mira Example\nCurrent semester: 3\nTime Table\nCalendar of Events",
+    },
+    querySelectorAll: () => [],
+  };
+  assert.equal(parser.events(dashboardLinkDoc, []).status, "UNAVAILABLE");
+});
+
+test("semester survives a timetable header without readable week rows", () => {
+  const parser = runInNewContext(`${parseSrc}; ({...CourseParser, suggestedSemester})`);
+  const header = parser.timetable({ lines: ["Time Table", "B.E. CS, SEM 05, SEC A", "Previous Week", "Next Week"] }, ["CS501"]);
+  assert.equal(header.semester, 5);
+  assert.equal(header.status, "UNAVAILABLE");
+  assert.equal(header.entries.length, 0);
+  assert.equal(parser.suggestedSemester("Current Sem. : 05"), 5);
+  assert.equal(parser.suggestedSemester("Semester\n05"), 5);
+  assert.equal(parser.suggestedSemester("Semester: 4\nCurrent Sem: 5"), 0);
+  assert.equal(parser.suggestedSemester("Previous semester: 4"), 0);
+});
+
+test("separate weekday and date badges and adjacent inline spans retain timetable rows", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+  for (const tag of ["div", "span"]) {
+    const body = domElement("body",
+      domElement("h3", "Timetable", domElement(tag, "MONDAY"), domElement(tag, "07-09-2026")),
+      domElement("div", "09:00 - 10:50"), domElement("div", "24CS31 - Sample Course"));
+    assert.equal(parser.timetable({body}, ["24CS31"]).entries.length, 1, tag);
+  }
+});
+
+test("desktop timetable columns and dated exam lists preserve room, batch and days", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+  const row = (tag, ...cells) => domElement("tr", ...cells.map(value => domElement(tag, value)));
+  const body = domElement("body",
+    domElement("h3", "Timetable ", domElement("span", "MONDAY"), domElement("span", "07-09-2026")),
+    domElement("table",
+      row("th", "TIME", "COURSE CODE AND COURSE NAME", "FACULTY", "ROOM NO", "BATCH"),
+      row("td", "09:00 - 10:50", "24CS31 - Sample Course", "Sample Teacher", "North Lab", "BATCH 2")));
+  const result = parser.timetable({body}, ["24CS31"]);
+  assert.equal(result.entries[0]?.room, "North Lab");
+  assert.equal(result.entries[0]?.batch, "BATCH 2");
+  const coe = parser.events({body: {innerText: "SEPTEMBER-2026\nMON TUE WED\n7 8 9\nEvents\nSep 7th to Sep 9th - Minor Exam 1"}}, []);
+  assert.deepEqual(Array.from(coe.events, e => e.date), ["2026-09-07","2026-09-08","2026-09-09"]);
+});
+
+test("only the primary calendar header identifies the semester", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+  const read = section => parser.events({lines: [
+    "COE For COE FOR B.E. 3rd SEMESTER 2026-2027",
+    "B.E-CS, SEM " + section + ", SEC B",
+    "Other CoE's Associated To", "COE For 1st SEMESTER",
+    "SEPTEMBER-2026", "Events", "Sep 7th-Orientation",
+    "Sep 8th-Calendar of Events for 2nd semester"
+  ]}, []);
+  assert.equal(read("03").conflict, false);
+  assert.equal(read("03").semester, 3);
+  assert.equal(read("03").events.length, 2);
+  assert.equal(read("04").conflict, true);
+});
+
+test("secondary verification is opt-in, one-shot and limited to the matching form", async () => {
+  const element = { getClientRects: () => [1], dispatchEvent() {}, hasAttribute: () => false };
+  const menu = { ...element, tagName: "SELECT", options: [
+    { text: "Father’s mobile last 4 digits", value: "f" },
+    { text: "Mother’s mobile last 4 digits", value: "m" },
+    { text: "ABC ID last 4 digits", value: "a" },
+  ] };
+  const field = { ...element, tagName: "INPUT", type: "password", value: "" };
+  let submitted = 0;
+  const button = { ...element, type: "submit", textContent: "SUBMIT", click() { submitted++; } };
+  const form = { method: "post", action: "/newparents/check", elements: [menu, field, button] };
+  const digits = String(7).padStart(4, "0");
+  for (const [method, value] of [["father","f"], ["mother","m"], ["abc","a"]]) {
+    field.value = "";
+    const session = runBridge({ forms: [form] });
+    const before = submitted;
+    await session.sendPortMessage({ type: "autofillProbe" });
+    assert.equal(session.portMessages[0].type, "secondaryReady");
+    assert.equal(submitted, before);
+    const message = { type: "verifyOnce", method, digits };
+    await session.sendPortMessage(message);
+    assert.equal(menu.value, value);
+    assert.equal(field.value, digits);
+    field.value = "";
+    await session.sendPortMessage(message);
+    assert.equal(submitted, before + 1);
+  }
+  assert.equal(runBridge({ forms: [{ ...form, action: "https://example.invalid/" }] }).isConnected(), false);
+  assert.equal(runBridge({ forms: [{ ...form, elements: [...form.elements, field] }] }).isConnected(), false);
+});
+
+test("secondary verification supports four separate boxes and late opt-in without overwriting input", async () => {
+  const control = { getClientRects: () => [1], dispatchEvent() {}, hasAttribute: () => false };
+  const menu = { ...control, id: "id-type-select", tagName: "SELECT", options: [
+    { text: "Father Mobile", value: "f" }, { text: "Mother Mobile", value: "m" },
+    { text: "ABC ID", value: "a" },
+  ] };
+  const boxes = Array.from({ length: 4 }, () => ({ ...control, tagName: "INPUT", type: "tel",
+    classList: { contains: name => name === "digit-input" }, value: "" }));
+  let clicks = 0;
+  const button = { ...control, id: "btn-submit", type: "submit", textContent: "Submit", click() { clicks++; } };
+  const form = { method: "post", action: "/newparents/check", elements: [menu, ...boxes, button] };
+  const session = runBridge({ forms: [form] });
+  const message = { type: "verifyOnce", method: "mother", digits: String(7).padStart(4, "0") };
+  await session.sendPortMessage({ type: "autofillProbe" });
+  await session.sendPortMessage({ type: "secondaryProbe" });
+  assert.deepEqual(session.portMessages.map(m => m.type), ["secondaryReady", "secondaryReady"]);
+  await session.sendPortMessage(message);
+  await session.sendPortMessage(message);
+  assert.equal(menu.value, "m");
+  assert.equal(boxes.map(b => b.value).join(""), message.digits);
+  assert.equal(clicks, 1);
+  boxes.slice(1).forEach(b => b.value = "");
+  await runBridge({ forms: [form] }).sendPortMessage(message);
+  assert.equal(boxes[1].value, "");
+  assert.equal(clicks, 1);
+  boxes[0].autocomplete = "one-time-code";
+  assert.equal(runBridge({ forms: [form] }).isConnected(), false);
+});
+
+test("securityCodeProbe extracts data URL or canvas PNG and submitSecurityCode types human-like and submits once", async () => {
+  const samplePngBase64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+  function makeCaptchaLoginSetup({ imgSrc = `data:image/jpeg;base64,${samplePngBase64}`, withRecaptcha = true, initialCode = "" } = {}) {
+    const events = [];
+    const clicks = [];
+    const scrolls = [];
+    const form = {
+      method: "post",
+      action: "/newparents/index.php",
+      elements: [],
+      addEventListener() {},
+    };
+    const usn = {
+      tagName: "INPUT",
+      type: "text",
+      value: "",
+      disabled: false,
+      readOnly: false,
+      form,
+      getClientRects: () => [1],
+      dispatchEvent() {},
+    };
+    const selects = [31, 12, 50].map((count, idx) => ({
+      tagName: "SELECT",
+      disabled: false,
+      selectedIndex: 0,
+      value: "",
+      options: [
+        { value: "", text: "--", disabled: false },
+        ...Array.from({ length: count }, (_, i) => ({
+          value: String(i),
+          text: idx === 2 ? String(1970 + i) : String(i + 1).padStart(2, "0"),
+          disabled: false,
+        })),
+      ],
+      getClientRects: () => [1],
+      dispatchEvent() {},
+    }));
+    const codeInput = {
+      id: "cs_cap",
+      name: "cs_cap",
+      tagName: "INPUT",
+      type: "text",
+      value: initialCode,
+      disabled: false,
+      readOnly: false,
+      getClientRects: () => [1],
+      getBoundingClientRect: () => ({ bottom: 720 }),
+      scrollIntoView: opts => scrolls.push(opts),
+      focus: () => events.push("focus"),
+      click: () => events.push("click"),
+      dispatchEvent: evt => events.push(`${evt.type}:${codeInput.value}`),
+    };
+    const codeImg = {
+      tagName: "IMG",
+      src: imgSrc,
+      currentSrc: imgSrc,
+      complete: true,
+      naturalWidth: 160,
+      naturalHeight: 56,
+      getAttribute: attr => (attr === "src" ? imgSrc : null),
+      getClientRects: () => [1],
+    };
+    const submitBtn = {
+      tagName: "BUTTON",
+      type: "submit",
+      textContent: "Login",
+      disabled: false,
+      hasAttribute: () => false,
+      getClientRects: () => [1],
+      click: () => clicks.push("login"),
+    };
+    const tokenField = withRecaptcha ? { value: "filled-recaptcha-token" } : null;
+    form.querySelector = sel => {
+      if (sel.includes("#cs_cap_box img")) return codeImg;
+      if (sel.includes("#cs_cap")) return codeInput;
+      return null;
+    };
+    form.querySelectorAll = sel => {
+      if (sel === "select") return selects;
+      if (sel.includes("button")) return [submitBtn];
+      return [];
+    };
+    form.elements = [usn, ...selects, codeInput, submitBtn];
+    const selectors = {
+      'input[placeholder="USN" i]': usn,
+      '#cs_cap_box, input[name="cs_cap"]': codeInput,
+      '#cs_cap, input[name="cs_cap"]': codeInput,
+      "#cs_cap_box img": codeImg,
+      '#captcha-response, #g-recaptcha-response, textarea[name="g-recaptcha-response"]': tokenField,
+    };
+    return { form, usn, selects, codeInput, codeImg, submitBtn, events, clicks, scrolls, selectors };
+  }
+
+  // 1. Direct data URL extraction -> submitSecurityCode -> single login click
+  const f1 = makeCaptchaLoginSetup();
+  const s1 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f1.selectors,
+    tables: [],
+  });
+  await s1.sendPortMessage({ type: "autofillProbe" });
+  await s1.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s1.sendPortMessage({ type: "securityCodeProbe" }, 40);
+  const readyMsg = s1.portMessages.find(m => m.type === "securityCodeReady");
+  assert.deepEqual(readyMsg, {
+    type: "securityCodeReady",
+    inIncognitoContext: true,
+    isTopWindow: true,
+    image: samplePngBase64,
+    mime: "image/jpeg",
+  });
+  await s1.sendPortMessage({ type: "submitSecurityCode", code: "AB12C" }, 750);
+  // Duplicate submitSecurityCode is ignored
+  await s1.sendPortMessage({ type: "submitSecurityCode", code: "ZZZZZ" }, 20);
+  assert.equal(f1.codeInput.value, "AB12C");
+  assert.deepEqual(f1.clicks, ["login"]);
+  assert.ok(f1.events.includes("focus"));
+  assert.ok(f1.events.includes("click"));
+  assert.ok(f1.events.includes("input:A"));
+  assert.ok(f1.events.includes("input:AB12C"));
+  assert.ok(f1.events.includes("change:AB12C"));
+
+  // 2. securityCodeAbstained scrolls input into view without filling or submitting
+  const f2 = makeCaptchaLoginSetup();
+  const s2 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f2.selectors,
+    tables: [],
+  });
+  await s2.sendPortMessage({ type: "autofillProbe" });
+  await s2.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s2.sendPortMessage({ type: "securityCodeAbstained" });
+  assert.equal(f2.scrolls.length, 1);
+  assert.equal(f2.codeInput.value, "");
+  assert.deepEqual(f2.clicks, []);
+
+  // 3. Refuses to overwrite non-empty manual input or accept malformed code
+  const f3 = makeCaptchaLoginSetup({ initialCode: "9" });
+  const s3 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f3.selectors,
+    tables: [],
+  });
+  await s3.sendPortMessage({ type: "autofillProbe" });
+  await s3.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s3.sendPortMessage({ type: "submitSecurityCode", code: "AB12C" }, 400);
+  assert.equal(f3.codeInput.value, "9");
+  assert.deepEqual(f3.clicks, []);
+
+  // 4. Emits securityCodeUnavailable when #cs_cap_box img is missing
+  const f4 = makeCaptchaLoginSetup();
+  delete f4.selectors["#cs_cap_box img"];
+  f4.form.querySelector = sel => (sel.includes("#cs_cap") && !sel.includes("img") ? f4.codeInput : null);
+  const s4 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f4.selectors,
+    tables: [],
+  });
+  await s4.sendPortMessage({ type: "autofillProbe" });
+  await s4.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s4.sendPortMessage({ type: "securityCodeProbe" }, 3150);
+  assert.equal(s4.portMessages.at(-1).type, "securityCodeUnavailable");
+
+  // 5. Same-origin non-data-URL image extracts PNG via offscreen canvas; cross-origin refuses
+  const f5 = makeCaptchaLoginSetup({ imgSrc: "https://parents.msrit.edu/newparents/captcha.php" });
+  const s5 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f5.selectors,
+    tables: [],
+    createElementImpl: tag => {
+      if (tag !== "canvas") return null;
+      return {
+        width: 0,
+        height: 0,
+        getContext: kind => (kind === "2d" ? { fillStyle: "", fillRect() {}, drawImage() {} } : null),
+        toDataURL: mime => {
+          assert.equal(mime, "image/png");
+          return `data:image/png;base64,${samplePngBase64}`;
+        },
+      };
+    },
+  });
+  await s5.sendPortMessage({ type: "autofillProbe" });
+  await s5.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s5.sendPortMessage({ type: "securityCodeProbe" }, 40);
+  assert.deepEqual(s5.portMessages.at(-1), {
+    type: "securityCodeReady",
+    inIncognitoContext: true,
+    isTopWindow: true,
+    image: samplePngBase64,
+    mime: "image/png",
+  });
+
+  const f6 = makeCaptchaLoginSetup({ imgSrc: "https://evil.example/captcha.png" });
+  const s6 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f6.selectors,
+    tables: [],
+    createElementImpl: () => {
+      throw new Error("cross-origin image must never reach canvas");
+    },
+  });
+  await s6.sendPortMessage({ type: "autofillProbe" });
+  await s6.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s6.sendPortMessage({ type: "securityCodeProbe" }, 40);
+  assert.equal(s6.portMessages.at(-1).type, "securityCodeUnavailable");
+
+  // 7. data:image/jpg normalizes to image/jpeg
+  const f7 = makeCaptchaLoginSetup({ imgSrc: `data:image/jpg;base64,${samplePngBase64}` });
+  const s7 = runBridge({
+    origin: "https://parents.msrit.edu",
+    pathname: "/newparents/index.php",
+    selectors: f7.selectors,
+    tables: [],
+  });
+  await s7.sendPortMessage({ type: "autofillProbe" });
+  await s7.sendPortMessage({ type: "fillLogin", usn: "1MS24ZZ000", dob: "2000-01-01" });
+  await s7.sendPortMessage({ type: "securityCodeProbe" }, 40);
+  assert.equal(s7.portMessages.at(-1).type, "securityCodeReady");
+  assert.equal(s7.portMessages.at(-1).mime, "image/jpeg");
 });

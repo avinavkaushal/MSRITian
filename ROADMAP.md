@@ -25,6 +25,8 @@
 4. **Marks · implemented in 0.12.0.** Show compact final CIE cards, applicable assessments and an interactive goal calculator. Keep student-selected scenarios separate from official results.
 5. **Planner · implemented in 0.13.0.** Manage weekly classes, deadlines, exams, study tasks, holidays and in-app reminders. Show upcoming items on Home.
 6. **Release checks · packaged in 0.14.0.** The 0.14.1 follow-up simplifies Home, attendance guidance and notification controls. Glass navigation, accessibility, timed reminders and offline checks passed on the emulator across runs. Physical-device checks remain open.
+7. **Portal timetable · completed for 0.14.2 checkout (Phases 7–8 verification).** Remove admission-year/month semester estimation from the active parser and flow; read explicit timetable `branch`, `semester`, and `section`, keep exact dated week entries (`DD-MM-YYYY`, `HH:mm - HH:mm`), match exact enrolled course codes across overlapping schemes, follow bounded depth-1 week links, handle conflicts and partial failures safely via Room v4, and display across Home, Planner, and Profile while preserving manual entries and existing Phase 9–12 edits.
+8. **Calendar of Events · completed for 0.14.2 checkout (Phases 7–8 verification).** Parse COE `MONTH-YYYY` grids followed by `Events` lists (e.g. `Sep 7th-Orientation`, ranges, ordinal titles, year rollovers) without inventing events from legend text or colored cells, store read-only `PORTAL` events alongside manual Planner items in Room v4, preserve saved state on partial/unavailable syncs or conflicts, and verify offline reopening.
 
 Manual portal verification and user-initiated refresh remain part of the supported flow. The earlier WebView route remains stopped.
 
@@ -37,3 +39,58 @@ The participant could reuse the original tab after 30 minutes in another app. Af
 Create a fictional student with three course types. Give a theory course 33 present out of 37 equal-weight units, a lab conflicting reported and count-derived percentages with unknown slot weights, and a third course zero conducted classes. Include 55- and 110-minute slots. Provide published zero, pending and inapplicable assessments, different maxima, an absent class average and an explicit final. Import a second snapshot with one corrected attendance slot and a newly published mark. Replay it, simulate offline and inject a partial failure. Verify changes, freshness, persistence and privacy before adding visual polish.
 
 Keep SGPA and CGPA outside this redesign. Defer library choices for these modules until their requirements and official rules are available.
+
+## Phase 10 · Academic history and alerts
+
+Implemented locally on 16 December 2026. The app records successful syncs and changes locally. Academic alerts are optional per account. Android runtime checks remain open.
+
+## Phase 9 · Smart timetable
+
+Implemented locally on 16 December 2026. Home and Planner Week share dated changes and holiday pauses. Home shows classes for the selected date. Phone verification remains open.
+
+### 2026-12-16 — UI revision
+Academic alerts now live in Profile settings. The Academics History tab was removed. Completed tasks go directly to Archive and restore to Agenda. The participant confirmed sync and event visibility. College events now appear on Home and in Week.
+
+## Phase 12 · Semester history, Home widget, encrypted backup/restore and PDF export
+
+Implemented locally and wired into `Dashboard`, `DashboardModel`, `AndroidManifest.xml`, `SmartTimetableStore`, and `PlannerReminderManager` on 16 December 2026:
+- **Semester history & safe switching**: Account-isolated `observeAccountSemesterHistory` (`!demo`, `isPortal`, active account only), `PreviousSemesterBanner` on Home/Academics/Planner (excluding Archive), `SemesterSwitcherSheet`, and `SemesterHistorySection` in Profile, validating switch targets through `resolveSafeSemesterSwitchTarget` and counting personal non-completed plans (`source != EntrySource.PORTAL`).
+- **Privacy-first Home screen widget**: `MsritianHomeWidgetProvider` declared in `AndroidManifest.xml` (`ACTION_APPWIDGET_UPDATE`), backed by `HomeWidgetPolicy` + `SmartTimetable` schedule resolution, hidden by default per account (`HomeWidgetPrefs`), showing only `PrivateHidden` / `SignedOut` / `DeviceLocked` notices unless explicitly opted in, and never displaying student name, USN, DOB, or assessment scores.
+- **Authenticated encrypted local backup & atomic restore**: Explicit SAF export/import of AES-256-GCM + PBKDF2WithHmacSHA256 (`120,000` default iterations, AAD-bound envelope, salted USN verifier) `.msritbak` archives excluding credentials, DOBs, cookies, and sessions; validates structure and USN verifier before non-destructive Room transaction merges and wipes passphrases in memory.
+- **User-controlled PDF report export**: Explicit SAF `CreateDocument` A4 summary (`AcademicPdfReportBuilder` + `AndroidPdfExporter`) with USN off by default (`PdfReportOptions(includeUsn = false)`), preserving published zeroes, `Pending`/`Unavailable`, `maxCie`, `sourceDate`, and advance attendance splits without auto-sharing.
+- **Verification**: JVM unit tests (`88/88`), debug/androidTest APK assembly, release Kotlin compile, and lint (`0` errors) passed locally; emulator, phone, and live portal verification remain open.
+
+## Phase 11 · Credits, explicit eligibility, SGPA and CGPA
+
+Implemented locally on 16 December 2026. Added the `dev.msritian.credits` package and additive hooks in `MarksScreen` and `CourseDetailScreen` for explicit examination eligibility, course credits, published vs student-entered SGPA/CGPA scenarios, and account- and semester-isolated local storage without invented grading rules, inferred eligibility, or inferred grade points. Emulator, physical-device, and live portal checks remain open.
+
+### 16 December 2026 · Dashboard and lab calculator
+
+Implemented locally. Profile shows compact identity and sync details. Settings contains appearance, alerts, reminders and account actions. Planner and Academics support horizontal section changes. The single-test 30 + 20 scheme uses a 50-point target. Verify physical-device motion, switch feedback and actual lab labels on the next device pass.
+
+### v1.0.3 · Recovered refactoring
+Restored the v1.0.0 dashboard and Week follow-ups with the v1.0.2 login record. Check motion on the target phone, launcher widget sizing, secondary verification and the published GPA periods during the next private sync.
+
+### v1.0.4 · APK size
+
+Keep the native GeckoView architecture. Use the compact release for personal APK transfers and retain the uncompressed-native option when installed package size matters. Preserve the v1.0.3 fallback.
+
+### Native HTTP Lab · Phase 2
+
+In progress. Compare offline Kotlin parsing with the existing reader for dashboard courses, attendance, CIE marks, timetables, calendar events and Exam History. Check both APK size and installed package size separately. Authenticated access remains a separate question.
+
+
+### v1.0.6 · Automated local DdddOCR CAPTCHA entry
+
+- **Status**: Implemented on-device clean-room ONNX dual-model (`common_old.onnx` + `common_int8.onnx`) & dual-view (`raw` + `center crop`) CAPTCHA solver, GeckoView bridge extension `2.15`, memory-only handshake, single-attempt manual fallback, ORT telemetry stripping, and R8 JNI keep rules (`app/proguard-rules.pro`).
+- **Pending live validation**: Participant sync test against live `parents.msrit.edu` CAPTCHA & invisible reCAPTCHA flow to confirm real-world solve rate vs abstention and settle timing.
+
+
+### v1.0.8 · Hidden auto sign-in & robust contrast-normalized DdddOCR
+
+- **Status**: Implemented upfront hidden `SyncStage.SIGNING_IN` across live Page 1 automation + clean manual fallback (`v1.0.7` behavior) alongside `v1.0.8` native DdddOCR upgrades (`1%–99%` percentile contrast normalization fallback on abstention, upstream charset whitespace trim parity, and `image/jpg` data-URL normalization in `bridge.js` `2.16`) without adding Python runtime overhead.
+- **Pending live validation**: Participant sync test against live `parents.msrit.edu` on phone (`CPH2467`) to confirm hidden flow, real CAPTCHA hit rate, and fallback feel end-to-end.
+
+### Restored v1.0.8 · UI work baseline
+
+Continue interface improvements on the sequential reader. Keep the speed experiment separate and pause live sync testing while connectivity remains unresolved.

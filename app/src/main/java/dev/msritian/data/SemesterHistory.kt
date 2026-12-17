@@ -78,7 +78,7 @@ fun buildSemesterHistorySummaries(
             publishedCieCount = snapshots.count { it.course.finalCie != null },
             totalCieCourses = snapshots.size,
             lastSavedAt = lastSavedAt,
-            openPlansCount = plans.count { !it.completed },
+            openPlansCount = plans.count { !it.completed && it.source != EntrySource.PORTAL },
             timetableCount = timetable.size,
         )
     }

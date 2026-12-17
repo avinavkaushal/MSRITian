@@ -9,19 +9,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlannerTest {
-    @Test fun datesAndCompletionControlHomePreview() {
-        val today = LocalDate.of(2026, 12, 31)
-        fun plan(offset: Long, kind: PlanKind) =
-            PlanItem("term", offset.toString(), kind, "Example", today.plusDays(offset).toString())
-        val overdue = plan(-2, PlanKind.DEADLINE)
-        val now = plan(0, PlanKind.EXAM)
-        val next = plan(7, PlanKind.REMINDER)
-        val later = plan(8, PlanKind.STUDY)
-        val items = listOf(overdue, plan(-1, PlanKind.EXAM), now,
-            plan(1, PlanKind.HOLIDAY).copy(completed = true), next, later)
-        assertEquals(listOf(overdue, next), comingUpItems(items, today))
-        assertEquals(emptyList<PlanItem>(), comingUpItems(listOf(now), today))
-        assertEquals(listOf(later), comingUpItems(listOf(later), today.plusDays(1)))
+    @Test fun calendarShowsOnlyCollegeEventsOnSelectedDay() {
+        val day = LocalDate.of(2026, 12, 31)
+        val task = PlanItem("term", "task", PlanKind.STUDY, "Example", day.toString())
+        val event = task.copy(id = "event", source = dev.msritian.data.EntrySource.PORTAL, completed = true)
+        assertEquals(listOf(event), collegeEventsOn(listOf(task, event), day))
+        assertEquals(emptyList<PlanItem>(), collegeEventsOn(listOf(event), day.plusDays(1)))
     }
 
     @Test fun nextReminderLabelHandlesTodayTomorrowAndYearBoundary() {

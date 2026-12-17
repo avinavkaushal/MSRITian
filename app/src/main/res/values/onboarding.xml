@@ -1,29 +1,47 @@
 <resources>
     <string name="onboarding_brand_name">MSRITian</string>
     <string name="onboarding_fresh_title">Connect your portal</string>
-    <string name="onboarding_fresh_subtitle">Enter your USN and date of birth to sync attendance and CIE marks.</string>
+    <string name="onboarding_fresh_subtitle">Sync attendance and CIE marks.</string>
     <string name="onboarding_setup_title">Set up portal account</string>
-    <string name="onboarding_setup_subtitle">Enter your USN and date of birth to sync your semester from the portal.</string>
+    <string name="onboarding_setup_subtitle">Sync your semester from the portal.</string>
     <string name="onboarding_edit_title">Edit login details</string>
-    <string name="onboarding_edit_subtitle">Update your saved USN or date of birth on this device. Changing your USN switches to records for that account.</string>
+    <string name="onboarding_edit_subtitle">Changing your USN switches to that account’s records.</string>
 
     <string name="onboarding_usn_label">USN</string>
     <string name="onboarding_usn_placeholder">1MS24ZZ000</string>
-    <string name="onboarding_usn_helper">5 to 20 uppercase letters and numbers</string>
-    <string name="onboarding_usn_error">Enter 5 to 20 letters and numbers for your USN.</string>
+    <string name="onboarding_usn_empty_error">Enter your USN.</string>
+    <string name="onboarding_usn_error">USN must be 5 to 20 letters and numbers.</string>
 
     <string name="onboarding_dob_label">Date of birth</string>
     <string name="onboarding_dob_placeholder">DD/MM/YYYY</string>
-    <string name="onboarding_dob_helper">Past date from 1900 · type or choose from calendar</string>
-    <string name="onboarding_dob_error">Enter a valid past date from 1900 (DD/MM/YYYY).</string>
+    <string name="onboarding_dob_empty_error">Enter your date of birth.</string>
+    <string name="onboarding_dob_error">Enter a valid past date as DD/MM/YYYY.</string>
     <string name="onboarding_dob_picker_desc">Open date picker</string>
     <string name="onboarding_dob_picker_title">Select date of birth</string>
     <string name="onboarding_dob_picker_confirm">Select</string>
     <string name="onboarding_dob_picker_cancel">Cancel</string>
 
-    <string name="onboarding_privacy_title">Your sign-in details</string>
-    <string name="onboarding_privacy_body">Saved encrypted on this phone and filled only on parents.msrit.edu. Enter the CAPTCHA and verification code there.</string>
+    <string name="onboarding_verification_label">Verification</string>
+    <string name="onboarding_verification_manual">Enter manually</string>
+    <string name="onboarding_verification_father">Father’s mobile</string>
+    <string name="onboarding_verification_mother">Mother’s mobile</string>
+    <string name="onboarding_verification_abc">ABC ID</string>
+    <string name="onboarding_verification_pin_label">Last 4 digits</string>
+    <string name="onboarding_verification_pin_placeholder">••••</string>
+    <string name="onboarding_pin_error">Enter all 4 digits.</string>
 
+    <string name="onboarding_privacy_info_desc">Privacy and security</string>
+    <string name="onboarding_privacy_sheet_title">Privacy &amp; security</string>
+    <string name="onboarding_privacy_sheet_done">Done</string>
+    <string name="onboarding_privacy_encrypted_title">Encrypted on this phone</string>
+    <string name="onboarding_privacy_encrypted_body">Sign-in details are stored with encryption on this device.</string>
+    <string name="onboarding_privacy_portal_only_title">Used only on the portal</string>
+    <string name="onboarding_privacy_portal_only_body">Filled in only on parents.msrit.edu.</string>
+    <string name="onboarding_privacy_verification_title">Verification is optional</string>
+    <string name="onboarding_privacy_verification_body">Choose Enter manually to remove saved verification details.</string>
+    <string name="onboarding_privacy_policy_action">Read the full privacy policy</string>
+
+    <string name="onboarding_sync_semester">Sync semester</string>
     <string name="onboarding_save_and_sync">Save and sync semester</string>
     <string name="onboarding_save_changes">Save changes</string>
     <string name="onboarding_saving">Saving…</string>
@@ -31,7 +49,7 @@
     <string name="onboarding_back">Back</string>
 
     <string name="home_empty_title">Welcome back</string>
-    <string name="home_no_synced_semester">No synced semester yet. Pull down or tap Sync semester to import your courses from the portal.</string>
+    <string name="home_no_synced_semester">No synced semester yet. Tap Sync semester to import your courses from the portal.</string>
 
     <string name="academics_title">Academics</string>
     <string name="academics_no_assessments">No assessments recorded yet.</string>
@@ -46,8 +64,6 @@
     <string name="profile_semester_value">Semester %1$d</string>
     <string name="profile_last_sync_label">Last sync</string>
     <string name="profile_last_sync_never">Not synced yet</string>
-    <string name="profile_dob_label">Date of birth</string>
-    <string name="profile_dob_saved">Encrypted on this phone</string>
     <string name="profile_settings_title">Settings</string>
     <string name="profile_appearance_title">Theme</string>
     <string name="profile_account_title">Account</string>

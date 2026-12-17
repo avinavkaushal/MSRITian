@@ -28,7 +28,18 @@ class PortalAccountTest {
             assertFalse(first.toString().contains(first.usn))
             assertTrue(runCatching { store.configure("!", date) }.isFailure)
             assertTrue(runCatching { store.configure(first.usn, LocalDate.now()) }.isFailure)
+            assertNull(reopened.verification)
+            val digits = "0" + (100..999).random()
+            for (method in listOf("father", "mother", "abc")) {
+                assertEquals(first.id, store.configure(first.usn, date, SecondaryVerification(method, digits)).id)
+                val saved = requireNotNull(PortalAccountStore(context).current()?.verification)
+                assertTrue(saved.method == method && saved.digits == digits)
+                assertFalse(saved.toString().contains(digits))
+            }
+            assertTrue(runCatching { SecondaryVerification("other", digits) }.isFailure)
+            assertTrue(runCatching { SecondaryVerification("abc", digits.drop(1)) }.isFailure)
             val corrected = store.configure(first.usn, date.plusDays(1))
+            assertNull(store.current()?.verification)
             assertEquals(first.id, corrected.id)
             assertTrue(store.current()?.dob == date.plusDays(1))
             val second = store.configure("TEST00002", date)

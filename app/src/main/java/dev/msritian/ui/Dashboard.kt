@@ -1,5 +1,13 @@
 package dev.msritian.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.rotate
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -37,13 +45,13 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -59,7 +67,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.msritian.R
+import dev.msritian.backup.BackupExportSummary
+import dev.msritian.backup.BackupRestoreSummary
 import dev.msritian.data.*
+import dev.msritian.export.PdfExportSummary
 import dev.msritian.portal.PortalSyncActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
@@ -132,6 +143,8 @@ fun Dashboard(
     onConsumePlannerTap: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val semesterHistory by model.semesterHistory.collectAsStateWithLifecycle()
+    val widgetDetailsEnabled by model.widgetDetailsEnabled.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
     val timetableError by model.timetableError.collectAsStateWithLifecycle()
@@ -143,7 +156,6 @@ fun Dashboard(
     LaunchedEffect(dark) { systemBars(dark) }
 
     val context = LocalContext.current
-    val resources = LocalResources.current
     val currentDate = rememberCurrentLocalDate()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -172,21 +184,34 @@ fun Dashboard(
     var timetableEditorRequest by remember { mutableStateOf<TimetableEditorRequest?>(null) }
     var showAccountSetup by rememberSaveable { mutableStateOf(false) }
     var editingPortalAccount by rememberSaveable { mutableStateOf(false) }
-    var syncStatusMessage by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSemesterSwitcher by rememberSaveable { mutableStateOf(false) }
     var pullRefreshing by remember { mutableStateOf(false) }
 
     val active = state.profile
+    var settingsOpen by rememberSaveable(state.account?.id) { mutableStateOf(false) }
+    // Keep the underlying page offsets while a detail or account editor replaces the page.
+    val coursesScroll = key(active?.id, state.account?.id) { rememberScrollState() }
+    val settingsScroll = key(state.account?.id) { rememberScrollState() }
+    var plannerView by rememberSaveable(active?.id) { mutableStateOf(PlannerView.AGENDA) }
+    var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
+    LaunchedEffect(tab) {
+        if (tab != Tab.PROFILE) settingsOpen = false
+        if (tab != Tab.PLANNER) {
+            addingPlan = false
+            plannerView = PlannerView.AGENDA
+        }
+    }
 
     LaunchedEffect(state.accountLoaded, state.account?.id) {
         if (state.accountLoaded && state.account == null) {
             timetableEditorRequest = null
             model.clearTimetableError()
-            syncStatusMessage = null
             selectedCourseId = null
             focusedPlanId = null
             homeAttendanceTarget = null
             coursesFilter = CoursesFilter.ALL
             academicsSection = AcademicsSection.COURSES
+            showSemesterSwitcher = false
             tab = Tab.HOME
         }
     }
@@ -295,12 +320,6 @@ fun Dashboard(
         showAccountSetup = false
         editingPortalAccount = false
         if (result.resultCode == Activity.RESULT_OK) {
-            val count = result.data?.getIntExtra(PortalSyncActivity.EXTRA_SYNCED_COUNT, 0) ?: 0
-            syncStatusMessage = if (count > 0) {
-                resources.getQuantityString(R.plurals.portal_sync_done_courses, count, count)
-            } else {
-                null
-            }
             timetableEditorRequest = null
             model.clearTimetableError()
             selectedCourseId = null
@@ -309,7 +328,6 @@ fun Dashboard(
     }
 
     fun launchPortalSync() {
-        syncStatusMessage = null
         model.clearError()
         val intent = Intent(context, PortalSyncActivity::class.java)
             .putExtra(PortalSyncActivity.EXTRA_DARK, dark)
@@ -363,8 +381,8 @@ fun Dashboard(
                 initialAccount = state.account,
                 storeError = error,
                 onClearError = model::clearError,
-                onSubmit = { usn, dob, launchSync ->
-                    model.configureAccount(usn, dob) {
+                onSubmit = { usn, dob, verification, launchSync ->
+                    model.configureAccount(usn, dob, verification) {
                         if (launchSync) {
                             launchPortalSync()
                         } else {
@@ -408,12 +426,13 @@ fun Dashboard(
                     },
                 )
             } else {
+                val timetableSaving by model.timetableSaving.collectAsStateWithLifecycle()
                 TimetableEditorSheet(
                     request = editorRequest,
                     profileId = active.id,
                     courses = state.courses.map { it.course },
                     existingEntries = state.timetable,
-                    busy = busy,
+                    busy = timetableSaving,
                     storeError = timetableError,
                     onClearError = model::clearTimetableError,
                     onDismiss = {
@@ -432,6 +451,15 @@ fun Dashboard(
                     },
                 )
             }
+        }
+
+        if (showSemesterSwitcher && semesterHistory.isNotEmpty() && state.account != null) {
+            SemesterSwitcherSheet(
+                semesterHistory = semesterHistory,
+                busy = busy,
+                onSwitchSemester = { id -> model.switchSemester(id) },
+                onDismiss = { showSemesterSwitcher = false },
+            )
         }
 
         val pullState = rememberPullToRefreshState()
@@ -454,12 +482,26 @@ fun Dashboard(
 
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            floatingActionButton = {
+                if (tab == Tab.PLANNER && active != null && !state.loadError &&
+                    plannerView == PlannerView.AGENDA) {
+                    FloatingActionButton(
+                        onClick = { model.clearError(); addingPlan = true },
+                        containerColor = MsritianTheme.colors.accent,
+                        contentColor = MsritianTheme.colors.onAccent,
+                        modifier = Modifier.testTag("planner_add_item"),
+                    ) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_plan_add), "Add item")
+                    }
+                }
+            },
             bottomBar = {
                 TabBar(tab, backdrop) { nextTab ->
                     model.clearError()
                     if (nextTab == Tab.ACADEMICS && tab == Tab.ACADEMICS && selectedCourseId != null) {
                         selectedCourseId = null
                     }
+                    if (nextTab == Tab.PROFILE && tab == Tab.PROFILE) settingsOpen = false
                     tab = nextTab
                 }
             },
@@ -467,7 +509,7 @@ fun Dashboard(
             val syncActionLabel = stringResource(R.string.academics_sync_action)
             val pullEnabled = !state.loadError &&
                 state.account != null &&
-                (tab == Tab.HOME || tab == Tab.ACADEMICS)
+                tab == Tab.ACADEMICS
             val selectedCourseSnapshot = if (tab == Tab.ACADEMICS && selectedCourseId != null) {
                 state.courses.firstOrNull { it.course.id == selectedCourseId }
             } else {
@@ -475,22 +517,33 @@ fun Dashboard(
             }
 
             @Composable
-            fun PageScrollBody() {
-                key(tab, selectedCourseSnapshot != null, active?.id, state.account?.id) {
-                    val scroll = rememberScrollState()
+            fun PageScrollBody(detail: CourseSnapshot?) {
+                key(tab, detail?.course?.id, active?.id, state.account?.id, settingsOpen) {
+                    val scroll = when {
+                        tab == Tab.ACADEMICS && detail == null ->
+                            coursesScroll
+                        tab == Tab.PROFILE && settingsOpen -> settingsScroll
+                        else -> rememberScrollState()
+                    }
+                    val swipe = when {
+                        tab == Tab.ACADEMICS && detail == null -> Modifier.sectionSwipe { next ->
+                            academicsSection = if (next) AcademicsSection.MARKS else AcademicsSection.COURSES
+                        }
+                        tab == Tab.PLANNER && plannerView != PlannerView.ARCHIVE -> Modifier.sectionSwipe { next ->
+                            plannerView = if (next) PlannerView.WEEK else PlannerView.AGENDA
+                        }
+                        else -> Modifier
+                    }
                     LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(0) }
                     Column(
                         Modifier
                             .fillMaxSize()
-                            .drawWithContent {
-                                backdrop.record { this@drawWithContent.drawContent() }
-                                drawLayer(backdrop)
-                            }
+                            .then(swipe)
                             .padding(top = insets.calculateTopPadding())
                             .imePadding()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                             .verticalScroll(scroll)
-                            .padding(bottom = insets.calculateBottomPadding())
+                            .padding(bottom = insets.calculateBottomPadding() + if (tab == Tab.PLANNER) 76.dp else 0.dp)
                             .padding(horizontal = 20.dp, vertical = if (tab == Tab.HOME) 16.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -534,18 +587,21 @@ fun Dashboard(
                                             }
                                         }
                                     } else {
+                                        if (active != null && semesterHistory.size > 1) {
+                                            PreviousSemesterBanner(
+                                                active = active,
+                                                semesterHistory = semesterHistory,
+                                                busy = busy,
+                                                onSwitchSemester = { id -> model.switchSemester(id) },
+                                                onOpenAllSemesters = { showSemesterSwitcher = true },
+                                            )
+                                        }
                                         HomeScreen(
                                             state = state,
                                             busy = busy,
                                             error = error,
-                                            syncStatusMessage = syncStatusMessage,
                                             today = currentDate,
-                                            openPlanner = { tab = Tab.PLANNER },
                                             onSyncClick = { requestSync(fromPull = false) },
-                                            onAddClass = { dayOfWeek ->
-                                                model.clearTimetableError()
-                                                timetableEditorRequest = TimetableEditorRequest.Add(dayOfWeek)
-                                            },
                                             onEditClass = { entry ->
                                                 model.clearTimetableError()
                                                 timetableEditorRequest = TimetableEditorRequest.Edit(entry)
@@ -574,18 +630,26 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.ACADEMICS -> {
-                                    if (selectedCourseSnapshot != null) {
+                                    if (detail != null) {
                                         CourseDetailScreen(
-                                            snapshot = selectedCourseSnapshot,
+                                            snapshot = detail,
                                             today = currentDate,
                                             onBack = { selectedCourseId = null },
                                         )
                                     } else {
+                                        if (active != null && semesterHistory.size > 1) {
+                                            PreviousSemesterBanner(
+                                                active = active,
+                                                semesterHistory = semesterHistory,
+                                                busy = busy,
+                                                onSwitchSemester = { id -> model.switchSemester(id) },
+                                                onOpenAllSemesters = { showSemesterSwitcher = true },
+                                            )
+                                        }
                                         AcademicsOverviewScreen(
                                             state = state,
                                             busy = busy,
                                             error = error,
-                                            syncStatusMessage = syncStatusMessage,
                                             section = academicsSection,
                                             filter = coursesFilter,
                                             homeAttendanceTarget = homeAttendanceTarget,
@@ -604,7 +668,22 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.PLANNER -> {
+                                    if (active != null && semesterHistory.size > 1 && plannerView != PlannerView.ARCHIVE) {
+                                        PreviousSemesterBanner(
+                                            active = active,
+                                            semesterHistory = semesterHistory,
+                                            busy = busy,
+                                            onSwitchSemester = { id -> model.switchSemester(id) },
+                                            onOpenAllSemesters = { showSemesterSwitcher = true },
+                                        )
+                                    }
+                                    val planSaving by model.planSaving.collectAsStateWithLifecycle()
                                     PlannerScreen(
+                                        planSaving = planSaving,
+                                        view = plannerView,
+                                        onViewChange = { plannerView = it },
+                                        addingPlan = addingPlan,
+                                        onAddHandled = { addingPlan = false },
                                         state = state,
                                         today = currentDate,
                                         busy = busy,
@@ -625,13 +704,21 @@ fun Dashboard(
                                 }
                                 Tab.PROFILE -> {
                                     ProfileScreen(
+                                        settingsOpen = settingsOpen,
+                                        onSettingsChange = { settingsOpen = it },
                                         state = state,
+                                        semesterHistory = semesterHistory,
+                                        widgetDetailsEnabled = widgetDetailsEnabled,
                                         busy = busy,
                                         error = error,
                                         onAppearance = model::chooseAppearance,
                                         onToggleReminders = ::handleToggleReminders,
                                         onOpenNotificationSettings = ::handleOpenNotificationSettings,
                                         onDismissReminderHint = model::dismissReminderDeniedHint,
+                                        onToggleWidgetDetails = model::setHomeWidgetDetailsEnabled,
+                                        onExportBackup = model::exportEncryptedBackup,
+                                        onRestoreBackup = model::restoreEncryptedBackup,
+                                        onExportPdf = model::exportSemesterPdf,
                                         onSetup = {
                                             model.clearError()
                                             showAccountSetup = true
@@ -649,39 +736,61 @@ fun Dashboard(
                 }
             }
 
-            if (pullEnabled) {
-                PullToRefreshBox(
-                    isRefreshing = pullRefreshing,
-                    onRefresh = { requestSync(fromPull = true) },
-                    state = pullState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("dashboard_pull_to_refresh")
-                        .semantics {
-                            customActions = listOf(
-                                CustomAccessibilityAction(label = syncActionLabel) {
-                                    requestSync(fromPull = false)
-                                    true
-                                },
-                            )
-                        },
-                    indicator = {
-                        PullToRefreshDefaults.Indicator(
-                            state = pullState,
-                            isRefreshing = pullRefreshing,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = insets.calculateTopPadding()),
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+            key(tab, active?.id, state.account?.id) {
+                val detail = selectedCourseSnapshot
+                val showingDetail = detail != null
+                val shift = remember { Animatable(0f) }
+                var previousDetail by remember { mutableStateOf(showingDetail) }
+                LaunchedEffect(showingDetail) {
+                    if (previousDetail != showingDetail) {
+                        previousDetail = showingDetail
+                        shift.snapTo(if (showingDetail) .04f else -.04f)
+                        shift.animateTo(0f, tween(105))
+                    }
+                }
+                Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = shift.value * size.width
+                    }.drawWithContent {
+                        backdrop.record { this@drawWithContent.drawContent() }
+                        drawLayer(backdrop)
                     },
                 ) {
-                    PageScrollBody()
-                }
-            } else {
-                Box(Modifier.fillMaxSize()) {
-                    PageScrollBody()
+                    if (pullEnabled && detail == null) {
+                        PullToRefreshBox(
+                            isRefreshing = pullRefreshing,
+                            onRefresh = { requestSync(fromPull = true) },
+                            state = pullState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("dashboard_pull_to_refresh")
+                                .semantics {
+                                    customActions = listOf(
+                                        CustomAccessibilityAction(label = syncActionLabel) {
+                                            requestSync(fromPull = false)
+                                            true
+                                        },
+                                    )
+                                },
+                            indicator = {
+                                PullToRefreshDefaults.Indicator(
+                                    state = pullState,
+                                    isRefreshing = pullRefreshing,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = insets.calculateTopPadding()),
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            },
+                        ) {
+                            PageScrollBody(detail)
+                        }
+                    } else {
+                        Box(Modifier.fillMaxSize()) {
+                            PageScrollBody(detail)
+                        }
+                    }
                 }
             }
         }
@@ -690,13 +799,21 @@ fun Dashboard(
 
 @Composable
 private fun ProfileScreen(
+    settingsOpen: Boolean,
+    onSettingsChange: (Boolean) -> Unit,
     state: DashboardState,
+    semesterHistory: List<SemesterHistorySummary>,
+    widgetDetailsEnabled: Boolean,
     busy: Boolean,
     error: String?,
     onAppearance: (Appearance) -> Unit,
     onToggleReminders: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onDismissReminderHint: () -> Unit,
+    onToggleWidgetDetails: (Boolean) -> Unit,
+    onExportBackup: (Uri, CharArray, (Result<BackupExportSummary>) -> Unit) -> Unit,
+    onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
+    onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
     onSetup: () -> Unit,
     onEditLogin: () -> Unit,
     onSignOut: () -> Unit,
@@ -730,7 +847,31 @@ private fun ProfileScreen(
         )
     }
 
-    Title(stringResource(R.string.profile_title))
+    BackHandler(enabled = settingsOpen) { onSettingsChange(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (settingsOpen) {
+            IconButton(onClick = { onSettingsChange(false) },
+                modifier = Modifier.semantics { contentDescription = "Back to Profile" }) {
+                BackChevronGlyph(colors.accent, Modifier.size(20.dp))
+            }
+            Title(stringResource(R.string.profile_settings_title))
+        } else {
+            Box(Modifier.weight(1f)) { Title(stringResource(R.string.profile_title)) }
+            val gear = remember { MutableInteractionSource() }
+            val pressed by gear.collectIsPressedAsState()
+            val angle by androidx.compose.animation.core.animateFloatAsState(
+                if (pressed) 32f else 0f, tween(90), label = "Gear press",
+            )
+            IconButton(onClick = { onSettingsChange(true) }, interactionSource = gear) {
+                Icon(
+                    androidx.compose.ui.res.painterResource(R.drawable.ic_settings),
+                    stringResource(R.string.profile_settings_title),
+                    modifier = Modifier.rotate(angle),
+                    tint = colors.accent,
+                )
+            }
+        }
+    }
     if (error != null) ErrorText(error)
 
     val account = state.account
@@ -742,7 +883,7 @@ private fun ProfileScreen(
         } ?: neverSyncedText
     }
     when {
-        account != null -> {
+        !settingsOpen && account != null -> {
             val syncedName = activeAccountDisplayName(account, state.profile, state.profiles)
             val displayName = resolveProfileDisplayName(account.usn, syncedName)
             val semesterText = state.profile?.semester?.let {
@@ -771,19 +912,12 @@ private fun ProfileScreen(
                         valueModifier = Modifier.testTag("profile_usn_value"),
                     )
                 }
-                if (semesterText != null) {
+                val branch = state.profile?.branch?.trim()?.takeIf { it.isNotEmpty() }
+                if (branch != null || semesterText != null) {
                     HairlineDivider(startIndent = 16.dp)
                     ProfileDetailRow(
-                        label = stringResource(R.string.profile_semester_label),
-                        value = semesterText,
-                        valueModifier = Modifier.testTag("profile_semester_value"),
-                    )
-                }
-                state.profile?.branch?.takeIf { it.isNotBlank() }?.let { branch ->
-                    HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = stringResource(R.string.profile_branch_label),
-                        value = branch,
+                        label = stringResource(if (branch != null) R.string.profile_branch_label else R.string.profile_semester_label),
+                        value = listOfNotNull(branch, semesterText).joinToString(" "),
                         valueModifier = Modifier.testTag("profile_branch_value"),
                     )
                 }
@@ -801,14 +935,26 @@ private fun ProfileScreen(
                     value = lastSyncText,
                     valueModifier = Modifier.testTag("profile_last_sync_value"),
                 )
-                HairlineDivider(startIndent = 16.dp)
-                ProfileDetailRow(
-                    label = stringResource(R.string.profile_dob_label),
-                    value = stringResource(R.string.profile_dob_saved),
-                )
+                state.portalSyncStatus?.let { sync ->
+                    fun summary(status: PortalSectionStatus, count: Int): String = when (status) {
+                        PortalSectionStatus.UNAVAILABLE -> if (count == 0) "Unavailable" else "$count saved · unavailable"
+                        PortalSectionStatus.PARTIAL -> "$count saved · partial"
+                        PortalSectionStatus.AVAILABLE -> "$count saved"
+                    }
+                    HairlineDivider(startIndent = 16.dp)
+                    ProfileDetailRow(
+                        label = "Timetable",
+                        value = summary(sync.timetableStatus, state.timetable.count { it.source == EntrySource.PORTAL }),
+                    )
+                    HairlineDivider(startIndent = 16.dp)
+                    ProfileDetailRow(
+                        label = "Events",
+                        value = summary(sync.eventsStatus, state.plans.count { it.source == EntrySource.PORTAL }),
+                    )
+                }
             }
         }
-        state.accountLoadError -> {
+        settingsOpen && state.accountLoadError -> {
             GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = stringResource(R.string.profile_locked_title),
@@ -845,7 +991,17 @@ private fun ProfileScreen(
         }
     }
 
-    SectionHeader(stringResource(R.string.profile_settings_title))
+    if (!settingsOpen) {
+        Text(
+            text = if (state.accountLoadError) stringResource(R.string.profile_locked_subtitle)
+                else "More profile features are coming soon.",
+            style = MsritianTheme.typography.bodySecondary,
+            color = colors.muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+        )
+        return
+    }
     GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
             text = stringResource(R.string.profile_appearance_title),
@@ -863,12 +1019,23 @@ private fun ProfileScreen(
     }
 
     if (account != null) {
+        key(account.id) { AcademicAlertSettings(account.id) }
         PlannerReminderCard(
             reminders = state.plannerReminders,
             busy = busy,
             onToggle = onToggleReminders,
             onOpenSettings = onOpenNotificationSettings,
             onDismissHint = onDismissReminderHint,
+        )
+        Phase12ToolsSection(
+            state = state,
+            semesterHistory = semesterHistory,
+            widgetDetailsEnabled = widgetDetailsEnabled,
+            busy = busy,
+            onToggleWidgetDetails = onToggleWidgetDetails,
+            onExportBackup = onExportBackup,
+            onRestoreBackup = onRestoreBackup,
+            onExportPdf = onExportPdf,
         )
     }
 
@@ -988,8 +1155,7 @@ private fun ProfileDetailRow(
     FlowRow(
         modifier = modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
@@ -1002,7 +1168,7 @@ private fun ProfileDetailRow(
         )
         Text(
             text = value,
-            style = MsritianTheme.typography.headline.tabularFigures(),
+            style = MsritianTheme.typography.subheadline.tabularFigures(),
             color = colors.text,
             modifier = valueModifier,
         )
@@ -1064,3 +1230,16 @@ internal fun score(marks: Double?, maximum: Double?): String =
         maximum == null -> number(marks)
         else -> "${number(marks)} / ${number(maximum)}"
     }
+
+// Children get first claim on horizontal drags (task actions, charts and pagers).
+private fun Modifier.sectionSwipe(onSwipe: (Boolean) -> Unit) = pointerInput(Unit) {
+    val threshold = 48.dp.toPx()
+    var distance = 0f
+    detectHorizontalDragGestures(
+        onDragStart = { distance = 0f },
+        onHorizontalDrag = { _, delta -> distance += delta },
+        onDragEnd = {
+            if (kotlin.math.abs(distance) >= threshold) onSwipe(distance < 0f)
+        },
+    )
+}

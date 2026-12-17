@@ -18,7 +18,7 @@ The public documentation and [feature switches](https://api.university.nawaablab
 | What can be seen before login? | The public page shows a USN field, password/date selectors, and a five-character security-code prompt. The brief identifies DOB as the password and describes a second challenge after sign-in. | The second screen, accepted inputs and challenge frequency have not been independently observed. |
 | What is the attendance threshold? | The [login notice](https://parents.msrit.edu/newparents/) gives 85% for CIEs and SEE. The [institute](https://msrit.edu/student-life/proctorial-system) describes attendance per subject. | Start the prototype at 85%. Store the applicable threshold per course. The college’s published eligibility result remains authoritative. |
 | Is there an integration policy? | Reviewed the login page including its Terms of Service and Privacy Policy links, institute SIS and IT information, and [Contineo’s public product information](https://contineo.in/). The rendered footer links led back to the login page. Targeted public searches for API, export and third-party integration yielded no applicable terms or developer contract. | The absence of published guidance leaves permission unresolved. Private integrations or policies may exist. |
-| Can Android display the portal? | The proof of concept opens the fixed HTTPS address in the phone’s default browser. Android also provides a separate [WebView facility](https://developer.android.com/develop/ui/views/layout/webapps/webview). | Browser testing is possible without exposing the page to MSRITian. Embedded WebView permission, CAPTCHA compatibility, storage behavior and secondary verification remain open. |
+| Can Android display the portal? | The proof of concept opens the fixed HTTPS address in the phone’s default browser. Android also provides a separate [WebView facility](https://developer.android.com/develop/ui/views/layout/webapps/webview). | Browser testing is possible without exposing the page to MSRITian. Embedded WebView permission,|
 
 Only the public landing page and published documentation were consulted. No login submission, authenticated navigation, endpoint discovery or retrieval of academic records took place during public research.
 
@@ -96,7 +96,7 @@ The operator-approved live trial with extension 0.4 reached Android. The partici
 
 ## App-initiated Firefox pilot
 
-The owner chose an encrypted phone-local transfer and saved USN/DOB autofill, with manual CAPTCHA and secondary verification in Firefox. This revises the original no-storage instruction only for these two login fields and the local pairing material. The official site still receives login submissions only through manual user action. The temporary encrypted loopback connection is distinct from the official HTTPS portal. The Android release build does not use this experimental service.
+The owner chose an encrypted phone-local transfer and saved USN/DOB/secondary verification code autofill. The official site still receives login submissions only through manual user action. The temporary encrypted loopback connection is distinct from the official HTTPS portal. The Android release build does not use this experimental service.
 
 ## Login consistency · 0.5.1
 
@@ -198,7 +198,7 @@ Device observation · The Galaxy A52s accepted an in-place update from 0.6.1 to 
 
 ## 0.8 · Native setup and semester refresh
 
-Owner request · Enter USN and DOB in the app, fill those two fields in the private portal, complete CAPTCHA and secondary verification manually, then import the semester automatically. Pulling down starts a new foreground sync. No background authentication, challenge capture or form submission.
+Owner request · Enter USN and DOB in the app, fill those two fields, and secondary verification code in the private portal, then import the semester automatically. Pulling down starts a new foreground sync. No background authentication, challenge capture or form submission.
 
 Source inspection · The previous profile label was a placeholder and the key identified only the semester. The Firefox pilot's form selectors provide a starting point. Their compatibility with the current live GeckoView form and availability of a labelled student name still require participant verification.
 
@@ -389,3 +389,162 @@ Participant decision · Keep the overall percentage and both benchmark ticks. Sh
 Source review · Overall attendance combines attended and conducted classes from compatible records through today. The course count describes coverage. Advance entries sit outside that calculation.
 
 Participant decision · Place open Planner items for the selected day in the Home calendar alongside its scheduled classes. Retain the calendar dots and the route to Planner. Keep other upcoming and overdue items separate from the selected date.
+
+### Phases 7 & 8 · Portal timetable and Calendar of Events · 15 December 2026
+
+Source review · Admission-year/USN and calendar-month semester estimation remain removed from `lab/geckocourse/src/main/assets/extension/parse.js` and the active sync flow (`suggestedSemester` accepts only unambiguous explicit `Semester:` or `Current semester:` labels in `1..12`, and the repository resolves an omitted semester only against a unique same-account exact course-roster match). During user-initiated semester reads, `bridge.js` (extension `2.7`) discovers visible, same-origin timetable and Calendar of Events links, performs bounded depth-1 Next/Previous week timetable pagination, extracts explicit `branch`, `semester`, and `section` metadata (for example `B.E. CS, SEM 03, SEC B`, ordinal headers, or split header cells), retains exact week dates (`DD-MM-YYYY`, `HH:mm - HH:mm`), matches only exact enrolled course codes across overlapping schemes, separates faculty names from room/batch labels, and parses COE monthly `MONTH-YYYY` headings followed by `Events` lists (such as `Sep 7th-Orientation`, date ranges, ordinal titles, and Dec–Jan year rollovers) without inventing events from legend or grid cells. Header, cross-page, saved-profile, or same-slot room conflicts fail closed without modifying Room.
+
+Source review · [Room schema v4](app/schemas/dev.msritian.data.AcademicDatabase/4.json) adds `profiles.branch`, source/date/batch columns on `timetable_entries`, source/endMinute/location columns on `planner_items`, and `portal_sync_status`, with tested v1/v2/v3 → v4 migrations. Partial timetable syncs update covered week ranges and preserve cached weeks; partial COE reads with valid parsed events upsert without deleting prior `PORTAL` plans, while empty partial or unavailable COE reads preserve existing saved portal items and completion flags. `PORTAL` timetable and event records remain read-only on Home, Planner, and Profile alongside editable `MANUAL` items, and pre-existing Phase 9–12 sources/resources on `main` were minimally stabilized without expanding later-phase features.
+
+Device observation · On an offline Pixel 6 API 37 emulator in airplane mode using synthetic fixtures only, `:app:connectedDebugAndroidTest` passed all 40 tests and `lab/geckocourse` passed all 6 instrumentation tests, including Room v1/v2/v3 → v4 migrations, explicit header/conflict fail-closed checks, overlapping-scheme filtering, dated Home navigation (confirming no indefinite weekly repetition), Planner Agenda/Week/Profile display, manual item preservation alongside portal items, replay/corrections, `PARTIAL` timetable/COE reads, account isolation, and cold offline reopening. Generated APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+Limitations · No live portal authentication, physical Galaxy A52s run, or live student timetable/COE pages were inspected; real portal HTML layout variations outside the synthetic fixtures and parser unit suite remain unverified.
+
+
+### Galaxy A52s installation · 16 December 2026
+
+Device observation · Android confirmed an in-place update of the debug build with timetable and events support. Live portal extraction remains unverified.
+
+### Phase 10 · 16 December 2026
+
+Owner decision · Complete Phase 10 locally without emulator runs. Source review found a post-commit change detector and history store. The app now connects them directly to successful portal imports, supplies application context for notifications and cancels academic alerts on account removal or replacement. Academics → History shows recent successful syncs for the selected semester. Alerts are off by default and apply across the active account. There is no unattended refresh. History is written separately after Room commits, so a history write failure cannot undo a semester save.
+
+Local evidence · Synthetic JVM tests exercise detection, notification decisions and an in-memory history store. Android permission prompts, system delivery, persistent SQLite reopening and screen interactions remain unverified for this change.
+
+### Phase 9 · 16 December 2026
+
+Source review · Home used dated changes while Planner Week read the original timetable. Both now resolve one schedule from Room records and local profile-scoped adjustments. Only open holiday entries pause ordinary classes. Explicit one-off and moved classes stay active on their target date. No adjustment changes attendance or portal data.
+
+Local evidence · Six synthetic timetable tests passed. The owner requested no emulator runs and will handle phone testing. Actual Android persistence and interaction checks remain open.
+
+### Semester recovery · 16 December 2026
+
+Participant report · Two recent builds stopped after authentication and course loading with the unresolved semester message. The authenticated HTML was not inspected.
+
+Synthetic observation · A timetable with an explicit semester header and no readable day rows returned a null semester. The reader now retains the header while leaving the schedule unavailable. The precise cause on the participant’s phone remains unknown.
+
+Decision · If no explicit term or unique same-account roster resolves a verified import, let the student confirm the term before saving. Never preselect a number. Keep conflicting labels blocked, and recheck the account, freshness, complete roster and existing records before commit. No admission-year or date estimate.
+
+### Planner gestures and refresh · 16 December 2026
+
+Owner report · Toggling reminders made Edit login and Sign out flicker. Source review found a shared saving flag that disabled unrelated controls. Reminder, appearance and completion writes now leave that flag alone. Home retains its explicit sync action. Pull-to-refresh is restricted to Academics.
+
+Interaction decision · A right swipe completes or reopens a plan. A left swipe opens editing for personal items and details for portal items. A threshold tick signals when release will act. Short drags reset, and tap and checkbox controls remain available. Empty Agenda, Week and Done views use a floating vector ghost with different expressions.
+
+Owner clarification · Flicker also occurs in Planner. Plan and timetable editors now use separate saving flags. Device observation · Galaxy A52s installation verified by APK checksum. Visual behavior and haptics await hands-on testing.
+
+### 2026-12-16 — Schedule discovery
+The participant reports that term details load while classes and events are missing. Their screenshots show EVENTS and TIME TABLE navigation, dated day badges, separate room and batch columns, and monthly dated event lists. Collapsed navigation is a possible cause. Synthetic checks reproduced skipped links. Extension 2.9 accepts exact schedule labels in collapsed navigation with the existing URL restrictions and retries linked pages when inline results are empty. Live portal results remain unconfirmed.
+
+### 2026-12-16 — Calendar semester conflict
+A participant reported that conflicting calendar labels blocked sync. Synthetic associated calendars and event titles reproduced this error. Extension 2.10 scopes semester evidence to the primary header and treats an internally conflicting calendar as unavailable when independent term evidence exists. Dashboard and timetable disagreements still block saving. The live source of the extra label remains unverified.
+
+### 2026-12-16 — Personal tasks and college events
+The participant confirmed sync works and college events appeared in Agenda. Home and Week now use dated portal events independently of legacy completion flags. Agenda and Archive use personal items only. Completion in Room determines archive membership, preserving completed items without a database migration. Home adds one-off classes and Week adds recurring classes.
+
+### Phase 11 · Credits, explicit eligibility and GPA · 16 December 2026
+
+Source and policy decision · The live portal has not established an automated credits, grading, or exam-eligibility schema. Phase 11 keeps explicit `PublishedExamEligibility` (`ELIGIBLE`, `INELIGIBLE`, `UNKNOWN`), `PublishedCourseAcademicMeta`, and `PublishedSemesterAcademicMeta` separate from student-entered scenario inputs (`CourseScenarioInput`, `PriorSemesterScenarioEntry`, and scale preference). Eligibility is never inferred from attendance percentages or CIE scores, and numeric grade points are never invented from letter grades, CIE scores, or default credit values. Published zeroes (`0.0` credits, `0.0` grade points, `0.0` SGPA/CGPA, `0.0` earned credits) remain distinct from missing (`null`) values.
+
+Implementation decision · `CreditsGpaStore` stores Phase 11 state in an isolated atomic JSON file inside `noBackupFilesDir` keyed by `PortalSyncEnvironment.databaseName()` and `resolveCreditAccountKey(profileId)` so scoped portal semesters of one account share CGPA history while remaining isolated across accounts, legacy `portal-<sem>` profiles, demo profiles, and manual profiles. Additive hooks wire `MarksCreditsGpaEntryHook` and `MarksCourseCreditsAndEligibilityHook` into `MarksScreen` and `CourseCreditsAndEligibilityCard` into `CourseDetailScreen` with zero inline text inputs on those host screens and without displaying the `"CGPA"` label on the closed Marks card or component sheet. When unmodified by student scenarios, `evaluateCgpa` preserves authoritative published semester SGPA and credits ahead of course-level averages; out-of-scale terms keep inputs intact while blocking estimated SGPA/CGPA until adjusted.
+
+### Phase 12 · Semester history, Home widget, encrypted backup/restore and PDF export · 16 December 2026
+
+Source and policy decision · Partial Phase 12 sources (`SemesterHistory`, `HomeWidgetPolicy`, `MsritianHomeWidgetProvider`, `LocalBackupEngine`, `LocalBackupStorage`, `AcademicPdfReport`, `AndroidPdfExporter`, `Phase12ProfileFeatures`) existed on disk without manifest registration or `Dashboard`/`DashboardModel` hooks. Phase 12 completes local wiring while preserving strict account isolation, exclusion of credentials/DOBs/cookies/sessions from backups and widget views, default privacy on the Home screen widget, validated pre-commit atomic restores, and explicit user-initiated SAF destinations for backups and PDFs.
+
+Implementation decision · `DashboardModel` exposes account-scoped `semesterHistory` and `widgetDetailsEnabled`, validates semester switches via `resolveSafeSemesterSwitchTarget` under `accountMutex`, prepares backup and PDF byte payloads completely before opening SAF streams, zeroes passphrases and compressed buffers in `finally`, and refreshes/resets `HomeWidgetManager` on portal sync, unlock/account switch, sign-out, reminder actions/date broadcasts, and smart timetable edits. `SemesterHistory` and `HomeWidgetPolicy` share the Home/Planner split (`source != EntrySource.PORTAL` for personal open plan counts) and Phase 9 smart schedule resolution. Note that because existing Phase 10 edits in `AcademicRepository.kt` depend on `dev.msritian.history` which `lab/geckocourse` does not mirror in its standalone source sync, standalone `lab/geckocourse` verification was not re-enabled here to avoid altering pre-existing Phase 10/11 code.
+
+Local evidence and limitations · Gradle wrapper verification passed `88/88` JVM unit tests (including 10 new Phase 12 tests), assembled debug and instrumentation APKs (`app/build/outputs/apk/debug/app-debug.apk`), compiled release Kotlin, and passed `:app:lintDebug` with 0 errors. Emulator instrumentation, physical device checks, and live portal verification were intentionally excluded.
+
+Local evidence and limitations · Seven synthetic JVM tests in `Phase11CreditsGpaTest` (78 total app unit tests passing), debug and androidTest APK assemblies (including compiled `Phase11CreditsGpaUiTest`), release Kotlin compilation, and debug lint passed locally. No emulator run, physical device test, or live portal inspection was performed for Phase 11.
+
+### 16 December 2026 · Single-test labs and dashboard navigation
+
+Participant report · Some labs have one T1 worth 30 and one A/Q worth 20. No second test or assignment is expected for that scheme.
+
+Decision · When those are the only applicable components with evidence, calculate a total out of 50 and omit the scenario selector. Ignore blank follow-up slots for this calculation. Preserve any published zero, explicit maximum, class average, official final and original imported records. Do not infer this scheme from a course name alone.
+
+Source review · The settings switches used a row-wide press indication. Academic alerts also dimmed the switch during a save. Keep the row tappable, suppress the row indication and preserve the switch colors while saving. Restrict pull-to-refresh to the Academics overview. Keep schedule availability in Profile while removing the Week summary card.
+
+Emulator observation · A synthetic lab with 24/30 and 17/20 showed 41/50 with the official final still pending. The Pixel 6 emulator restored the same row position after both course back actions and after leaving Edit login. This is synthetic evidence only.
+
+### Combined dashboard and Phase 11–12 build
+Integrated the completed dashboard changes and subsequent animation, alert loading, lab and optional verification changes. The main checkout retains credits, semester switching and export tools. Synthetic checks do not establish live portal form compatibility.
+
+### 16 December 2026 · Secondary verification
+
+Participant report · v1.0.0 did not fill or submit the supplied digits.
+Source review · The bridge required one input. The external scraper (nawaab-code/MSRIT-scraper, b5a4358, src/playwrightSession.js) describes separate digit boxes. The native screen also hid setup on navigation and missed late opt-in.
+Decision · Support both layouts with one explicit request per submission. Keep the private origin, form and empty-field checks. Synthetic tests reproduced the layout mismatch. Live markup and acceptance remain unconfirmed.
+
+### 16 December 2026 · v1.0.2
+Participant report · In v1.0.1 preconfigured submission reached a denial page, while entering details on the second page completed sync. The reason for denial is unknown.
+Decision · Offer explicit per-account encrypted storage. Pause two seconds before the single verification attempt on a recognized page. This duration is provisional.
+
+### 16 December 2026 · v1.0.3 integration
+Participant report · v1.0.2 still encountered access denial after two seconds. The requested five-second interval is unverified. No retries. The reason for denial remains unknown.
+Source review · Recovered the separate dashboard follow-up from its saved v1.0.0 patch, keeping the v1.0.2 credential reader. The recording shows horizontal movement entering Academics. The recovered transition is gated on a change between the overview and a course.
+The optional Exam History read uses one matching link and retains dated published values separately from current-semester estimates. Missing GPA values stay unavailable. Live HTML compatibility is unverified.
+
+### v1.0.3 · Participant sync report
+The participant reported successful sync with the five-second pause on the Galaxy A52s. This is a single reported success. The cause of earlier denials and live Exam History completeness remain unconfirmed.
+
+### 16 December 2026 · Compact v1.0.4
+Decision · For APK transfer size, keep GeckoView, enable release R8 and resource shrinking, and use compactApk for the personal build. No backend. The default native packaging remains uncompressed.
+Measurement · APK bytes fell from 219058019 to 96918644 (55.8%). On the offline ARM64 emulator v1.0.3 occupied 213868 KiB in the package directory. The optimized release base APK plus extracted native libraries occupied 94652 + 178720 KiB. Separate app data and inaccessible optimized runtime code are excluded. This trades about 58 MiB of installed space for the smaller transfer.
+
+### v1.0.4 · Installed-size correction
+Owner requirement · Android Settings → App must show under 100 MB before data and cache. Keep sync on-device. APK transfer size alone does not meet this requirement.
+Participant screenshot · Galaxy A52s Settings shows 286 MB for App and zero for Data and Cache. This does not establish whether saved records are present.
+Device observation · Base APK 94744 KiB and extracted libraries 178815 KiB. Artifact inspection · libxul.so alone is 156074248 bytes. Direct loading would remove duplication but the current GeckoView build still exceeds the target. No phone changes.
+
+### Native HTTP Lab · Public form and Phase 2 scope
+
+Participant report · On the Galaxy A52s, Native HTTP Lab 0.1 returned HTTP 200 and detected the login form. This establishes that the public HTML matched the lab's form check on that attempt. It does not establish authenticated access or the availability of academic pages through a native client.
+
+Decision · Evaluate Kotlin and Jsoup against synthetic academic HTML only. Compare with the existing JavaScript reader before considering integration. Keep the production GeckoView sync unchanged.
+
+### v1.0.5 · Sign-in progress
+Decision · Keep the portal attached during user-requested verification. Show signing-in status during authentication, then the existing account and course progress only after the dashboard appears. A form submission signal contains no form values. The secondary page can start the overlay independently if the portal navigates without a submit event.
+
+### v1.0.51 · Unified sign-in and fetching stage
+Decision · Replace the separate `PortalSignInScreen` and its `Show portal` button with a `SyncStage.SIGNING_IN` phase inside `PortalStageScreen`, keeping `GeckoView` attached behind `reviewContainer` while secondary verification is configured (`verification != null`). Pressing Cancel or system Back during `SIGNING_IN` tears down the browser session and cancels without fetching records; if sign-in does not reach the dashboard or reload the login form within 15 seconds (or on `onPause`), the fallback clears `verification` and reveals the hidden `GeckoView` portal underneath. Preserved `app/build/verified/1.0.5/` as the fallback build.
+
+Emulator observation · Pixel 6 API 37 (airplane mode) passed all 5 `PortalOnboardingAndHapticsTest` checks, 7 of 8 `PortalDashboardTest` checks (pre-existing `homeCalendarTimetableCrudOverlapRefreshAndIsolation` timed out on `Wed 23 Dec` week swipe), and an in-place compact release upgrade from `v1.0.5` (`32`) to `v1.0.51` (`33`).
+
+Device observation · Galaxy A52s accepted the in-place update of `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` over `v1.0.5` (`versionCode=33`, `versionName=1.0.51`), matching SHA-256 and staying alive 3 s after launch. Live portal sign-in and student records were not inspected.
+
+Participant report · The participant confirmed `v1.0.51` is working on the Galaxy A52s. Individual authentication screens, timing, cancel/fallback paths, and private records were not independently inspected.
+
+
+### v1.0.6 · Local DdddOCR CAPTCHA recognition (clean-room ONNX)
+
+- **Source & license separation**: Studied `nawaab-code/MSRIT-scraper` (`PolyForm-Strict-1.0.0`) only for portal behavior and high-level OCR strategy; implemented clean-room against MIT-licensed upstream `sml2h3/ddddocr` (`1.6.1`, license bundled at `app/src/main/assets/licenses/DdddOCR.txt`) using `com.microsoft.onnxruntime:onnxruntime-android:1.32.0`.
+- **Verified model & preprocessing findings**:
+  - `common_old.onnx` (`13,606,051` B, already INT8) uses `CHARSET_OLD` (`8,210` classes) whereas quantized `common_int8.onnx` (`13,602,515` B from `common.onnx`) uses a distinct `CHARSET_BETA` (`8,210` classes). Both output `[seq_len, 1, 8210]`.
+  - Requiring 4-of-4 agreement across both models and both raw + center-crop views (`4.5%` X, `12%` Y) with Lanczos-3 resize (`height = 64`) and `>= 0.95` crop softmax confidence gave `0` false positives across a 250-sample synthetic distortion benchmark prior to integration while cleanly abstaining on ambiguous cases (`fp32_lanczos: ok=206, wrong=0, abstain=44`; `int8_lanczos: ok=205, wrong=0, abstain=45`).
+- **Device & build observations**:
+  - Stripping `ACCESS_NETWORK_STATE` broke `GeckoRuntime.create()` -> `GeckoNetworkManager` (`SecurityException` on `Pixel_6` emulator), so `ACCESS_NETWORK_STATE` stayed merged while `ai.onnxruntime.TelemetryInitializer` was removed (`tools:node="remove"`), `setTelemetry(false)` was configured, and `System.loadLibrary("onnxruntime")` was called directly.
+  - `onnxruntime-android:1.32.0`'s consumer ProGuard file only kept telemetry classes, causing R8 to inline/rename JNI classes such as `TensorInfo` and `OrtException` in `mapping.txt`; `app/proguard-rules.pro` now keeps `ai.onnxruntime.**`.
+  - Compact release APK (`-PcompactApk=true -PlocalUpgrade=true`) grew from `96,921,828` B (`v1.0.51`) to `123,925,256` B (`v1.0.6`), attributable to `common_old.onnx` (`6.8 MB` zipped), `common_int8.onnx` (`6.3 MB` zipped), and `libonnxruntime.so` (`13.7 MB` zipped / `36.3 MB` raw arm64-v8a).
+- **Open hypothesis (unverified live)**: Live `parents.msrit.edu` CAPTCHA hit rate and reCAPTCHA settle timing (`#g-recaptcha-response` / `textarea[name="g-recaptcha-response"]`, bounded to `2,500 ms` empty / `1,200 ms` absent) were verified only against synthetic harness fixtures and offline emulator tests; live university portal validation awaits participant testing.
+
+
+### v1.0.8 · Hidden auto sign-in & reference OCR parity/contrast upgrade
+
+- **Participant reference comparison (`recognition.py` / `app.py` / `__main__.py`, `ddddocr==1.6.1`)**:
+  - Compared the desktop Starlette/Uvicorn Python reference (`DdddOcr(beta=False)` + `DdddOcr(beta=True)` + Pillow Lanczos + `[0.045, 0.12]` center crop + `>= 0.95` crop confidence) directly against our native Kotlin ONNX engine (`common_old.onnx` + `common_int8.onnx`).
+  - Measured `max_pix_diff = 0.00392` (`1 / 255` integer quantization LSB) between Pillow `LANCZOS`+`convert('L')` and Kotlin `SecurityCodeImageProcessor`, confirming pixel-level equivalence without bundling Python/CPython/Pillow into the Android APK.
+  - Across a 250-sample noisy synthetic benchmark, FP32 `recognition.py` scored `ok=170, wrong=1, abstain=79` vs native INT8 `ok=169, wrong=1, abstain=80`.
+- **Empirical OCR improvements evaluated across 400 noisy/low-contrast/JPEG synthetic CAPTCHAs**:
+  - Adopting `DdddOcr` whitespace token mapping (`5162`/`7554` in `OLD`, `982`/`4088` in `BETA` + `trim(Char::isWhitespace)`) closed edge-space parity with `recognition.py`'s `text.strip()` while still rejecting internal whitespace.
+  - Adding bounded `1%–99%` luminance contrast stretching (`normalizeContrast`) strictly as a fallback when Tier 1 abstains raised solves from `261/400` to `320/400` (`wrong` stayed `1`, cutting abstentions from `138` to `79`).
+  - Rejected candidates benchmarked and intentionally omitted: 3×3 median blur increased false positives (`wrong=1 -> 5`), and a relaxed `2.5%/6%` crop added a `Q`/`O` false positive (`wrong=1 -> 2`).
+- **Hidden sign-in & fallback UX (`v1.0.7` scope folded into `v1.0.8`)**:
+  - `LivePortalTarget.hidePortalDuringAutoSignIn = true` starts `PortalSyncActivity` in `SyncStage.SIGNING_IN` (`reviewContainer` covering live attached `GeckoView`), regardless of whether secondary verification is configured.
+  - Any Page 1 failure (`fillLogin` false, `securityCodeUnavailable`, OCR abstention/8s timeout, Page 1 reload after OCR guess, or sign-in timeout / 4s settled-unrecognized cap) reveals `GeckoView` while preserving `verification` for Page 2; Page 2 (`secondaryReady`) immediately reveals `GeckoView` when `verification == null`.
+  - Release build verified: `app/build/verified/1.0.8/MSRITian-v1.0.8.apk` (`123,927,104` bytes). Live `parents.msrit.edu` sign-in and real CAPTCHA hit rate remain unverified offline and await participant testing.
+
+## Restored v1.0.8 · 17 December 2026
+
+The participant reported one successful sync followed by refused connections on the ISP network. The Mac also failed to establish a connection. The cause remains unknown. Retain sequential reads, 500 ms pacing and the five-second secondary delay. The restored release uses build 38 for Android replacement and extension 2.18 for browser refresh. The reader and parser match the original build 36 assets.

@@ -529,6 +529,167 @@ class Phase3CoursesUiTest {
     }
 
     @Test
+    fun profileSettingsCalendarAndSectionGestures() {
+        val dbName = "test-sections.db"
+        PortalSyncEnvironment.configureTestEnvironment(dbName) {
+            error("Offline test must not launch browser sync")
+        }
+        fun reset() {
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(dbName)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        }
+        reset()
+
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ002", LocalDate.of(2000, 5, 5))
+        val profileId = "portal-${account.id}-4"
+        val profile = Profile(profileId, "Mira Example", 4, branch = "EI")
+        val repo = DashboardModel.sharedRepository(app)
+
+        runBlocking {
+            repo.savePortalBatch(
+                AcademicBatch(
+                    profile = profile,
+                    courses = (1..10).map { index ->
+                        val code = "GEN${100 + index}"
+                        val id = courseKey(profileId, code)
+                        val lab = index == 1
+                        CourseSnapshot(
+                            Course(
+                                id = id, profileId = profileId, code = code,
+                                name = if (lab) "Synthetic Lab" else "General Subject $index",
+                                type = if (lab) CourseType.LAB else CourseType.THEORY,
+                                present = 18, absent = 2, conducted = 20, reportedPercent = 90.0,
+                            ),
+                            assessments = if (lab) listOf(
+                                Assessment(id, "t1", "T 1", "Test", Publication.PUBLISHED, 24.0, 30.0),
+                                Assessment(id, "aq1", "A/Q 1", "Quiz", Publication.PUBLISHED, 17.0, 20.0),
+                                Assessment(id, "t2", "T 2", "Test", Publication.UNAVAILABLE),
+                                Assessment(id, "aq2", "A/Q 2", "Quiz", Publication.UNAVAILABLE),
+                            ) else emptyList(),
+                        )
+                    },
+                ),
+                System.currentTimeMillis(),
+            )
+        }
+
+        val activity = launch()
+        try {
+            awaitLabel("Welcome back")
+            fun swipe(left: Boolean) {
+                runner.uiAutomation.waitForIdle(300, 5000)
+                val display = app.resources.displayMetrics
+                val from = (display.widthPixels * .75f).toInt()
+                val to = display.widthPixels - from
+                val y = (display.heightPixels * .19f).toInt()
+                val path = if (left) "$from $y $to $y" else "$to $y $from $y"
+                runner.uiAutomation.executeShellCommand("input swipe $path 240").use {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                }
+            }
+            fun visibleTop(label: String): Int {
+                // Poll without ACTION_SHOW_ON_SCREEN, which would hide lost scroll positions.
+                runner.waitForIdleSync()
+                runner.uiAutomation.waitForIdle(400, 5000)
+                val deadline = SystemClock.elapsedRealtime() + 5000
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    runner.uiAutomation.clearCache()
+                    val node = findNodes { it.isVisibleToUser && it.text?.toString() == label }.firstOrNull()
+                    if (node != null) {
+                        return android.graphics.Rect().also { node.getBoundsInScreen(it) }.top
+                    }
+                    SystemClock.sleep(100)
+                }
+                error("Expected $label in the same viewport")
+            }
+            click("Month")
+            awaitLabel("Next month")
+            click("Week")
+            click("Profile")
+            awaitLabel("EI Semester 4")
+            assertNoLabel("Date of birth")
+            assertNoLabel("Edit login")
+            click("Settings")
+            awaitLabel("Academic alerts")
+            assertNoLabel("Semester history")
+            click("About Academic alerts")
+            val explanation = "Get notified when a refresh finds new or corrected marks or attendance for this account."
+            awaitLabel(explanation)
+            SystemClock.sleep(5200)
+            assertNoLabel(explanation)
+            click("Export PDF report")
+            click("About Include USN on PDF")
+            awaitLabel("DOB and login details are never included.")
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click(app.getString(R.string.portal_entry_close))
+            awaitLabel("Edit login")
+            val editTop = visibleTop("Edit login")
+            click("Edit login")
+            awaitLabel(app.getString(R.string.onboarding_edit_title))
+            click(app.getString(R.string.onboarding_back))
+            assertEquals(editTop, visibleTop("Edit login"))
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitLabel("EI Semester 4")
+            click("Academics")
+            awaitLabel("Attendance by subject")
+            swipe(true)
+            awaitLabel("Final CIE by subject")
+            click("Synthetic Lab")
+            awaitLabel("Target calculator")
+            awaitLabel("40/50")
+            assertNoLabel("Avg 2 tests")
+            assertNoLabel("Sum")
+            assertNoLabel("T 2")
+            assertNoLabel("A/Q 2")
+            click("Done")
+            awaitLabel("Final CIE by subject")
+            swipe(false)
+            awaitLabel("Attendance by subject")
+            val last = "General Subject 10"
+            awaitLabel(last)
+            val courseTop = visibleTop(last)
+            repeat(2) { turn ->
+                click(last)
+                awaitLabel("Back to courses")
+                runner.uiAutomation.waitForIdle(400, 5000)
+                if (turn == 0) click("Back to courses")
+                else runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                // During the slide the outgoing title carries the same text as the course row.
+                val deadline = SystemClock.elapsedRealtime() + 5000
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    runner.uiAutomation.clearCache()
+                    if (findNodes { it.contentDescription?.toString() == "Back to courses" }.isEmpty()) break
+                    SystemClock.sleep(100)
+                }
+                assertEquals("Back path $turn", courseTop, visibleTop(last))
+            }
+            click("Planner")
+            awaitLabel("Your agenda is clear")
+            swipe(true)
+            awaitLabel("No weekly classes yet.")
+            swipe(false)
+            awaitLabel("Your agenda is clear")
+            click("Archive")
+            awaitLabel("No archived items")
+            click("Back")
+            click("Add item")
+            awaitLabel("New item")
+            click("Today")
+            awaitLabel("Set date")
+            click("Set date")
+            awaitLabel("New item")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            reset()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
     fun plannerAgendaHomeAndWeekPersistOffline() {
         val dbName = "test-planner.db"
         PortalSyncEnvironment.configureTestEnvironment(dbName) {
@@ -586,8 +747,9 @@ class Phase3CoursesUiTest {
             awaitLabel("Revision")
             awaitLabelContaining("Exam · GEN101 · Today")
             click("Home")
-            awaitLabel("Revision")
-            click("Revision")
+            awaitLabel("Welcome back")
+            assertNoLabel("Revision")
+            click("Planner")
             awaitLabel("Agenda")
             click("Revision")
             awaitLabel("Edit item")
@@ -598,16 +760,21 @@ class Phase3CoursesUiTest {
             runner.waitForIdleSync()
             DashboardModel.closeSharedDatabase()
             activity = launch()
-            awaitLabel("Final revision")
+            awaitLabel("Welcome back")
             click("Planner")
+            awaitLabel("Final revision")
             clickByContentDescriptionPrefix("Complete Final revision")
             awaitLabel("Your agenda is clear")
-            click("Done")
+            click("Archive")
+            awaitLabel("Final revision")
+            click("Unarchive Final revision")
+            awaitLabel("No archived items")
+            click("Back")
             awaitLabel("Final revision")
             click("Final revision")
             click("Delete item")
             click("Delete")
-            awaitLabel("Nothing completed yet")
+            awaitLabel("Your agenda is clear")
             click("Week")
             awaitLabel("No weekly classes yet.")
             click("Add class")

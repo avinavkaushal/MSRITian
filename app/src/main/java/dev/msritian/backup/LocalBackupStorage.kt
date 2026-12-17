@@ -24,15 +24,14 @@ import java.time.LocalDate
 import java.util.Locale
 
 internal object LocalBackupStorage {
-    suspend fun exportAccountBackup(
+    suspend fun sealAccountBackup(
         database: AcademicDatabase,
         accountId: String,
         accountUsn: String,
         activeProfileId: String?,
         passphrase: CharArray,
         clock: Clock,
-        output: OutputStream,
-    ): BackupExportSummary {
+    ): Pair<ByteArray, BackupExportSummary> {
         val dao = database.academicDao()
         val semesters = database.withTransaction {
             val allProfiles = dao.findAllProfiles()
@@ -57,7 +56,7 @@ internal object LocalBackupStorage {
             }
         }
         val today = LocalDate.now(clock)
-        val (bytes, summary) = LocalBackupEngine.sealEncryptedBackup(
+        return LocalBackupEngine.sealEncryptedBackup(
             accountId = accountId,
             accountUsn = accountUsn,
             activeProfileId = activeProfileId,
@@ -65,6 +64,25 @@ internal object LocalBackupStorage {
             passphrase = passphrase,
             exportedAtMillis = clock.millis(),
             today = today,
+        )
+    }
+
+    suspend fun exportAccountBackup(
+        database: AcademicDatabase,
+        accountId: String,
+        accountUsn: String,
+        activeProfileId: String?,
+        passphrase: CharArray,
+        clock: Clock,
+        output: OutputStream,
+    ): BackupExportSummary {
+        val (bytes, summary) = sealAccountBackup(
+            database = database,
+            accountId = accountId,
+            accountUsn = accountUsn,
+            activeProfileId = activeProfileId,
+            passphrase = passphrase,
+            clock = clock,
         )
         output.write(bytes)
         output.flush()
@@ -116,13 +134,13 @@ internal object LocalBackupStorage {
                 }
 
                 val existingTimetable = dao.findTimetableForProfile(profileId).toMutableList()
-                val existingTtById = existingTimetable.associateBy { it.id }
+                val seenTtIds = existingTimetable.mapTo(HashSet()) { it.id }
                 val toInsertTimetable = mutableListOf<TimetableEntry>()
 
                 for (entry in sem.timetable) {
                     val candidateId = resolveSafeTimetableId(dao, profileId, entry.id)
                     val candidate = if (candidateId == entry.id) entry else entry.copy(id = candidateId)
-                    if (existingTtById.containsKey(candidate.id)) {
+                    if (!seenTtIds.add(candidate.id)) {
                         continue
                     }
                     if (candidate.source == EntrySource.MANUAL) {
@@ -261,9 +279,14 @@ internal object LocalBackupStorage {
         }
 
         val mergedCourse = if (preferBackup) {
+            val mergedMaxCie = when {
+                incoming.course.finalCie != null -> incoming.course.maxCie
+                existing.course.finalCie != null -> existing.course.maxCie ?: incoming.course.maxCie
+                else -> incoming.course.maxCie ?: existing.course.maxCie
+            }
             incoming.course.copy(
                 finalCie = incoming.course.finalCie ?: existing.course.finalCie,
-                maxCie = if (incoming.course.finalCie != null) incoming.course.maxCie else (incoming.course.maxCie ?: existing.course.maxCie),
+                maxCie = mergedMaxCie,
                 sourceDate = incoming.course.sourceDate ?: existing.course.sourceDate,
             )
         } else {

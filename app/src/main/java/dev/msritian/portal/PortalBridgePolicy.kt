@@ -43,6 +43,10 @@ object PortalBridgePolicy {
     )
     private val TITLE_PREFIX_REGEX = Regex("^(?:dr|prof)\\.?\\s+", RegexOption.IGNORE_CASE)
     private val SALT_RANDOM = SecureRandom()
+    private val SECURITY_CODE_REGEX = Regex("[A-Za-z0-9]{5}")
+    private val SECURITY_CODE_ENVELOPE_KEYS = setOf(
+        "type", "inIncognitoContext", "isTopWindow", "image", "mime",
+    )
     private val BLOCKED_PAYLOAD_KEYS = setOf(
         "cookie", "cookies", "header", "headers", "password", "usn", "dob", "captcha", "token",
     )
@@ -89,6 +93,7 @@ object PortalBridgePolicy {
     interface SessionTarget {
         val initialUrl: String
         val allowInsecureConnections: Int
+        val hidePortalDuringAutoSignIn: Boolean get() = false
 
         fun isAllowedTopLevelLoad(
             candidateUri: String?,
@@ -107,6 +112,7 @@ object PortalBridgePolicy {
     object LivePortalTarget : SessionTarget {
         override val initialUrl: String = LIVE_PORTAL_URL
         override val allowInsecureConnections: Int = GeckoRuntimeSettings.HTTPS_ONLY
+        override val hidePortalDuringAutoSignIn: Boolean = true
 
         override fun isAllowedTopLevelLoad(
             candidateUri: String?,
@@ -256,6 +262,20 @@ object PortalBridgePolicy {
 
     fun hasDisallowedEnvelopeKey(keys: Iterable<String>): Boolean =
         keys.any { it.lowercase(Locale.ROOT) in BLOCKED_PAYLOAD_KEYS }
+
+    fun isValidSecurityCode(code: String?): Boolean =
+        code != null && SECURITY_CODE_REGEX.matches(code)
+
+    fun isValidSecurityCodeImagePayload(
+        keys: Iterable<String>,
+        image: String?,
+        mime: String?,
+    ): Boolean {
+        val keyList = keys.toList()
+        if (keyList.any { it !in SECURITY_CODE_ENVELOPE_KEYS }) return false
+        if (mime !in SecurityCodeImageProcessor.SUPPORTED_MIMES) return false
+        return image != null && image.length in 1..SecurityCodeImageProcessor.MAX_ENCODED_IMAGE_CHARS
+    }
 
     fun isLiveAutofillAllowed(
         sessionTarget: SessionTarget,

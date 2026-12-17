@@ -7,6 +7,9 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.widget.RemoteViews
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -14,6 +17,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.withTransaction
 import dev.msritian.MainActivity
 import dev.msritian.R
+import dev.msritian.data.SmartTimetableOverride
+import dev.msritian.data.SmartTimetableStore
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.DashboardModel
@@ -95,6 +100,13 @@ internal object HomeWidgetManager {
             }
         }
 
+        val activeId = activeProfileForAccount(visibleProfilesForAccount(profiles, account.id), selectedProfileId)?.id
+        val overrides: List<SmartTimetableOverride> = if (activeId != null) {
+            SmartTimetableStore.loadOverrides(prefs, activeId)
+        } else {
+            emptyList()
+        }
+
         val clock = PortalSyncEnvironment.clock()
         return buildHomeWidgetSnapshot(
             accountId = account.id,
@@ -107,6 +119,7 @@ internal object HomeWidgetManager {
             plans = plans,
             today = LocalDate.now(clock),
             now = LocalDateTime.now(clock),
+            overrides = overrides,
         )
     }
 
@@ -159,15 +172,41 @@ internal object HomeWidgetManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return RemoteViews(context.packageName, R.layout.msritian_home_widget).apply {
-            setTextViewText(R.id.widget_header, display.headerLabel)
-            setTextViewText(R.id.widget_badge, display.badgeText)
-            setTextViewText(R.id.widget_primary, display.primaryText)
-            setTextViewText(R.id.widget_secondary, display.secondaryText)
-            setTextViewText(R.id.widget_footer, display.footerText)
+        return summaryViews(context, display).apply {
             setOnClickPendingIntent(R.id.widget_root, openPending)
             setOnClickPendingIntent(R.id.widget_refresh_button, refreshPending)
         }
+    }
+
+    internal fun summaryViews(context: Context, display: HomeWidgetDisplayModel) =
+        RemoteViews(context.packageName, R.layout.msritian_home_widget).apply {
+            setTextViewText(R.id.widget_header, display.headerLabel)
+            setTextViewText(R.id.widget_badge, display.badgeText)
+            setTextViewText(R.id.widget_primary, display.schedule ?: display.primaryText)
+            setTextViewText(R.id.widget_secondary, display.attention ?: display.secondaryText)
+            setTextViewText(R.id.widget_footer, display.plans ?: display.footerText)
+            val visible = display.schedule != null
+            setViewVisibility(R.id.widget_meter, if (visible) android.view.View.VISIBLE else android.view.View.GONE)
+            setTextViewText(R.id.widget_percent, if (visible) display.primaryText else "")
+            setContentDescription(R.id.widget_percent, if (visible) "Attendance ${display.primaryText}" else "")
+            setImageViewBitmap(R.id.widget_ring, if (visible) attendanceRing(context, display.attendance) else null)
+        }
+
+    private fun attendanceRing(context: Context, percent: Double?): Bitmap {
+        val bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = 17f
+            color = context.getColor(R.color.widget_border)
+        }
+        canvas.drawCircle(120f, 120f, 108f, pen)
+        if (percent != null && percent > 0) {
+            pen.color = context.getColor(R.color.widget_accent)
+            canvas.drawArc(12f, 12f, 228f, 228f, -90f, percent.coerceAtMost(100.0).toFloat() * 3.6f, false, pen)
+        }
+        return bitmap
     }
 
     fun canRequestPin(context: Context): Boolean {

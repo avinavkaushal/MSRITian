@@ -58,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
+import dev.msritian.credits.CourseCreditsAndEligibilityCard
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.AttendanceEligibilityReason
 import dev.msritian.data.AttendanceSlot
@@ -170,6 +171,8 @@ internal fun CourseDetailScreen(
     )
 
     CourseSimulationsSection(partition = partition)
+
+    CourseCreditsAndEligibilityCard(snapshot = snapshot)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -844,7 +847,7 @@ private fun SessionSlotRow(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
     val colors = MsritianTheme.colors
@@ -1070,19 +1073,23 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val sliderColors = SliderDefaults.colors(
+                thumbColor = colors.accent,
+                activeTrackColor = colors.accent,
+                inactiveTrackColor = colors.border,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            )
             Slider(
                 value = personalGoal.toFloat().coerceIn(sliderMin.toFloat(), 100f),
                 onValueChange = { raw ->
                     personalGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
                 },
                 valueRange = sliderMin.toFloat()..100f,
-                colors = SliderDefaults.colors(
-                    thumbColor = colors.accent,
-                    activeTrackColor = colors.accent,
-                    inactiveTrackColor = colors.border,
-                    activeTickColor = Color.Transparent,
-                    inactiveTickColor = Color.Transparent,
-                ),
+                colors = sliderColors,
+                track = { slider ->
+                    SliderDefaults.Track(sliderState = slider, colors = sliderColors, drawStopIndicator = null)
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("goal_slider")
@@ -1383,7 +1390,7 @@ private fun WhatIfStepperRow(
 }
 
 @Composable
-private fun BackChevronGlyph(tint: Color, modifier: Modifier = Modifier) {
+internal fun BackChevronGlyph(tint: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val stroke = 1.9.dp.toPx()
         val path = Path().apply {

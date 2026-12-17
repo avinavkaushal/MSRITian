@@ -431,4 +431,62 @@ class HomeDomainTest {
         // Portal entry does not block saving a manual weekly slot
         assertNull(findTimetableOverlap(manualWeekly.copy(startMinute = 540, endMinute = 595), listOf(portalMono)))
     }
+
+    @Test
+    fun coeHolidayAndPortalScheduleFeedSmartIndexAndPauseClassesOnListedDateOnly() {
+        val cs = Course(courseKey(profileId, "24CS31"), profileId, "24CS31", "Sample Course", CourseType.THEORY)
+        val coursesById = mapOf(cs.id to cs)
+        val monThisWeek = LocalDate.of(2026, 9, 7)
+        val tueThisWeek = LocalDate.of(2026, 9, 8)
+        val tueNextWeek = LocalDate.of(2026, 9, 15)
+
+        val portalTue = TimetableEntry(
+            id = portalTimetableEntryId(profileId, "24CS31", 2, 540, 650, tueThisWeek.toString(), null),
+            profileId = profileId,
+            courseId = cs.id,
+            dayOfWeek = 2,
+            startMinute = 540,
+            endMinute = 650,
+            room = "ESB 204",
+            source = EntrySource.PORTAL,
+            date = tueThisWeek.toString(),
+        )
+        val holidayEvt = PlanItem(
+            profileId = profileId,
+            id = portalPlanItemId("$profileId|holiday|2026-09-08"),
+            kind = PlanKind.HOLIDAY,
+            title = "Sample Holiday",
+            date = tueThisWeek.toString(),
+            source = EntrySource.PORTAL,
+        )
+        val examEvt = PlanItem(
+            profileId = profileId,
+            id = portalPlanItemId("$profileId|exam|2026-09-10"),
+            kind = PlanKind.EXAM,
+            title = "Minor-Exam I",
+            date = "2026-09-10",
+            source = EntrySource.PORTAL,
+        )
+
+        val index = buildSmartTimetableIndex(
+            entries = listOf(portalTue),
+            coursesById = coursesById,
+            plans = listOf(holidayEvt, examEvt),
+            overrides = emptyList(),
+            profileId = profileId,
+        )
+        val holidayDay = resolveSmartDaySchedule(tueThisWeek, LocalDateTime.of(2026, 9, 8, 8, 0), index)
+        assertTrue(holidayDay.isHoliday)
+        assertTrue(holidayDay.activeClasses.isEmpty())
+        assertEquals(listOf(portalTue.id), holidayDay.pausedForHoliday.map { it.entry.id })
+
+        // Future non-imported week does not inherit dated portal entries
+        val futureDay = resolveSmartDaySchedule(tueNextWeek, LocalDateTime.of(2026, 9, 8, 8, 0), index)
+        assertFalse(futureDay.isHoliday)
+        assertTrue(futureDay.activeClasses.isEmpty())
+        assertFalse(index.hasActiveClasses(monThisWeek))
+        assertFalse(index.hasActiveClasses(tueNextWeek))
+        assertTrue(index.hasPendingPlans(tueThisWeek))
+        assertTrue(index.hasPendingPlans(LocalDate.of(2026, 9, 10)))
+    }
 }
