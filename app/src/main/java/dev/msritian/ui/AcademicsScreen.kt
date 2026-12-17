@@ -202,7 +202,6 @@ internal fun AcademicsOverviewScreen(
     state: DashboardState,
     busy: Boolean,
     error: String?,
-    syncStatusMessage: String?,
     section: AcademicsSection,
     filter: CoursesFilter,
     homeAttendanceTarget: Int? = null,
@@ -234,12 +233,6 @@ internal fun AcademicsOverviewScreen(
             Text(error)
         }
     }
-    syncStatusMessage?.let { msg ->
-        NoticeBanner(tone = NoticeTone.ACCENT, announcePolitely = false) {
-            Text(msg)
-        }
-    }
-
     if (active == null) {
         GroupedCard {
             Text(

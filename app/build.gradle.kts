@@ -27,10 +27,24 @@ android {
         applicationId = "dev.acadence.sessioncheck"
         minSdk = 34
         targetSdk = 34
-        versionCode = 26
-        versionName = "0.14.2"
+        versionCode = 38
+        versionName = "1.0.8"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            // Explicit local upgrades only. Normal release builds remain unsigned.
+            if (providers.gradleProperty("localUpgrade").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
+            }
+        }
     }
     packaging {
         dex.useLegacyPackaging = true
@@ -101,6 +115,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.datastore:datastore-preferences:1.2.1")
     implementation("org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261204170453")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

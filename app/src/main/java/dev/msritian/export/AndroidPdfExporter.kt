@@ -11,6 +11,7 @@ import android.text.TextPaint
 import androidx.room.withTransaction
 import dev.msritian.data.AcademicDatabase
 import dev.msritian.ui.belongsToAccount
+import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.time.Clock
 import java.time.LocalDate
@@ -35,15 +36,14 @@ internal object AndroidPdfExporter {
     private const val BORDER_COLOR = 0xFFE4E4E7.toInt()
     private const val CARD_BG_COLOR = 0xFFFAFAFA.toInt()
 
-    suspend fun exportSemesterPdf(
+    suspend fun buildAndRenderSemesterPdfBytes(
         database: AcademicDatabase,
         accountId: String,
         accountUsn: String?,
         profileId: String,
         options: PdfReportOptions,
         clock: Clock,
-        output: OutputStream,
-    ): PdfExportSummary {
+    ): Pair<ByteArray, PdfExportSummary> {
         val dao = database.academicDao()
         val (profile, snapshots) = database.withTransaction {
             val prof = requireNotNull(dao.findProfile(profileId)) { "Selected semester was not found." }
@@ -65,12 +65,35 @@ internal object AndroidPdfExporter {
             zoneId = clock.zone,
             options = options,
         )
-        val pageCount = writePdfToStream(report, output)
-        return PdfExportSummary(
+        val buffer = ByteArrayOutputStream()
+        val pageCount = writePdfToStream(report, buffer)
+        return buffer.toByteArray() to PdfExportSummary(
             semester = profile.semester,
             courseCount = report.courses.size,
             pageCount = pageCount,
         )
+    }
+
+    suspend fun exportSemesterPdf(
+        database: AcademicDatabase,
+        accountId: String,
+        accountUsn: String?,
+        profileId: String,
+        options: PdfReportOptions,
+        clock: Clock,
+        output: OutputStream,
+    ): PdfExportSummary {
+        val (bytes, summary) = buildAndRenderSemesterPdfBytes(
+            database = database,
+            accountId = accountId,
+            accountUsn = accountUsn,
+            profileId = profileId,
+            options = options,
+            clock = clock,
+        )
+        output.write(bytes)
+        output.flush()
+        return summary
     }
 
     internal fun writePdfToStream(report: PdfReportDocument, output: OutputStream): Int {
@@ -123,6 +146,11 @@ internal object AndroidPdfExporter {
         private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = BORDER_COLOR
             strokeWidth = 1f
+        }
+        private val cardBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = BORDER_COLOR
+            strokeWidth = 1f
+            style = Paint.Style.STROKE
         }
         private val cardBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = CARD_BG_COLOR
@@ -205,10 +233,20 @@ internal object AndroidPdfExporter {
         }
 
         private fun drawOverallSummaryBlock() {
-            ensureSpace(64f)
+            val headlineLayout = buildLayout(
+                "Overall attendance: ${report.overallPercentText}",
+                h2Paint,
+                CONTENT_WIDTH - 24f,
+            )
+            val detailLayout = buildLayout(
+                "${report.overallCoverageText} · ${report.belowTargetText}",
+                mutedPaint,
+                CONTENT_WIDTH - 24f,
+            )
+            val boxHeight = maxOf(54f, 12f + headlineLayout.height + 5f + detailLayout.height + 12f)
+            ensureSpace(boxHeight + 16f)
             val c = requireNotNull(canvas)
             val boxTop = y
-            val boxHeight = 54f
             c.drawRoundRect(
                 MARGIN_X,
                 boxTop,
@@ -225,16 +263,12 @@ internal object AndroidPdfExporter {
                 boxTop + boxHeight,
                 8f,
                 8f,
-                linePaint.apply { style = Paint.Style.STROKE },
+                cardBorderPaint,
             )
-            linePaint.style = Paint.Style.FILL
-            c.drawText("Overall attendance: ${report.overallPercentText}", MARGIN_X + 12f, boxTop + 20f, h2Paint)
-            c.drawText(
-                "${report.overallCoverageText} · ${report.belowTargetText}",
-                MARGIN_X + 12f,
-                boxTop + 39f,
-                mutedPaint,
-            )
+            var innerY = boxTop + 11f
+            headlineLayout.drawAt(c, MARGIN_X + 12f, innerY)
+            innerY += headlineLayout.height + 5f
+            detailLayout.drawAt(c, MARGIN_X + 12f, innerY)
             y = boxTop + boxHeight + 16f
         }
 
@@ -278,14 +312,25 @@ internal object AndroidPdfExporter {
                     val left = item.label
                     val right = listOfNotNull(item.scoreText, item.classAverageText).joinToString(" · ")
                     val rW = bodyPaint.measureText(right)
-                    val leftWidth = (CONTENT_WIDTH - 10f - rW - 12f).coerceAtLeast(120f)
-                    val leftLayout = buildLayout(left, bodyPaint, leftWidth)
-                    val rowHeight = maxOf(16f, leftLayout.height + 3f)
-                    ensureSpace(rowHeight + 2f)
-                    val cNow = requireNotNull(canvas)
-                    leftLayout.drawAt(cNow, MARGIN_X + 10f, y)
-                    cNow.drawText(right, PAGE_WIDTH - MARGIN_X - rW, y + 11f, bodyPaint)
-                    y += rowHeight
+                    if (rW > CONTENT_WIDTH * 0.52f) {
+                        val leftLayout = buildLayout(left, bodyPaint, CONTENT_WIDTH - 10f)
+                        val rightLayout = buildLayout(right, mutedPaint, CONTENT_WIDTH - 10f)
+                        val rowHeight = leftLayout.height + rightLayout.height + 5f
+                        ensureSpace(rowHeight + 2f)
+                        val cNow = requireNotNull(canvas)
+                        leftLayout.drawAt(cNow, MARGIN_X + 10f, y)
+                        rightLayout.drawAt(cNow, MARGIN_X + 10f, y + leftLayout.height + 2f)
+                        y += rowHeight
+                    } else {
+                        val leftWidth = (CONTENT_WIDTH - 10f - rW - 12f).coerceAtLeast(120f)
+                        val leftLayout = buildLayout(left, bodyPaint, leftWidth)
+                        val rowHeight = maxOf(16f, leftLayout.height + 3f)
+                        ensureSpace(rowHeight + 2f)
+                        val cNow = requireNotNull(canvas)
+                        leftLayout.drawAt(cNow, MARGIN_X + 10f, y)
+                        cNow.drawText(right, PAGE_WIDTH - MARGIN_X - rW, y + 11f, bodyPaint)
+                        y += rowHeight
+                    }
                 }
             }
             y += 8f

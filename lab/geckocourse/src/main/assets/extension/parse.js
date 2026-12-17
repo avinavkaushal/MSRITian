@@ -148,7 +148,14 @@ const CourseParser = (() => {
     if (knownCodes.has(upper)) return upper;
     const matches = new Set();
     for (const token of upper.matchAll(/[A-Z0-9][A-Z0-9./_-]{0,23}/g)) {
-      if (knownCodes.has(token[0])) matches.add(token[0]);
+      const tok = token[0];
+      if (knownCodes.has(tok)) {
+        matches.add(tok);
+      } else if (tok.includes("/")) {
+        for (const segment of tok.split("/")) {
+          if (segment && knownCodes.has(segment)) matches.add(segment);
+        }
+      }
     }
     return matches.size === 1 ? [...matches][0] : null;
   }
@@ -232,7 +239,12 @@ const CourseParser = (() => {
     if (!children) return node.textContent ?? "";
     const block = /^(?:DIV|P|LI|UL|OL|H[1-6]|TR|TD|TH|TABLE|SECTION|HEADER|FOOTER|ASIDE|ARTICLE|DL|DT|DD)$/.test(tag);
     let out = block ? "\n" : "";
-    for (const child of children) out += domLinesRespectingVisibility(child, skippedTables);
+    for (const child of children) {
+      const part = domLinesRespectingVisibility(child, skippedTables);
+      // Adjacent badges often have no whitespace text node between them.
+      if (child.tagName === "SPAN" && /\S$/.test(out) && /^\S/.test(part)) out += " ";
+      out += part;
+    }
     if (block) out += "\n";
     return out;
   }
@@ -291,13 +303,16 @@ const CourseParser = (() => {
     const foundBranches = new Set();
     const foundSections = new Set();
     const headerRegex = /^(?:(?:time\s*[-]?\s*table|class\s+schedule)\s*[:\-–|·\s]*)?(.+?)\bSEM(?:ESTER)?\s*[:\-–.]?\s*0*(\d{1,2})\b(?:\s*[,;|/\-–·\s]+\s*SEC(?:TION)?\s*[:\-–.]?\s*([A-Za-z0-9]{1,8})\b)?(?:\s*[,;|/\-–·.\s]*)?$/i;
-    const semSecOnlyRegex = /\bSEM(?:ESTER)?\s*[:\-–.]?\s*0*(\d{1,2})\b\s*[,;|/\-–·\s]+\s*SEC(?:TION)?\s*[:\-–.]?\s*([A-Za-z0-9]{1,8})\b/i;
+    const ordinalHeaderRegex = /^(?:(?:time\s*[-]?\s*table|class\s+schedule)\s*[:\-–|·\s]*)?(.+?)\b0*(\d{1,2})(?:st|nd|rd|th)\s+SEM(?:ESTER)?\b(?:\s*[,;|/\-–·\s]+\s*SEC(?:TION)?\s*[:\-–.]?\s*([A-Za-z0-9]{1,8})\b)?(?:\s*[,;|/\-–·.\s]*)?$/i;
+    const semSecOnlyRegex = /\b(?:SEM(?:ESTER)?\s*[:\-–.]?\s*0*(\d{1,2})|0*(\d{1,2})(?:st|nd|rd|th)\s+SEM(?:ESTER)?)\b\s*[,;|/\-–·\s]+\s*SEC(?:TION)?\s*[:\-–.]?\s*([A-Za-z0-9]{1,8})\b/i;
+    const standaloneDegreeBranchRegex = /^(?:B\.?\s*E\.?|B\.?\s*TECH\.?|M\.?\s*TECH\.?|B\.?\s*ARCH\.?|M\.?C\.?A\.?|M\.?B\.?A\.?|B\.?\s*C\.?A\.?)\b\.?\s+([A-Za-z0-9& ]{2,24})$/i;
+    const standaloneSemRegex = /^(?:sem(?:ester)?\s*[:\-–.]?\s*0*(\d{1,2})|0*(\d{1,2})(?:st|nd|rd|th)\s+sem(?:ester)?)$/i;
 
     for (const line of lines) {
       if (tryTimeRange(line)) continue;
-      if (/^(?:timetable|time\s*table)\s+(?:mon|tue|wed|thu|fri|sat|sun)/i.test(line)) continue;
+      if (/^(?:timetable|time\s*table)\s+(?:for\s+)?(?:mon|tue|wed|thu|fri|sat|sun)/i.test(line)) continue;
 
-      const fullMatch = line.match(headerRegex);
+      const fullMatch = line.match(headerRegex) ?? line.match(ordinalHeaderRegex);
       if (fullMatch) {
         const prefix = fullMatch[1] ?? "";
         const hasDegreeOrSeparatorOrSec =
@@ -317,10 +332,25 @@ const CourseParser = (() => {
 
       const semSecMatch = line.match(semSecOnlyRegex);
       if (semSecMatch) {
-        const sem = Number(semSecMatch[1]);
+        const sem = Number(semSecMatch[1] ?? semSecMatch[2]);
         if (sem >= 1 && sem <= 12) foundSemesters.add(sem);
-        const sec = normalizeBranchSectionToken(semSecMatch[2], 16);
+        const sec = normalizeBranchSectionToken(semSecMatch[3], 16);
         if (sec) foundSections.add(sec);
+        continue;
+      }
+
+      const standaloneDeg = line.match(standaloneDegreeBranchRegex);
+      if (standaloneDeg) {
+        const branch = stripDegreeAndTimetablePrefix(line);
+        if (branch) foundBranches.add(branch);
+        continue;
+      }
+
+      const standaloneSem = line.match(standaloneSemRegex);
+      if (standaloneSem) {
+        const sem = Number(standaloneSem[1] ?? standaloneSem[2]);
+        if (sem >= 1 && sem <= 12) foundSemesters.add(sem);
+        continue;
       }
 
       const explicitBranch = line.match(/^branch\s*[:\-–]\s*(.+)$/i);
@@ -328,7 +358,7 @@ const CourseParser = (() => {
         const branch = stripDegreeAndTimetablePrefix(explicitBranch[1]);
         if (branch) foundBranches.add(branch);
       }
-      const explicitSection = line.match(/^sec(?:tion)?\s*[:\-–]\s*([A-Za-z0-9 ]{1,16})$/i);
+      const explicitSection = line.match(/^sec(?:tion)?\s*(?:[:\-–.]\s*|\s+)([A-Za-z0-9 ]{1,16})$/i);
       if (explicitSection) {
         const sec = normalizeBranchSectionToken(explicitSection[1], 16);
         if (sec) foundSections.add(sec);
@@ -441,7 +471,7 @@ const CourseParser = (() => {
         continue;
       }
 
-      const explicitRoom = line.match(/^(?:room|venue|hall|classroom|lab\s*no\.?)\s*[:\-–.]?\s*(.+)$/i);
+      const explicitRoom = line.match(/^(?:room|venue|hall|classroom|lab\s*(?:no\.?)?)\s*[:\-–]\s*(.+)$/i);
       if (explicitRoom && !facultyPrefixRegex.test(line)) {
         const rCheck = normalizeOptionalLabel(explicitRoom[1], 40);
         if (rCheck.ok && rCheck.value && !room) room = rCheck.value;
@@ -466,7 +496,7 @@ const CourseParser = (() => {
   function parseTimetableDayHeading(line) {
     const clean = String(line ?? "").trim().replace(/\s+/g, " ");
     const m = clean.match(
-      /^(?:(?:time\s*[-]?\s*table)\s*[:\-–|]?\s*)?(monday|mon|tuesday|tues?|wednesday|wed|thursday|thur?s?|friday|fri|saturday|sat|sunday|sun)\b\s*[,:\-–|(\s]*(\d{1,4}[-/. ](?:[a-z]{3,9}|\d{1,2})[-/. ]\d{1,4})\)?$/i,
+      /^(?:(?:time\s*[-]?\s*table(?:\s+for)?)\s*[:\-–|]?\s*)?(monday|mon|tuesday|tues?|wednesday|wed|thursday|thur?s?|friday|fri|saturday|sat|sunday|sun)\b\s*[,:\-–|(\s]*(\d{1,4}[-/. ](?:[a-z]{3,9}|\d{1,2})[-/. ]\d{1,4})\)?$/i,
     );
     if (!m) return null;
     const dayOfWeek = weekday(m[1]);
@@ -514,11 +544,7 @@ const CourseParser = (() => {
         : extractPageLines(docOrInput);
     if (!lines.length) return emptyUnavailable;
 
-    const headerMeta = parseTimetableHeaderMeta(lines);
-    if (headerMeta.conflict) {
-      return { ...emptyUnavailable, conflict: true, conflictMessage: headerMeta.conflictMessage };
-    }
-
+    const headerCandidateLines = [];
     const dayDates = [];
     const cards = [];
     let currentDay = null;
@@ -533,12 +559,17 @@ const CourseParser = (() => {
       }
     }
 
-    for (const line of lines) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       if (/^(?:[‹«<]\s*)?(?:previous|prev)\s*week$/i.test(line) || /^next\s*week(?:\s*[›»>])?$/i.test(line)) {
         flushCard();
         continue;
       }
-      const dayHeading = parseTimetableDayHeading(line);
+      let dayHeading = parseTimetableDayHeading(line);
+      if (!dayHeading && i + 1 < lines.length && /^\d{1,4}[-/. ]/.test(lines[i + 1])) {
+        dayHeading = parseTimetableDayHeading(line + " " + lines[i + 1]);
+        if (dayHeading) i++;
+      }
       if (dayHeading) {
         flushCard();
         matchedDayHeadings++;
@@ -551,7 +582,10 @@ const CourseParser = (() => {
         dayDates.push(dayHeading.date);
         continue;
       }
-      if (!currentDay) continue;
+      if (!currentDay) {
+        headerCandidateLines.push(line);
+        continue;
+      }
 
       const timeHit = tryLeadingTimeRange(line);
       if (timeHit) {
@@ -567,11 +601,24 @@ const CourseParser = (() => {
       }
       if (currentCard) {
         currentCard.bodyLines.push(line);
+      } else {
+        headerCandidateLines.push(line);
       }
     }
     flushCard();
 
+    const headerMeta = parseTimetableHeaderMeta(headerCandidateLines);
+    if (headerMeta.conflict) {
+      return { ...emptyUnavailable, conflict: true, conflictMessage: headerMeta.conflictMessage };
+    }
+
     if (matchedDayHeadings === 0) {
+      // A published term can be present even when the week is blank. Never
+      // interpret missing rows as permission to replace the cached timetable.
+      if (headerMeta.semester && (headerMeta.section || headerMeta.branch ||
+          lines.some(line => /^(?:time\s*table|class schedule)$/i.test(line)))) {
+        return { ...emptyUnavailable, ...headerMeta };
+      }
       return emptyUnavailable;
     }
 
@@ -676,7 +723,7 @@ const CourseParser = (() => {
     const weekRanges = scopeStart && scopeEnd ? [[scopeStart, scopeEnd]] : [];
     const capped = entries.length > 250;
     const boundedEntries = capped ? entries.slice(0, 250) : entries;
-    const status = skipped > 0 || capped ? "PARTIAL" : "AVAILABLE";
+    const status = skipped > 0 || capped || !entries.length ? "PARTIAL" : "AVAILABLE";
 
     return {
       status,
@@ -847,6 +894,9 @@ const CourseParser = (() => {
     let startDate = null;
     let endDate = null;
     let badBounds = false;
+    let sawCoeBanner = false;
+    let primaryHeader = true;
+    let hasExplicitCoeHeader = false;
     let sawCoeStructure = false;
     let currentSectionMonth = null;
     let inEventsList = false;
@@ -858,17 +908,23 @@ const CourseParser = (() => {
 
     const monthHeadingRegex = /^(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s*[-–—/\s,]+\s*((?:19|20)\d\d)$/i;
     const fullDateLineRegex = /^(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\s*[-–—:]\s*(.+)$/;
-    const eventItemRegex = /^(?:(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+)?0*(\d{1,2})(?:st|nd|rd|th)?(?:\s*(?:-|–|to)\s*(?:(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+)?0*(\d{1,2})(?:st|nd|rd|th)?)?\s*[-–—:]\s*(.+)$/i;
+    const eventItemRegex = /^(?:(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+)?0*(\d{1,2})(?:st|nd|rd|th)?(?:\s*(?:-|–|to)\s*(?:(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\s+)?0*(\d{1,2})(?:st|nd|rd|th)?(?!\s*[-–]\s*(?:year|sem(?:ester)?|phase|batch)\b))?\s*[-–—:]\s*(.+)$/i;
 
     for (const line of lines) {
-      // COE / Semester banner check
-      if (/\b(?:coe|calendar\s+of\s+events|academic\s+calendar)\b/i.test(line) && /\bsem(?:ester)?\b/i.test(line)) {
-        sawCoeStructure = true;
-        for (const m of line.matchAll(/\b0*(\d{1,2})(?:st|nd|rd|th)?\s+sem(?:ester)?\b|\bsem(?:ester)?\s*[:\-–.]?\s*0*(\d{1,2})\b/gi)) {
-          const sem = Number(m[1] ?? m[2]);
-          if (sem >= 1 && sem <= 12) foundSemesters.add(sem);
+      // Associated calendars and event titles can name unrelated semesters.
+      if (/^other\s+coe(?:['’]?s)?\b/i.test(line) || monthHeadingRegex.test(line) ||
+          /^events\s*:?$/i.test(line) && sawCoeStructure) primaryHeader = false;
+      if (primaryHeader) {
+        const banner = /\b(?:coe|calendar\s+of\s+events|academic\s+calendar)\b/i.test(line);
+        if (banner) sawCoeBanner = true;
+        if (sawCoeBanner && /\bsem(?:ester)?\b/i.test(line)) {
+          if (banner) hasExplicitCoeHeader = true;
+          for (const m of line.matchAll(/\b0*(\d{1,2})(?:st|nd|rd|th)?\s+sem(?:ester)?\b|\bsem(?:ester)?\s*[:\-–.]?\s*0*(\d{1,2})\b/gi)) {
+            const sem = Number(m[1] ?? m[2]);
+            if (sem >= 1 && sem <= 12) foundSemesters.add(sem);
+          }
+          continue;
         }
-        continue;
       }
 
       const startMatch = line.match(/^start\s*date\s*[:\-–]\s*(.+)$/i);
@@ -900,7 +956,7 @@ const CourseParser = (() => {
       }
 
       if (/^events?\s*:?$/i.test(line)) {
-        if (currentSectionMonth || sawCoeStructure) {
+        if (currentSectionMonth || sawCoeBanner || sawCoeStructure) {
           sawCoeStructure = true;
           inEventsList = true;
         }
@@ -909,8 +965,8 @@ const CourseParser = (() => {
 
       if (!inEventsList) continue;
 
-      if (/^(?:legend|note|holiday|minor[\s-]*exam|marks\s*\/\s*attendance\s*display|feedback|sun|mon|tue|wed|thu|fri|sat)$/i.test(line)) {
-        if (/^legend\b/i.test(line)) inEventsList = false;
+      if (/^(?:legend|note|notes|holiday|minor[\s-]*exam|marks\s*\/\s*attendance\s*display|feedback|sun|mon|tue|wed|thu|fri|sat)\s*:?$/i.test(line) || /^legend\b/i.test(line) || /^notes?\s*:/i.test(line)) {
+        if (/^legend\b/i.test(line) || /^notes?\s*(?::|$)/i.test(line)) inEventsList = false;
         continue;
       }
       if (/^no\s+events?\b/i.test(line)) continue;
@@ -1015,6 +1071,9 @@ const CourseParser = (() => {
       }
     }
 
+    if (!sawCoeStructure && !hasExplicitCoeHeader) {
+      return emptyUnavailable;
+    }
     if (foundSemesters.size > 1) {
       return {
         ...emptyUnavailable,
@@ -1029,13 +1088,10 @@ const CourseParser = (() => {
         conflictMessage: "Calendar of Events end date precedes start date.",
       };
     }
-    if (!sawCoeStructure) {
-      return emptyUnavailable;
-    }
 
     const capped = items.length > 300;
     const boundedItems = capped ? items.slice(0, 300) : items;
-    const status = skipped > 0 || badBounds || capped ? "PARTIAL" : "AVAILABLE";
+    const status = skipped > 0 || badBounds || capped || !items.length ? "PARTIAL" : "AVAILABLE";
 
     return {
       status,
@@ -1084,6 +1140,42 @@ const CourseParser = (() => {
     check(!/^(?:nan|infinity|-infinity|null|undefined|invalid|error)$/i.test(value));
     check(!/\d/.test(value));
     return ["UNAVAILABLE", null, null];
+  }
+
+  // History is a cumulative card followed by labeled badges, not a course marks table.
+  function examHistory(doc) {
+    // DOMParser documents are detached. Adjacent cards can have no text separators.
+    const body = doc.body;
+    const fragments = [];
+    if (body && doc.createTreeWalker) {
+      const walker = doc.createTreeWalker(body, 4); // SHOW_TEXT
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.parentElement?.closest("script,style,template,[hidden]")) fragments.push(node.nodeValue);
+      }
+    }
+    const raw = (fragments.join(" ") || body?.innerText || body?.textContent || "").replace(/\s+/g, " ");
+    const start = raw.search(/\bcumulative\s+history\b/i);
+    if (start < 0) return null;
+    const text = raw.slice(start);
+    const periods = [...text.matchAll(/\b(odd|even)\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(20\d\d)\b/gi)];
+    const score = (fragment, pattern) => {
+      const token = fragment.match(pattern)?.[1];
+      if (!token || !/^\d{1,2}(?:\.\d+)?$/.test(token)) return null;
+      return Number(token) <= 10 ? Number(token) : null;
+    };
+    const cgpaPattern = /\bCGPA\s*:?\s*(?:CGPA\s*:\s*)?([\d.]+)/i;
+    const overall = score(text.slice(0, periods[0]?.index ?? text.length), cgpaPattern);
+    const terms = [];
+    for (const [index, match] of periods.entries()) {
+      const header = text.slice(match.index, periods[index + 1]?.index ?? text.length)
+        .split(/course\s*code/i)[0].slice(0, 350);
+      const sgpa = score(header, /\bSGPA\s*:?\s*([\d.]+)/i);
+      const cgpa = score(header, cgpaPattern);
+      if (sgpa === null && cgpa === null) continue;
+      terms.push({ period: match[1] + " " + match[2] + " " + match[3], sgpa, cgpa });
+    }
+    if (terms.length > 36 || new Set(terms.map(t => t.period.toLowerCase())).size !== terms.length) return null;
+    return overall !== null || terms.length ? { overall, terms } : null;
   }
 
   function marks(tables) {
@@ -1155,12 +1247,12 @@ const CourseParser = (() => {
       return null;
     }
     if (!isOfficialPortalUrl(current)) return null;
-
+// USN input validation
     const usn = doc.querySelector?.('input[placeholder="USN" i]');
     if (!usn || !usn.form || usn.disabled || usn.readOnly) return null;
     if (typeof usn.type === "string" && usn.type.toLowerCase() === "hidden") return null;
     if (typeof usn.getClientRects !== "function" || !usn.getClientRects().length) return null;
-
+// form sybmission target & method check
     let target;
     try {
       target = new URL(usn.form.action || current.href, current.href);
@@ -1173,12 +1265,12 @@ const CourseParser = (() => {
 
     const selects = [...(usn.form.querySelectorAll?.("select") ?? [])].filter(s => !s.disabled);
     if (selects.length !== 3) return null;
-
+// DOB count & visibility check
     const isVisible = el =>
       (!el.closest || !el.closest("[hidden],[aria-hidden='true']")) &&
       (typeof el.getClientRects !== "function" || el.getClientRects().length > 0);
     if (!isVisible(usn) || !selects.every(isVisible)) return null;
-
+// Identify day, month and year dropdowns
     const day = selects.find(s => s.options.length >= 28 && s.options.length <= 32);
     const month = selects.find(s => s.options.length >= 12 && s.options.length <= 13);
     const year = selects.find(s => [...s.options].some(o => /^(19|20)\d\d$/.test(o.text.trim())));
@@ -1186,6 +1278,7 @@ const CourseParser = (() => {
     return { usn, day, month, year, selects };
   }
 
+  // Validates USN and ISO DOB, populates the login fields with input/change events, and verifies the resulting state.
   function fillLogin(form, login) {
     if (!form || !login || typeof login.usn !== "string" || typeof login.dob !== "string") {
       return false;
@@ -1607,6 +1700,7 @@ const CourseParser = (() => {
     dashboard,
     attendance,
     marks,
+    examHistory,
     timetable,
     mergeTimetableResults,
     events,
@@ -1621,12 +1715,13 @@ const CourseParser = (() => {
 })();
 
 // Read only an explicit published semester label; never estimate from admission year or calendar month.
+function dashboardSemesterLabels(text) {
+  const labels = String(text ?? "").matchAll(/^[ \t]*(?:current[ \t]+)?sem(?:ester)?\.?[ \t]*(?:[:–-][ \t]*)?(?:\r?\n[ \t]*)?(\d{1,2})[ \t]*$/gim);
+  return new Set(Array.from(labels, match => Number(match[1])));
+}
+
 function suggestedSemester(text) {
-  const labels = [...String(text ?? "").matchAll(/^[ \t]*(?:current[ \t]+)?semester[ \t]*[:\-][ \t]*(\d+)[ \t]*$/gim)];
-  if (labels.length) {
-    const terms = new Set(labels.map(match => Number(match[1])));
-    const [term] = terms;
-    return terms.size === 1 && term >= 1 && term <= 12 ? term : 0;
-  }
-  return 0;
+  const terms = dashboardSemesterLabels(text);
+  const [term] = terms;
+  return terms.size === 1 && term >= 1 && term <= 12 ? term : 0;
 }

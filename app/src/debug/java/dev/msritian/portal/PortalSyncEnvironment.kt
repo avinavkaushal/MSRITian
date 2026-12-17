@@ -23,6 +23,9 @@ internal object PortalSyncEnvironment {
     @Volatile
     private var testClock: Clock? = null
 
+    @Volatile
+    private var testRecognizer: SecurityCodeRecognizer? = null
+
     fun databaseName(): String = testDbName ?: "academic.db"
 
     fun preferences(context: Context): DataStore<Preferences> =
@@ -30,6 +33,9 @@ internal object PortalSyncEnvironment {
 
     fun createSessionTarget(): PortalBridgePolicy.SessionTarget =
         testTargetFactory?.invoke() ?: PortalBridgePolicy.LivePortalTarget
+
+    fun securityCodeRecognizer(context: Context): SecurityCodeRecognizer =
+        testRecognizer ?: DdddSecurityCodeRecognizer.shared(context)
 
     fun clock(): Clock = testClock ?: Clock.systemDefaultZone()
 
@@ -45,6 +51,11 @@ internal object PortalSyncEnvironment {
         useTestPreferences = true
         testClock = clock
         testTargetFactory = targetFactory
+        testRecognizer = null
+    }
+
+    internal fun setTestSecurityCodeRecognizer(recognizer: SecurityCodeRecognizer?) {
+        testRecognizer = recognizer
     }
 
     internal fun setTestClock(clock: Clock?) {
@@ -56,5 +67,6 @@ internal object PortalSyncEnvironment {
         useTestPreferences = false
         testClock = null
         testTargetFactory = null
+        testRecognizer = null
     }
 }

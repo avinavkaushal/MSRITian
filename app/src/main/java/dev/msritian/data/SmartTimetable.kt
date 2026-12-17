@@ -158,7 +158,7 @@ fun buildSmartTimetableIndex(
 ): SmartTimetableIndex {
     val validEntries = entries.filter {
         (profileId == null || it.profileId == profileId) &&
-            coursesById.containsKey(it.courseId) &&
+            coursesById[it.courseId]?.profileId == it.profileId &&
             it.dayOfWeek in 1..7 &&
             it.startMinute in 0..1439 &&
             it.endMinute in (it.startMinute + 1)..1440
@@ -178,7 +178,7 @@ fun buildSmartTimetableIndex(
         }
         .groupBy({ it.first }, { it.second })
 
-    val pendingPlans = plans.filter { (profileId == null || it.profileId == profileId) && !it.completed }
+    val pendingPlans = plans.filter { (profileId == null || it.profileId == profileId) && (!it.completed || it.source == EntrySource.PORTAL) }
     val pendingPlanDates = pendingPlans.mapNotNullTo(HashSet()) { parseSlotDateOrNull(it.date) }
 
     val holidaysByDate = pendingPlans
@@ -194,7 +194,7 @@ fun buildSmartTimetableIndex(
 
     for (override in overrides) {
         if (profileId != null && override.profileId != profileId) continue
-        if (!coursesById.containsKey(override.courseId)) continue
+        if (coursesById[override.courseId]?.profileId != override.profileId) continue
         val srcDate = parseSlotDateOrNull(override.sourceDate) ?: continue
         val tgtDate = parseSlotDateOrNull(override.targetDate) ?: continue
 
@@ -211,6 +211,7 @@ fun buildSmartTimetableIndex(
             val srcId = override.sourceEntryId ?: continue
             val srcEntry = entriesById[srcId] ?: continue
             if (srcEntry.courseId != override.courseId || !srcEntry.appliesToDate(srcDate)) continue
+            if (override.kind == SmartOverrideKind.INCLUDE_ON_HOLIDAY && srcDate !in holidaysByDate) continue
             val dayMap = bySourceDate.getOrPut(srcDate) { LinkedHashMap() }
             val existing = dayMap[srcId]
             if (existing == null || override.updatedAt >= existing.updatedAt) {
@@ -411,17 +412,15 @@ fun computeSmartCountdown(
 
     val nowTruncated = now.truncatedTo(ChronoUnit.MINUTES)
 
-    fun findNextUpcoming(startOffset: Int): UpcomingClassSlot? {
-        if (startOffset == 0) {
-            val nextToday = todaySchedule.activeClasses.filter { it.status == TimelineStatus.NEXT }
-            if (nextToday.isNotEmpty()) {
-                val startMin = nextToday.first().entry.startMinute
-                val targetTime = today.atTime(startMin / 60, startMin % 60)
-                val mins = ChronoUnit.MINUTES.between(nowTruncated, targetTime).coerceAtLeast(1L)
-                return UpcomingClassSlot(date = today, classes = nextToday, minutesUntilStart = mins)
-            }
+    fun findNextUpcoming(): UpcomingClassSlot? {
+        val nextToday = todaySchedule.activeClasses.filter { it.status == TimelineStatus.NEXT }
+        if (nextToday.isNotEmpty()) {
+            val startMin = nextToday.first().entry.startMinute
+            val targetTime = today.atTime(startMin / 60, startMin % 60)
+            val mins = ChronoUnit.MINUTES.between(nowTruncated, targetTime).coerceAtLeast(1L)
+            return UpcomingClassSlot(date = today, classes = nextToday, minutesUntilStart = mins)
         }
-        for (offset in maxOf(1, startOffset)..lookaheadDays) {
+        for (offset in 1..lookaheadDays) {
             val candidateDate = today.plusDays(offset.toLong())
             val sched = resolveSmartDaySchedule(candidateDate, now, index)
             if (sched.activeClasses.isNotEmpty()) {
@@ -436,7 +435,8 @@ fun computeSmartCountdown(
     }
 
     val inProgress = todaySchedule.activeClasses.filter { it.status == TimelineStatus.IN_PROGRESS }
-    val nextToday = findNextUpcoming(startOffset = 0)?.takeIf { it.date == today }
+    val next = findNextUpcoming()
+    val nextToday = next?.takeIf { it.date == today }
     val remainingCount = todaySchedule.activeClasses.count {
         it.status == TimelineStatus.IN_PROGRESS ||
             it.status == TimelineStatus.NEXT ||
@@ -452,7 +452,7 @@ fun computeSmartCountdown(
         )
     }
 
-    val nextLater = findNextUpcoming(startOffset = 1)
+    val nextLater = next
     if (todaySchedule.isHoliday) {
         return SmartCountdownState.HolidayToday(
             date = today,
@@ -509,18 +509,24 @@ fun validateAndBuildSmartOverride(
     nowMillis: Long,
     locale: Locale = Locale.getDefault(),
 ): Result<SmartTimetableOverride> {
-    if (profileId.isBlank() || course == null || course.profileId != profileId) {
+    if (profileId.isBlank() || course == null || course.profileId != profileId ||
+        index.coursesById[course.id]?.profileId != profileId ||
+        (index.profileId != null && index.profileId != profileId)
+    ) {
         return Result.failure(IllegalArgumentException("Select a synced course from this semester."))
     }
     if (kind != SmartOverrideKind.EXTRA) {
         if (sourceEntry == null || sourceEntry.profileId != profileId || sourceEntry.courseId != course.id) {
             return Result.failure(IllegalArgumentException("Original timetable entry not found."))
         }
-        if (!sourceEntry.appliesToDate(sourceDate)) {
+        if (index.entriesById[sourceEntry.id] != sourceEntry || !sourceEntry.appliesToDate(sourceDate)) {
             return Result.failure(IllegalArgumentException("Class does not occur on this date."))
         }
     }
 
+    if (kind == SmartOverrideKind.INCLUDE_ON_HOLIDAY && !index.isHoliday(sourceDate)) {
+        return Result.failure(IllegalArgumentException("This date is no longer a holiday."))
+    }
     val normalizedRoom = normalizeTimetableRoom(rawRoom)
     if (normalizedRoom != null) {
         if (normalizedRoom.length > MAX_TIMETABLE_ROOM_LENGTH) {
@@ -638,7 +644,7 @@ internal fun decodeSmartOverrides(raw: String?): List<SmartTimetableOverride> {
     if (raw.isNullOrBlank()) return emptyList()
     val lines = raw.split('\n')
     if (lines.firstOrNull()?.trim() != SMART_CODEC_HEADER) return emptyList()
-    val byId = LinkedHashMap<String, SmartTimetableOverride>()
+    val byId = LinkedHashMap<Pair<String, String>, SmartTimetableOverride>()
     for (i in 1 until lines.size) {
         val line = lines[i]
         if (line.isBlank()) continue
@@ -677,7 +683,7 @@ internal fun decodeSmartOverrides(raw: String?): List<SmartTimetableOverride> {
                 continue
             }
         }
-        byId[id] = SmartTimetableOverride(
+        byId[profileId to id] = SmartTimetableOverride(
             id = id,
             profileId = profileId,
             kind = kind,

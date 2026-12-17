@@ -294,7 +294,11 @@ internal object LocalBackupEngine {
             keyBytes.fill(0)
         }
 
-        val rawJsonBytes = gzipDecompressBounded(compressed)
+        val rawJsonBytes = try {
+            gzipDecompressBounded(compressed)
+        } finally {
+            compressed.fill(0)
+        }
         val payloadObj = try {
             BackupJsonCodec.parse(rawJsonBytes.decodeToString()).asObj()
         } catch (_: Exception) {
@@ -485,6 +489,9 @@ internal object LocalBackupEngine {
         val exportedAt = runCatching { root.req("exportedAt").asLong() }.getOrElse {
             throw BackupException("Backup timestamp is invalid.")
         }
+        if (exportedAt < 0L) {
+            throw BackupException("Backup timestamp is invalid.")
+        }
         val activeSemester = runCatching { root.optInt("activeSemester") }.getOrElse {
             throw BackupException("Active semester field is invalid.")
         }?.takeIf { it in 1..12 }
@@ -548,7 +555,11 @@ internal object LocalBackupEngine {
             val semester = semObj.req("semester").asInt()
             require(semester in 1..12) { "Invalid semester number $semester." }
             val name = semObj.req("name").asStr().trim()
-            require(name.isNotBlank() && name.length <= 60 && name.none { it.isISOControl() }) {
+            require(
+                name.isNotBlank() &&
+                    name.length <= 60 &&
+                    name.none { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() },
+            ) {
                 "Invalid profile name."
             }
             val branch = normalizeProfileBranch(semObj.optStr("branch"))
@@ -591,7 +602,11 @@ internal object LocalBackupEngine {
                     equalWeight = cObj.req("equalWeight").asBool(),
                     finalCie = cObj.optDouble("finalCie"),
                     maxCie = cObj.optDouble("maxCie"),
-                    sourceDate = cObj.optStr("sourceDate"),
+                    sourceDate = cObj.optStr("sourceDate")?.trim()?.takeIf {
+                        it.isNotEmpty() &&
+                            it.length <= 64 &&
+                            it.none { ch -> ch.isISOControl() || Character.getType(ch) == Character.FORMAT.toInt() }
+                    },
                     savedAt = cObj.optLong("savedAt")?.coerceAtLeast(0L) ?: 0L,
                 )
                 val assessments = cObj.req("assessments").asArr().items.map { rawA ->
@@ -622,6 +637,7 @@ internal object LocalBackupEngine {
                 snapshots += snapshot
             }
 
+            val seenTimetableIds = HashSet<String>()
             val timetableItems = semObj.req("timetable").asArr().items.map { rawT ->
                 val tObj = rawT.asObj()
                 val courseCode = tObj.req("courseCode").asStr().trim().uppercase(Locale.ROOT)
@@ -651,6 +667,7 @@ internal object LocalBackupEngine {
                 } else {
                     rawId
                 }
+                require(seenTimetableIds.add(resolvedId)) { "Duplicate timetable entry ID." }
                 TimetableEntry(
                     id = resolvedId,
                     profileId = profileId,
@@ -666,6 +683,7 @@ internal object LocalBackupEngine {
                 )
             }
 
+            val seenPlanIds = HashSet<String>()
             val planItems = semObj.req("plans").asArr().items.map { rawP ->
                 val pObj = rawP.asObj()
                 val rawId = pObj.req("id").asStr().trim()
@@ -687,6 +705,7 @@ internal object LocalBackupEngine {
                     null
                 }
                 val resolvedId = rawId
+                require(seenPlanIds.add(resolvedId)) { "Duplicate plan item ID." }
                 PlanItem(
                     profileId = profileId,
                     id = resolvedId,

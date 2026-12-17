@@ -29,6 +29,7 @@ import dev.msritian.R
 import dev.msritian.data.PlanItem
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.DashboardModel
+import dev.msritian.widget.HomeWidgetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -375,6 +376,13 @@ internal object PlannerReminderManager {
         }
     }
 
+    private val widgetRefreshActions = setOf(
+        Intent.ACTION_BOOT_COMPLETED,
+        Intent.ACTION_TIME_CHANGED,
+        Intent.ACTION_TIMEZONE_CHANGED,
+        Intent.ACTION_MY_PACKAGE_REPLACED,
+    )
+
     suspend fun handleBroadcast(
         context: Context,
         action: String,
@@ -385,13 +393,17 @@ internal object PlannerReminderManager {
         withContext(Dispatchers.IO) {
             reconcileMutex.withLock {
                 try {
+                    var completedFromNotification = false
                     if (action == PlannerReminderIntents.ACTION_COMPLETE_REMINDER &&
                         !profileId.isNullOrBlank() &&
                         !itemId.isNullOrBlank()
                     ) {
-                        completePlanFromNotificationLocked(app, profileId, itemId)
+                        completedFromNotification = completePlanFromNotificationLocked(app, profileId, itemId)
                     }
                     reconcileLocked(app)
+                    if (completedFromNotification || action in widgetRefreshActions) {
+                        HomeWidgetManager.refresh(app)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -405,21 +417,23 @@ internal object PlannerReminderManager {
         app: Application,
         profileId: String,
         itemId: String,
-    ) {
+    ): Boolean {
         val store = PortalSyncEnvironment.preferences(app)
         val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.first()
-        val accountId = prefs[PlannerReminderPrefs.activeAccountId] ?: return
+        val accountId = prefs[PlannerReminderPrefs.activeAccountId] ?: return false
         val selectedProfileId = prefs[PlannerReminderPrefs.activeProfile]
         val repo = DashboardModel.sharedRepository(app)
         val visible = repo.profiles.first().filter { it.belongsToPortalAccount(accountId) }
         val activeProfile = visible.firstOrNull { it.id == selectedProfileId }
             ?: visible.maxByOrNull { it.semester }
-            ?: return
-        if (activeProfile.id != profileId || !activeProfile.belongsToPortalAccount(accountId)) return
-        val plan = repo.plans(profileId).first().firstOrNull { it.id == itemId } ?: return
+            ?: return false
+        if (activeProfile.id != profileId || !activeProfile.belongsToPortalAccount(accountId)) return false
+        val plan = repo.plans(profileId).first().firstOrNull { it.id == itemId } ?: return false
         if (!plan.completed) {
             repo.savePlan(profileId, plan.copy(completed = true))
+            return true
         }
+        return false
     }
 
     private suspend fun reconcileLocked(app: Application) {

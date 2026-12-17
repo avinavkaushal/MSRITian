@@ -786,24 +786,40 @@ fun <T> SegmentedControl(
     val colors = MsritianTheme.colors
     val shapes = MsritianTheme.shapes
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
+    val position by animateFloatAsState(
+        targetValue = items.indexOf(selected).toFloat(),
+        animationSpec = if (animatorsEnabled) tween(230) else snap(),
+        label = "Selection position",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup()
             .background(colors.controls, shapes.segmentedTrack)
             .border(1.dp, colors.border, shapes.segmentedTrack)
-            .padding(4.dp),
+            .padding(4.dp)
+            .drawWithContent {
+                if (items.isNotEmpty() && position >= 0f) {
+                    val gap = 4.dp.roundToPx().toFloat()
+                    val width = ((size.width + gap) / items.size - gap).coerceAtLeast(0f)
+                    val index = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+                        items.lastIndex - position
+                    } else position
+                    val outline = shapes.segmentedThumb.createOutline(
+                        size.copy(width = width), layoutDirection, this,
+                    )
+                    translate(left = index * (width + gap)) {
+                        drawOutline(outline, colors.selection)
+                        drawOutline(outline, colors.border, style = Stroke(1.dp.toPx()))
+                    }
+                }
+                drawContent()
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items.forEach { item ->
             val isSelected = item == selected
             val interactionSource = remember(item) { MutableInteractionSource() }
-            val focused by interactionSource.collectIsFocusedAsState()
-            val containerColor by animateColorAsState(
-                targetValue = if (isSelected) colors.selection else Color.Transparent,
-                animationSpec = if (animatorsEnabled) tween(160) else snap(),
-                label = "SegmentFill",
-            )
             val contentColor by animateColorAsState(
                 targetValue = when {
                     !enabled -> colors.muted
@@ -826,14 +842,6 @@ fun <T> SegmentedControl(
                         insetFocusRing = true,
                     )
                     .clip(shapes.segmentedThumb)
-                    .background(containerColor)
-                    .then(
-                        if (isSelected && !focused) {
-                            Modifier.border(1.dp, colors.border, shapes.segmentedThumb)
-                        } else {
-                            Modifier
-                        },
-                    )
                     .selectable(
                         selected = isSelected,
                         enabled = enabled,

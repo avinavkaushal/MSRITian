@@ -52,6 +52,28 @@ class Phase4MarksCalculationsTest {
     }
 
     @Test
+    fun labUsesOnlyItsThirtyAndTwentyPointComponents() {
+        for ((label, missing) in listOf("A/Q" to Publication.PENDING, "A/Q 1" to Publication.UNAVAILABLE)) {
+            val items = listOf(
+                assessment("t1", "T 1", publication = Publication.PUBLISHED, marks = 0.0, maximum = 30.0),
+                assessment("aq", label, maximum = 20.0),
+                assessment("t2", "T 2", publication = missing),
+                assessment("aq2", "A/Q 2", publication = missing),
+            )
+            val scenario = defaultMarksScenario(items)
+            assertEquals(listOf(MarksScenario.DIRECT_SUM), availableMarksScenarios(items))
+            val slots = buildMarksCalculatorSlots(snapshot(assessments = items), scenario)
+            assertEquals(2, slots.size)
+            assertTrue(slots.first().isLocked)
+            assertEquals(50.0, scenarioMaxScore(slots, scenario), 0.0)
+            assertEquals(2, applicableMarksComponents(items, false).size)
+            assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(
+                items.map { if (it.key == "t2") it.copy(maximum = 30.0) else it }
+            ))
+        }
+    }
+
+    @Test
     fun componentClassificationCoversPortalAndManualLabelsWithoutFalsePositives() {
         assertEquals(MarksComponentRole.TEST_1, classifyMarksComponent(assessment("k1", "T1")))
         assertEquals(MarksComponentRole.TEST_1, classifyMarksComponent(assessment("ci1", "CI1")))

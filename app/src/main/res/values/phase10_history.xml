@@ -1,0 +1,5 @@
+<resources>
+    <string name="academic_changes_channel_name">Academic updates</string>
+    <string name="academic_changes_channel_desc">Private notifications when synced marks or attendance change</string>
+    <string name="academic_changes_public_text">Academic update detected</string>
+</resources>

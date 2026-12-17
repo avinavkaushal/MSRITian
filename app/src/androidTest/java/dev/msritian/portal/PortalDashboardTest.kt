@@ -360,9 +360,9 @@ class PortalDashboardTest {
                     awaitLabel(app.getString(R.string.onboarding_dob_picker_title))
                     click(app.getString(R.string.onboarding_dob_picker_cancel))
                     awaitLabel(app.getString(R.string.onboarding_fresh_title))
-                    click(app.getString(R.string.onboarding_save_and_sync))
-                    awaitLabelContaining(app.getString(R.string.onboarding_usn_error))
-                    awaitLabelContaining(app.getString(R.string.onboarding_dob_error))
+                    click(app.getString(R.string.onboarding_sync_semester))
+                    awaitLabelContaining(app.getString(R.string.onboarding_usn_empty_error))
+                    awaitLabelContaining(app.getString(R.string.onboarding_dob_empty_error))
                     assertNull(store.current())
                     assertEquals(3, runBlocking { repo.profiles.first().size })
                 } finally {
@@ -532,6 +532,12 @@ class PortalDashboardTest {
 
             val original = target
             pullToRefresh()
+            runner.waitForIdleSync()
+            awaitLabel("Overall attendance")
+            assertTrue(target === original)
+            click("Academics")
+            awaitLabel("Courses")
+            pullToRefresh()
             eventually { target !== original && target.closed }
             awaitLabel("Welcome back")
             target.assertFrameBlocked()
@@ -584,9 +590,12 @@ class PortalDashboardTest {
             awaitLabel("1MS24ZZ000")
             awaitLabel(semesterLabel)
             assertNoLabel(app.getString(R.string.profile_last_sync_never))
+            click("Settings")
             click(app.getString(R.string.profile_change_credentials))
             awaitLabel(app.getString(R.string.onboarding_edit_title))
             click(app.getString(R.string.onboarding_back))
+            awaitLabel("Edit login")
+            click("Back to Profile")
             awaitLabel("Mira Example")
 
             click("Home")
@@ -931,14 +940,14 @@ class PortalDashboardTest {
                 dayFutureSecond = futSecond,
             )
             click("Sync semester")
-            awaitLabel(app.getString(R.string.portal_fail_semester_unresolved))
+            awaitLabel(app.getString(R.string.portal_fail_semester_conflict))
             click(app.getString(R.string.portal_sync_return_dashboard))
             awaitLabel(app.getString(R.string.home_empty_title))
             assertTrue(runBlocking { repo.profiles.first() }.none { it.id.startsWith("portal-${account.id}-") })
 
-            // 4. Complete sync with valid detected semester auto-saves future Present + Absent slots
+            // 4. Missing labels require a choice. Cancellation writes nothing.
             customRoutes = twoCourseRoutes(
-                headerLines = "<p>Current semester: 4</p>",
+                headerLines = "",
                 usnText = "USN: 1MS24ZZ000",
                 futureSecondAbsent = true,
                 dayPast = past,
@@ -947,6 +956,14 @@ class PortalDashboardTest {
                 nameHeader = "",
             )
             click("Sync semester")
+            awaitLabel("Confirm your semester")
+            click("Cancel without saving")
+            awaitLabel(app.getString(R.string.home_empty_title))
+            assertTrue(runBlocking { repo.profiles.first() }.none { it.id.startsWith("portal-${account.id}-") })
+            click("Sync semester")
+            awaitLabel("Confirm your semester")
+            click("Sem 4")
+            click("Save to semester 4")
             val profileId = "portal-${account.id}-4"
             eventually {
                 runBlocking { repo.courses(profileId).first() }.size == 2
@@ -986,9 +1003,9 @@ class PortalDashboardTest {
             click("Home")
             awaitLabel("Mira")
 
-            // 5. Missing/ambiguous semester now unambiguously matches exact saved sem 4 roster and updates future slot
+            // 5. Missing semester now unambiguously matches exact saved sem 4 roster and updates future slot
             customRoutes = twoCourseRoutes(
-                headerLines = "<p>Current semester: 4</p><p>Current semester: 5</p>",
+                headerLines = "",
                 usnText = "USN: 1MS24ZZ000",
                 futureSecondAbsent = false,
                 dayPast = past,
@@ -1066,6 +1083,8 @@ class PortalDashboardTest {
             awaitLabel("1MS24ZZ000")
             assertEquals(1, countVisibleLabels("1MS24ZZ000"))
             awaitLabel(semesterLabel)
+            assertNoLabel("Sign out")
+            click("Settings")
             val installedVersion = app.packageManager.getPackageInfo(app.packageName, 0).versionName
             awaitLabel("Build $installedVersion")
             awaitLabel(app.getString(R.string.profile_send_feedback))
@@ -1076,7 +1095,7 @@ class PortalDashboardTest {
             click(app.getString(R.string.profile_sign_out))
             awaitLabel(app.getString(R.string.profile_sign_out_dialog_title))
             click(app.getString(R.string.onboarding_cancel))
-            awaitLabel("1MS24ZZ000")
+            awaitLabel("Edit login")
 
             click(app.getString(R.string.profile_sign_out))
             awaitLabel(app.getString(R.string.profile_sign_out_dialog_title))
@@ -1193,6 +1212,8 @@ class PortalDashboardTest {
                 else -> Triple("21:30", "22:25", "Next")
             }
 
+            click("Planner")
+            click("Week")
             click(app.getString(R.string.home_add_class_action))
             awaitLabel(app.getString(R.string.timetable_save_action))
             awaitLabel("CS301 · Fictional Systems")
@@ -1209,9 +1230,10 @@ class PortalDashboardTest {
             setEditableField(2, "DES 302")
             click(app.getString(R.string.timetable_save_action))
 
+            click("Home")
             awaitLabel("DES 302")
             awaitLabel("$firstStart – $firstEnd")
-            awaitLabel(expectedStatus)
+            assertNoLabel(expectedStatus)
             assertNoLabel("Present")
             assertNoLabel("Absent")
             awaitNode("class indicator on today") {
@@ -1226,6 +1248,8 @@ class PortalDashboardTest {
             val overlapEnd = formatTimeMinute(firstEndMin + 20)
             val secondEnd = formatTimeMinute(firstEndMin + 55)
 
+            click("Planner")
+            click("Week")
             click(app.getString(R.string.home_add_class_action))
             awaitLabel(app.getString(R.string.timetable_save_action))
             click("CSL302 · Fictional Systems Lab")
@@ -1238,6 +1262,7 @@ class PortalDashboardTest {
             click("+55 min")
             eventually { findNodes { it.isEditable }.getOrNull(1)?.text?.toString() == secondEnd }
             click(app.getString(R.string.timetable_save_action))
+            click("Home")
             awaitLabel("$firstEnd – $secondEnd")
             awaitLabel("2")
 
@@ -1250,6 +1275,8 @@ class PortalDashboardTest {
                 formatTimeMinute(nowTime.hour * 60 + nowTime.minute + 20)
             } else null
             if (liveStart != null && liveEnd != null) {
+                click("Planner")
+                click("Week")
                 click(app.getString(R.string.home_add_class_action))
                 awaitLabel(app.getString(R.string.timetable_save_action))
                 click("HS303 · Fictional Seminar")
@@ -1257,6 +1284,7 @@ class PortalDashboardTest {
                 setEditableField(1, liveEnd)
                 setEditableField(2, "SEM 1")
                 click(app.getString(R.string.timetable_save_action))
+                click("Home")
                 awaitLabel("In progress")
                 awaitLabel("3")
             }
@@ -1425,6 +1453,7 @@ class PortalDashboardTest {
                 </table>
                 <a href="/timetable">Time Table</a>
                 <a href="/events">Calendar of Events</a>
+                <a href="/history">Exam History</a>
                 </body></html>
             """.trimIndent()
             val att = """
@@ -1499,6 +1528,11 @@ class PortalDashboardTest {
                 "/timetable" to ttW1,
                 "/timetable?w=next" to ttW2,
                 "/events" to eventsHtml,
+                "/history" to """<html><body><h2>Cumulative History</h2>
+                    <div>CGPA</div><div>7.65</div>
+                    <div>ODD Jan 2025 <span>SGPA: 7.2</span> <span>CGPA:</span></div>
+                    <div>Even May 2025 <span>SGPA: 8.1</span> <span>CGPA: CGPA : 7.65</span></div>
+                    </body></html>""",
             )
         }
 
@@ -1520,21 +1554,55 @@ class PortalDashboardTest {
             click("Sync semester")
             val profileId = "portal-${account.id}-3"
             eventually {
-                runBlocking { repo.profiles.first().any { it.id == profileId && it.branch == "CS" && it.section == "B" } }
+                runBlocking {
+                    repo.profiles.first().any { it.id == profileId && it.branch == "CS" && it.section == "B" } &&
+                        repo.plans(profileId).first().any { it.title == "Orientation" }
+                }
             }
             awaitLabel("Welcome back")
             assertNoLabel("Semester 3") // Home never displays Semester N banner
+            val results = requireNotNull(dev.msritian.credits.CreditsGpaStore.getAccountState(app, profileId).examHistory)
+            assertEquals(7.65, results.overall)
+            assertEquals(listOf(7.2, 8.1), results.terms.map { it.sgpa })
+            assertNull(results.terms.first().cgpa)
 
-            // Week navigation on Home calendar: select Monday this week -> ESB 204 & Portal badge; select Monday 2 weeks out -> no indefinite weekly repeat!
+            // Week navigation on Home calendar: select Monday this week -> Orientation, ESB 204, Portal badge & read-only sheet;
+            // select Monday 2 weeks out -> no indefinite weekly repeat!
+            val mondayPrefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(mondayThisWeek)
+            clickByContentDescriptionPrefix(mondayPrefix)
+            awaitLabel("Orientation")
+            awaitLabel("Sample Course")
+            assertNoLabel(app.getString(R.string.portal_entry_badge))
+            awaitLabel("ESB 204")
+            click("ESB 204")
+            awaitLabel(app.getString(R.string.portal_entry_readonly_timetable))
+            click(app.getString(R.string.portal_entry_close))
+
+            val twoWeeksOutMonday = mondayThisWeek.plusWeeks(2)
+            click(app.getString(R.string.home_calendar_month_toggle))
+            val monthsAhead = java.time.temporal.ChronoUnit.MONTHS.between(
+                java.time.YearMonth.now(),
+                java.time.YearMonth.from(twoWeeksOutMonday),
+            ).toInt()
+            repeat(monthsAhead.coerceAtLeast(0)) {
+                click("Next month")
+            }
+            val twoWeeksOutPrefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(twoWeeksOutMonday)
+            clickByContentDescriptionPrefix(twoWeeksOutPrefix)
+            awaitLabel("No classes scheduled")
+            click(app.getString(R.string.home_calendar_today))
+
             click("Planner")
             awaitLabel("Agenda")
+            assertNoLabel("Orientation")
+            click("Week")
             awaitLabel("Orientation")
             click("Orientation")
             awaitLabel(app.getString(R.string.portal_entry_readonly_event))
+            assertNoLabel(app.getString(R.string.portal_entry_badge))
             click(app.getString(R.string.portal_entry_close))
 
-            click("Week")
-            awaitLabel("CS · Sec B")
+            assertNoLabel("CS · Sec B")
             awaitLabel("09:00 – 10:50 · ESB 204")
             awaitLabel("14:00 – 16:45 · BATCH 1 · LAB 101")
             // Tap read-only portal class
@@ -1546,7 +1614,7 @@ class PortalDashboardTest {
             click(">")
             awaitLabel("11:05 – 12:00 · LHC 305")
             click(">")
-            awaitLabel("No classes scheduled for this week.")
+            awaitLabel("Nothing scheduled this week.")
 
             // Add manual class alongside portal classes
             click("Add class")
@@ -1560,8 +1628,7 @@ class PortalDashboardTest {
 
             // Profile shows Branch CS & Section B
             click("Profile")
-            awaitLabel("Semester 3")
-            awaitLabel("CS")
+            awaitLabel("CS Semester 3")
             awaitLabel("B")
 
             // Conflicting sync (Timetable SEM 04 vs Events 3rd SEMESTER) fails closed with conflict screen and preserves data
@@ -1580,11 +1647,11 @@ class PortalDashboardTest {
             activity = launch()
             awaitLabel("Welcome back")
             click("Profile")
-            awaitLabel("CS")
+            awaitLabel("CS Semester 3")
             awaitLabel("B")
             click("Planner")
-            awaitLabel("Orientation")
             click("Week")
+            awaitLabel("Orientation")
             awaitLabel("09:00 – 10:50 · ESB 204")
             awaitLabel("08:00 – 08:50 · MANUAL 1")
         } finally {

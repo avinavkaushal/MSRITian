@@ -23,7 +23,6 @@
     <string name="smart_override_restore_original">Restore original class</string>
     <string name="smart_override_remove_extra">Remove one-off class</string>
     <string name="smart_override_edit_weekly">Edit recurring weekly class</string>
-    <string name="smart_override_view_portal">View portal class details</string>
     <string name="smart_override_date_label">Date</string>
     <string name="smart_override_save_reschedule">Save for this date</string>
     <string name="smart_override_holiday_warning">This date is marked as a holiday (%1$s). Saving keeps this class active on that day.</string>

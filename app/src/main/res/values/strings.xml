@@ -16,11 +16,17 @@
     <string name="portal_sync_loading_page_percent">Loading portal page… (%1$d%%)</string>
     <string name="portal_sync_waiting">Complete verification here. Sync starts when your dashboard opens.</string>
     <string name="portal_sync_autofill_ready">USN and date of birth filled · complete the security check and sign in.</string>
+    <string name="portal_sync_reading_security_code">USN and date of birth filled · reading security code…</string>
+    <string name="portal_sync_ocr_submitting">Security code filled · signing in…</string>
+    <string name="portal_sync_ocr_fallback">USN and date of birth filled · enter the security code below to sign in.</string>
+    <string name="portal_sync_secondary_fallback">Secondary verification required · enter your code below to sign in.</string>
     <string name="portal_sync_stage_title">Syncing semester</string>
     <plurals name="portal_sync_stage_course_count">
         <item quantity="one">%1$d course</item>
         <item quantity="other">%1$d courses</item>
     </plurals>
+    <string name="portal_sync_stage_signing_in">Signing in…</string>
+    <string name="portal_sync_stage_signing_in_detail">Completing portal verification. This takes a few seconds.</string>
     <string name="portal_sync_stage_verifying_account">Checking signed-in account…</string>
     <string name="portal_sync_stage_starting_read">Starting semester read…</string>
     <string name="portal_sync_stage_fetching_attendance">Fetching attendance</string>
@@ -31,6 +37,7 @@
     <string name="portal_sync_stage_course_progress">Course %1$d of %2$d · %3$s</string>
     <string name="portal_sync_stage_saving">Validating and saving semester…</string>
     <string name="portal_sync_stage_saving_detail">Checking every course before saving it offline</string>
+    <string name="portal_sync_stage_step_signin">Portal sign-in</string>
     <string name="portal_sync_stage_step_dashboard">Dashboard verified</string>
     <string name="portal_sync_stage_step_courses">Attendance &amp; CIE marks</string>
     <string name="portal_sync_stage_step_save">Save semester</string>
@@ -47,10 +54,6 @@
     <string name="portal_sync_action_sign_in_again">Sign in again</string>
     <string name="portal_sync_action_restart">Restart session</string>
     <string name="portal_sync_return_dashboard">Return to dashboard</string>
-    <plurals name="portal_sync_done_courses">
-        <item quantity="one">Synced %1$d course</item>
-        <item quantity="other">Synced %1$d courses</item>
-    </plurals>
 
     <string name="portal_fail_private_session">Private browser session required.</string>
     <string name="portal_fail_extension_install">Could not prepare portal bridge.</string>

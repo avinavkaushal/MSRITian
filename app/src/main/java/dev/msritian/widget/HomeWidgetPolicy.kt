@@ -5,12 +5,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.PlanItem
 import dev.msritian.data.Profile
+import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.TimetableEntry
 import dev.msritian.data.TimelineStatus
-import dev.msritian.data.buildDayTimeline
+import dev.msritian.data.buildSmartTimetableIndex
 import dev.msritian.data.computeOverallAttendanceSummary
 import dev.msritian.data.formatTimeMinute
 import dev.msritian.data.partitionAttendance
+import dev.msritian.data.resolveSmartDaySchedule
 import dev.msritian.ui.activeProfileForAccount
 import dev.msritian.ui.number
 import dev.msritian.ui.visibleProfilesForAccount
@@ -54,6 +56,10 @@ internal data class HomeWidgetDisplayModel(
     val secondaryText: String,
     val footerText: String,
     val showPrivacyNotice: Boolean,
+    val attendance: Double? = null,
+    val schedule: String? = null,
+    val attention: String? = null,
+    val plans: String? = null,
 )
 
 /**
@@ -72,6 +78,7 @@ internal fun buildHomeWidgetSnapshot(
     plans: List<PlanItem>,
     today: LocalDate,
     now: LocalDateTime,
+    overrides: List<SmartTimetableOverride> = emptyList(),
 ): HomeWidgetSnapshot {
     if (accountLockedOrError) return HomeWidgetSnapshot.DeviceLocked
     if (accountId == null) return HomeWidgetSnapshot.SignedOut
@@ -98,15 +105,25 @@ internal fun buildHomeWidgetSnapshot(
     val summary = computeOverallAttendanceSummary(scopedCourses, today)
     val throughTodayCourses = scopedCourses.map { it.partitionAttendance(today).throughTodayCourse }
     val coursesById = throughTodayCourses.associateBy { it.id }
-    val timeline = buildDayTimeline(today, now, scopedTimetable, coursesById)
+    val smartIndex = buildSmartTimetableIndex(
+        entries = scopedTimetable,
+        coursesById = coursesById,
+        plans = scopedPlans,
+        overrides = overrides,
+        profileId = active.id,
+    )
+    val daySchedule = resolveSmartDaySchedule(today, now, smartIndex)
+    val timeline = daySchedule.activeClasses
 
     val inProgress = timeline.firstOrNull { it.status == TimelineStatus.IN_PROGRESS }
     val next = timeline.firstOrNull { it.status == TimelineStatus.NEXT }
+    val hasAnyOverrides = overrides.any { it.profileId == active.id }
     val nextLabel = when {
-        scopedTimetable.isEmpty() -> null
-        timeline.isEmpty() -> "No classes today"
         inProgress != null -> "${inProgress.course.code} now"
         next != null -> "Next ${formatTimeMinute(next.entry.startMinute)} · ${next.course.code}"
+        daySchedule.isHoliday && timeline.isEmpty() -> "Holiday today"
+        scopedTimetable.isEmpty() && !hasAnyOverrides -> null
+        timeline.isEmpty() -> "No classes today"
         else -> "Classes done today"
     }
 
@@ -118,7 +135,7 @@ internal fun buildHomeWidgetSnapshot(
         belowTargetCount = summary.belowTargetCount,
         todayClassCount = timeline.size,
         nextClassLabel = nextLabel,
-        openPlansCount = scopedPlans.count { !it.completed },
+        openPlansCount = scopedPlans.count { !it.completed && it.source != dev.msritian.data.EntrySource.PORTAL },
         hasSyncedSemester = true,
     )
 }
@@ -145,8 +162,8 @@ internal fun formatHomeWidgetDisplayModel(snapshot: HomeWidgetSnapshot): HomeWid
             headerLabel = "MSRITian",
             badgeText = "Private",
             primaryText = "Summary hidden",
-            secondaryText = "Personal attendance and classes are hidden by default.",
-            footerText = "Tap to open · Opt in under Profile → Home widget",
+            secondaryText = "Attendance and classes are private.",
+            footerText = "Profile → Settings → Home widget",
             showPrivacyNotice = true,
         )
         is HomeWidgetSnapshot.AcademicSummary -> {
@@ -186,6 +203,10 @@ internal fun formatHomeWidgetDisplayModel(snapshot: HomeWidgetSnapshot): HomeWid
                     headerLabel = "MSRITian",
                     badgeText = badge,
                     primaryText = pct,
+                    attendance = snapshot.overallPercent,
+                    schedule = scheduleText,
+                    attention = attention ?: coverage,
+                    plans = plansText,
                     secondaryText = secondary,
                     footerText = "$scheduleText · $plansText",
                     showPrivacyNotice = false,

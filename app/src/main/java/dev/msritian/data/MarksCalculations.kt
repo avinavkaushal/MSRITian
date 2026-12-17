@@ -197,8 +197,29 @@ private fun isRoleExplicitlyInapplicable(
     return sawRole
 }
 
+// Ignore only empty follow-up columns. A real maximum, average or published zero is evidence.
+internal fun singleTestLab(assessments: List<Assessment>): List<Assessment>? {
+    val components = assessments.filterNot {
+        it.publication == Publication.INAPPLICABLE ||
+            (it.publication in setOf(Publication.PENDING, Publication.UNAVAILABLE) &&
+                it.maximum == null && it.average == null && it.marks == null &&
+                classifyMarksComponent(it) in setOf(
+                    MarksComponentRole.TEST_2, MarksComponentRole.TEST_3, MarksComponentRole.TEST_4_OR_MORE,
+                    MarksComponentRole.ASSIGNMENT_2, MarksComponentRole.ASSIGNMENT_3_OR_MORE,
+                    MarksComponentRole.QUIZ_2, MarksComponentRole.QUIZ_3_OR_MORE,
+                ))
+    }
+    if (components.size != 2) return null
+    val test = components.singleOrNull { classifyMarksComponent(it) == MarksComponentRole.TEST_1 }
+    val coursework = components.singleOrNull {
+        classifyMarksComponent(it) in setOf(MarksComponentRole.ASSIGNMENT_1, MarksComponentRole.QUIZ_1) ||
+            it.label.trim().equals("A/Q", ignoreCase = true)
+    }
+    return components.takeIf { test?.maximum == 30.0 && coursework?.maximum == 20.0 }
+}
+
 fun availableMarksScenarios(assessments: List<Assessment>): List<MarksScenario> {
-    if (!hasTestComponents(assessments)) return listOf(MarksScenario.DIRECT_SUM)
+    if (singleTestLab(assessments) != null || !hasTestComponents(assessments)) return listOf(MarksScenario.DIRECT_SUM)
     val test2Inapplicable = isRoleExplicitlyInapplicable(assessments, MarksComponentRole.TEST_2)
     val test3Inapplicable = isRoleExplicitlyInapplicable(assessments, MarksComponentRole.TEST_3)
     if (test2Inapplicable) return listOf(MarksScenario.DIRECT_SUM)
@@ -249,7 +270,7 @@ private fun MarksComponentRole.sortOrder(): Int = when (this) {
 fun applicableMarksComponents(
     assessments: List<Assessment>,
     includeCie3: Boolean,
-): List<ApplicableMarksComponent> = assessments
+): List<ApplicableMarksComponent> = (singleTestLab(assessments) ?: assessments)
     .asSequence()
     .mapNotNull { assessment ->
         val role = classifyMarksComponent(assessment)
@@ -286,7 +307,7 @@ fun buildMarksCalculatorSlots(
     snapshot: CourseSnapshot,
     scenario: MarksScenario,
 ): List<MarksCalculatorSlot> {
-    val classified = snapshot.assessments.map { it to classifyMarksComponent(it) }
+    val classified = (singleTestLab(snapshot.assessments) ?: snapshot.assessments).map { it to classifyMarksComponent(it) }
     val testSlotsByRole = HashMap<MarksComponentRole, Assessment>()
     val otherItems = mutableListOf<Pair<Assessment, MarksComponentRole>>()
 

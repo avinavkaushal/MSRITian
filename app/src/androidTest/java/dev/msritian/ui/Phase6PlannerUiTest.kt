@@ -285,11 +285,13 @@ class Phase6PlannerUiTest {
             awaitLabel("Agenda")
             runner.uiAutomation.waitForIdle(350, 5000)
 
-            // Compact hierarchy: the reminder bell sits beside Add item at the top,
+            // Compact hierarchy: the reminder bell sits beside Archive at the top,
             // not as a settings card below the agenda.
             assertEquals("Reminder Notifications", app.getString(R.string.planner_reminders_title))
             val itemNode = awaitNode("agenda item") { !it.isEditable && it.text?.toString() == "Read notes" }
-            val addItemNode = awaitNode("add item") { it.text?.toString() == "Add item" }
+            val addItemNode = awaitNode("add item") { it.contentDescription?.toString() == "Add item" }
+            val archiveNode = awaitNode("archive") { it.contentDescription?.toString() == "Archive" }
+            val archiveBounds = Rect().also(archiveNode::getBoundsInScreen)
             val switchNode = awaitReminderSwitch("planner reminder bell")
             assertFalse(switchNode.isChecked)
             assertEquals(
@@ -302,10 +304,10 @@ class Phase6PlannerUiTest {
             val density = app.resources.displayMetrics.density
             assertTrue("Agenda items must follow the top bell toggle", itemBounds.top > switchBounds.top)
             assertTrue(
-                "Reminder bell must align with Add item",
-                abs(switchBounds.centerY() - addBounds.centerY()) <= (16f * density).toInt(),
+                "Reminder bell must align with Archive",
+                abs(switchBounds.centerY() - archiveBounds.centerY()) <= (16f * density).toInt(),
             )
-            assertTrue("Reminder bell must sit beside Add item", switchBounds.right <= addBounds.left)
+            assertTrue("Add item must float below the header", addBounds.top > switchBounds.bottom)
             val minTouchPx = (48f * density).toInt() - 2
             assertTrue("Bell touch target width < 48dp: ${switchBounds.width()} < $minTouchPx", switchBounds.width() >= minTouchPx)
             assertTrue("Bell touch target height < 48dp: ${switchBounds.height()} < $minTouchPx", switchBounds.height() >= minTouchPx)
@@ -382,7 +384,7 @@ class Phase6PlannerUiTest {
 
             // Verify synced toggle state inside Profile -> Settings with title-only subtext-free row.
             click("Profile")
-            awaitLabel(app.getString(R.string.profile_settings_title))
+            click(app.getString(R.string.profile_settings_title))
             val profileSwitch = awaitReminderSwitch("profile reminder switch")
             assertTrue(profileSwitch.isChecked)
             assertNoLabelContaining("On for timed items")

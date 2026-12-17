@@ -48,4 +48,25 @@ class PortalBridgePolicyTest {
         assertNull(PortalBridgePolicy.sanitizeTrustedStudentName("Dr. Faculty"))
         assertEquals("Mira Example", PortalBridgePolicy.sanitizeTrustedStudentName("  Mira Example  "))
     }
+
+    @Test
+    fun livePortalTargetHidesBrowserDuringAutoSignInWhileSyntheticTargetsDefaultVisible() {
+        assertTrue(PortalBridgePolicy.LivePortalTarget.hidePortalDuringAutoSignIn)
+        val loopbackTarget = object : PortalBridgePolicy.SessionTarget {
+            override val initialUrl: String = "http://127.0.0.1:8080/login"
+            override val allowInsecureConnections: Int = 2
+            override fun isAllowedTopLevelLoad(
+                candidateUri: String?,
+                target: Int,
+                isRedirect: Boolean,
+                isDirectNavigation: Boolean,
+                consumedInitialLoad: Boolean,
+            ): Boolean = true
+
+            override fun isAllowedSubframeLoad(candidateUri: String?): Boolean = false
+            override fun isAllowedLocation(url: String?, initialReached: Boolean): Boolean = true
+            override fun isAllowedSenderUrl(senderUrl: String?): Boolean = true
+        }
+        assertFalse(loopbackTarget.hidePortalDuringAutoSignIn)
+    }
 }

@@ -1,4 +1,4 @@
-package dev.acadence.sessioncheck
+package dev.msritian.sessioncheck
 
 import dev.msritian.ui.PrimaryButton
 import dev.msritian.ui.TertiaryButton

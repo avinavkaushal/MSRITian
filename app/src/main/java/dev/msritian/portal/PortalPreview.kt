@@ -43,6 +43,33 @@ private inline fun <T> guarded(reason: String, action: () -> T): T = try {
 
 private val COURSE_CODE_REGEX = Regex("[A-Z0-9][A-Z0-9./_-]{0,23}")
 
+data class ExamPeriod(val period: String, val sgpa: Double?, val cgpa: Double?) {
+    init {
+        require(Regex("(Odd|Even) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 20[0-9]{2}", RegexOption.IGNORE_CASE).matches(period))
+        require(sgpa != null || cgpa != null)
+        require(listOfNotNull(sgpa, cgpa).all { it in 0.0..10.0 })
+    }
+}
+
+data class ExamHistory(val overall: Double?, val terms: List<ExamPeriod>, val readAt: Long) {
+    init {
+        require(overall == null || overall in 0.0..10.0)
+        require(overall != null || terms.isNotEmpty())
+        require(terms.size <= 36 && terms.distinctBy { it.period.lowercase() }.size == terms.size)
+    }
+}
+
+private fun parseExamHistory(obj: JSONObject, time: Long): ExamHistory? = runCatching {
+    fun JSONObject.score(key: String) = if (isNull(key)) null else (get(key) as Number).toDouble()
+    val history = obj.getJSONObject("examHistory")
+    val terms = history.getJSONArray("terms")
+    require(terms.length() <= 36)
+    ExamHistory(history.score("overall"), List(terms.length()) { i ->
+        val row = terms.getJSONObject(i)
+        ExamPeriod(row.getString("period"), row.score("sgpa"), row.score("cgpa"))
+    }, time)
+}.getOrNull()
+
 data class PortalPreview(
     val courses: List<CourseSnapshot>,
     val readAt: Long,
@@ -54,6 +81,7 @@ data class PortalPreview(
     val conflictMessage: String? = null,
     val timetable: PortalTimetableImport = PortalTimetableImport(),
     val events: PortalEventsImport = PortalEventsImport(),
+    val examHistory: ExamHistory? = null,
 ) {
     fun batch(
         semester: Int,
@@ -183,6 +211,7 @@ internal fun parsePreview(
         conflictMessage = effectiveConflictMessage,
         timetable = timetable,
         events = events,
+        examHistory = parseExamHistory(obj, time),
     )
 }
 

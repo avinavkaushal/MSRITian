@@ -368,3 +368,199 @@ Gecko Session Lab 0.2.0 passed 19 JVM tests, 10 Android tests and four restart p
 ### Home layout and custom target · 15 December 2026
 
 Debug APK `app/build/outputs/apk/debug/app-debug.apk`. The project wrapper built debug and Android test APKs, passed 57 JVM tests, and reported 0 lint errors, 18 warnings and 1 hint. Six debug previews compiled for light and dark at 1.0, 1.3 and 2.0 font scales. Source palette check found muted text against card surfaces at 4.83:1 light and 4.85:1 dark. Small Home actions use the lighter blue foreground token in dark mode. Preview rendering, physical-device interactions and emulator tests were not performed.
+
+## Phases 7 & 8 · Portal timetable and Calendar of Events · 15 December 2026
+
+- **Generated APKs**: Debug app APK at `app/build/outputs/apk/debug/app-debug.apk` (`SHA-256: 33822484132898f64a091cac68474fcb304639f77d90ebc64c41da3f5ad0118e`, `apksigner verify` passed) and standalone lab debug APK at `lab/geckocourse/build/outputs/apk/debug/geckocourse-debug.apk` (`SHA-256: ad62ec86ec4d7f81412843ea379d7f7e4c32`). Bundled extension `parse.js` (`bcb36d3e0e65`) and `bridge.js` (`6003f5ce05e8`) in `app/build/generated/extensionAssets/extension/` matched `lab/geckocourse/src/main/assets/extension/` byte-for-byte.
+- **Pre-existing merge stabilization**: Restored missing resources/stubs on `main` needed for Kotlin compilation without altering later-phase logic (`parseCustomAttendanceTarget` and `EntrySource`/`formatTimeMinute` imports in `HomeScreen.kt`, `DashboardModel.sharedDatabase`, and `phase10_history.xml` + `ic_academic_history.xml` for `AcademicChangeRuntime.kt`).
+- **Node JS checks**: `node --test lab/geckocourse/src/test/js/*.mjs lab/geckoprivatebridge/src/test/js/*.mjs lab/firefox/*.test.mjs` passed 48/48 tests (0 failed, 0 skipped), covering removal of admission-year/month semester estimation, explicit `branch`/`semester`/`section` headers (inline, ordinal, and split table cells), overlapping-scheme exact code matching, faculty vs room/batch parsing, slot room conflicts, COE banners/ordinal titles/ranges/year rollover/grid & legend exclusion, `"Calendar of Events"` dashboard link isolation, partial parses, and bounded depth-1 timetable pagination.
+- **JVM & static build checks**: Standalone `-p lab/geckocourse testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug` passed 9/9 JVM tests and lint with 0 errors and 2 warnings. App `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:compileReleaseKotlin :app:lintDebug` passed 59/59 JVM tests, release Kotlin compilation, and app lint with 0 errors, 23 warnings, and 1 hint.
+- **Offline Pixel 6 API 37 emulator instrumentation (airplane mode)**:
+  - `:app:connectedDebugAndroidTest` passed 40/40 tests (0 failed, 0 skipped), including Room v1/v2/v3 → v4 migrations, partial timetable and partial COE preservation, replay, corrections, conflict rejection (`semester`, `branch`, `section`, slot `room`), account isolation, Home dated schedule + read-only modal + 2-weeks-out non-repeat + Month grid navigation, Planner Agenda/Week/Profile verification, manual entry preservation, and cold offline reopening.
+  - `-p lab/geckocourse connectedDebugAndroidTest` passed 6/6 instrumentation tests (0 failed, 0 skipped).
+  - Airplane mode was disabled and connectivity restored before emulator shutdown.
+- **Skipped / limitations**: No live portal login, live student portal HTML check, physical Galaxy A52s installation, or post-phase 9–12 UI feature work was performed.
+
+
+### Galaxy A52s update · 16 December 2026
+
+Built the current checkout with the project wrapper. All 59 app JVM tests passed and the signature of `app/build/outputs/apk/debug/app-debug.apk` verified. ADB reported a successful in-place update on the Galaxy A52s at 00:46:16 local time. Version remained 0.14.2 (26). No live sync or phone UI testing was performed during installation.
+
+### Phase 10 · 16 December 2026
+
+The project wrapper passed :app:testDebugUnitTest, :app:assembleDebug, :app:compileReleaseKotlin and :app:lintDebug (0 errors, 23 warnings, 1 hint). Four synthetic history tests cover initial sync, replay, published zero, corrections, notification gating, account and semester isolation, duplicate writes and acknowledgement. Debug APK at `app/build/outputs/apk/debug/app-debug.apk`.
+
+No emulator runs by owner request. No physical device install or live login. On a future device check, verify permission grant and denial, alert cancellation on sign-out, history across offline reopening, and visibility of changes under Academics → History.
+
+### Phase 9 · 16 December 2026
+
+The project wrapper passed :app:testDebugUnitTest (69 tests), :app:assembleDebug, :app:compileReleaseKotlin and :app:lintDebug (0 errors, 23 warnings, 1 hint). Verified the signature of `app/build/outputs/apk/debug/app-debug.apk`. Identical phone test copy at `app/build/outputs/apk/phase9/MSRITian-phase9-debug.apk`. Six synthetic timetable tests cover cancellation, corrected moves, serialization, holiday exceptions, countdown boundaries, simultaneous starts, overlap validation and profile isolation.
+
+No emulator or phone runs. On the phone, cancel a single occurrence in Planner Week and check Home plus the following week. Restore it, reschedule to another day and reopen offline. Check that an open holiday pauses ordinary classes and that keeping one class restores its countdown.
+
+### Semester recovery · 16 December 2026
+
+Debug APK `app/build/outputs/apk/semester-fix/MSRITian-debug.apk` copied from `app/build/outputs/apk/debug/app-debug.apk`. Verified signature and packaged bridge/parser bytes with extension 2.8. All 49 JavaScript and 69 JVM tests passed. Debug and Android test APKs built, release Kotlin compiled and lint returned 0 errors, 23 warnings and 1 hint. Android test coverage for cancellation, confirmation and later roster reuse was compiled only. No emulator, live login or physical phone test.
+
+### Planner gestures and refresh · 16 December 2026
+
+Debug APK `app/build/outputs/apk/debug/app-debug.apk`. Manual checks include Academics-only pull-to-refresh, independent reminder controls, empty views in both themes, short and committed swipes, haptic feedback and read-only portal details.
+
+All 72 JVM tests passed including three swipe tests. Debug and Android test APKs built, release Kotlin compiled, lint reported 0 errors, 23 warnings and 1 hint. Installed in place on the Galaxy A52s at 01:23:47 IST, version 0.14.2. The installed APK SHA-256 matched the signed local build. No emulator or interactive device tests ran.
+
+### 2026-12-16 — Phone verification
+Use `app/build/outputs/apk/debug/app-debug.apk` for the in-place update. Refresh Academics, check Profile timetable and event counts, compare Planner Week with the published dates and Agenda with listed events, then reopen offline. In Done swipe right, open Archive beside the bell, unarchive and verify the item returns to Done. Check Profile academic alerts and dark switch contrast. Synthetic fixture coverage includes collapsed links, desktop columns and repeated-month exam ranges.
+
+Calendar conflict regression build at `app/build/outputs/apk/debug/app-debug.apk` includes extension 2.10. Test associated calendar references, conflicting primary labels, cached-event preservation and continued timetable sync. Confirm the live outcome via Profile after a manual refresh.
+
+### Calendar and Archive revision
+APK at `app/build/outputs/apk/debug/app-debug.apk`. Check Home date selection, event-only days in Week, event details, personal task completion by tap and swipe, and restore to Agenda. Check one-off Home classes separately from recurring Week classes. Confirm offline reopening and that imported events never trigger task reminders.
+
+### Phase 11 · Credits, explicit eligibility, SGPA and CGPA · 16 December 2026
+
+- **Generated APKs**: Debug APK at `app/build/outputs/apk/debug/app-debug.apk` (`apksigner verify` passed with debug cert) and instrumentation APK at `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+- **JVM unit tests**: `./gradlew :app:testDebugUnitTest` passed 78/78 tests (0 failed, 0 skipped), including 7 synthetic tests in `dev.msritian.credits.Phase11CreditsGpaTest` covering account/semester key isolation (scoped accounts, legacy `portal-<sem>`, `demo`, manual), non-inference of eligibility/grades from attendance/CIE/letter grades, preservation of published `0.0` vs `null`, partial vs complete published credits, BigDecimal SGPA/CGPA evaluation, out-of-scale blocking and recovery, replay/corrections, JSON codec bounds/tamper sanitization, and offline file store reopening.
+- **Builds and lint**: `:app:assembleDebug`, `:app:assembleDebugAndroidTest` (compiling `Phase11CreditsGpaUiTest`, `Phase3CoursesUiTest`, and `Phase4MarksUiTest`), `:app:compileReleaseKotlin`, and `:app:lintDebug` passed with 0 lint errors, 37 warnings, and 1 hint (zero lint errors in `dev.msritian.credits`, `CourseDetailScreen.kt`, or `phase11_credits.xml`).
+- **Skipped / limitations**: No emulator or physical device instrumentation runs, no live portal sign-in or record inspection, and no runtime Compose UI execution of `Phase11CreditsGpaUiTest` were performed per local-only verification scope. On a future offline emulator run, execute `Phase3CoursesUiTest`, `Phase4MarksUiTest`, and `Phase11CreditsGpaUiTest` to verify UI hook placement, dialog editing, scale switching, offline reopening, and account isolation at runtime.
+
+### Phase 12 · Semester history, Home widget, encrypted backup/restore and PDF export · 16 December 2026
+
+- **Generated APKs**: Debug APK at `app/build/outputs/apk/debug/app-debug.apk` (`SHA-256: 5390de688bc246b6f2896fd7e056f2e9e2b365514363597ab9efc2df35344fa6`, `apksigner verify` passed with debug cert `08d91a5f...`) and instrumentation APK at `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` (`SHA-256: 10af05c6014e1ae4533fdc3c72f0c2d87bf5ff3810015db9ce123f91d77cc66e`).
+- **JVM unit tests**: `./gradlew --offline :app:testDebugUnitTest` passed **88/88** tests (`0` failed, `0` skipped), including **10 new synthetic Phase 12 tests**:
+  - `dev.msritian.data.SemesterHistoryTest` (3): newest-first ordering, active/latest markers, strict account isolation (`!demo`, `isPortal`, active account token), personal-only open plan count excluding `EntrySource.PORTAL`, stale/foreign selection fallback, and `resolveSafeSemesterSwitchTarget` enforcement.
+  - `dev.msritian.widget.HomeWidgetPolicyTest` (2): `DeviceLocked`/`SignedOut`/`PrivateHidden` defaults, account isolation, exclusion of `EntrySource.PORTAL` from open plan counts, omission of name/USN/DOB/marks from widget copy, and Phase 9 holiday/override countdown integration.
+  - `dev.msritian.export.AcademicPdfReportTest` (2): USN excluded by default (`PdfReportOptions(includeUsn = false)`), opt-in USN inclusion, preservation of published zeroes/`Pending`/`Unavailable`/inapplicable filtering/advance attendance partition/class averages, disclaimer footer, and foreign/demo rejection.
+  - `dev.msritian.backup.LocalBackupEngineTest` (3): passphrase length/blank/mismatch validation, authenticated multi-semester round-trip (`PBKDF2WithHmacSHA256` + AES-256-GCM + AAD), verification that plaintext envelopes and decrypted JSON payloads exclude USN/DOB/cookies/sessions (carrying only salted `usnVerifier`), and rejection of wrong passphrase, ciphertext tampering, AAD tampering, foreign USN, and demo/foreign profiles.
+- **Builds and lint**: `./gradlew --offline :app:assembleDebug :app:assembleDebugAndroidTest :app:compileReleaseKotlin :app:lintDebug` passed (`0` lint errors, `37` warnings, `1` hint), compiling `app/src/androidTest/java/dev/msritian/ui/Phase12FeaturesTest.kt` (Room backup/non-destructive restore & foreign rejection, valid Android `%PDF-1.` generation, manifest `MsritianHomeWidgetProvider` receiver resolution, widget opt-in isolation, and Room `observeAccountSemesterHistory`).
+- **Skipped / limitations**: Per Phase 12 scope constraints, no emulator runs (`connectedDebugAndroidTest`), no real phone installation or widget launcher test, no live portal sign-in, and no interactive SAF export/import UI execution were run. Standalone `lab/geckocourse` checks remain blocked in this checkout by pre-existing Phase 10 edits in `AcademicRepository.kt` referencing `dev.msritian.history` (preserved untouched). On a future offline emulator/phone check, run `Phase12FeaturesTest`, pin and resize the Home widget in light/dark themes, verify sign-out/lock widget privacy reset, and round-trip a `.msritbak` backup and `.pdf` export via Android's document picker.
+
+### 16 December 2026 · Dashboard, Settings and lab targets
+
+Debug APK at `app/build/outputs/apk/debug/app-debug.apk`. Debug and instrumentation assembly and release Kotlin compilation passed. All 72 JVM tests and 49 JavaScript tests passed. Debug lint reported 0 errors, 34 warnings and 1 hint.
+
+Pixel 6 API 37 emulator in airplane mode, synthetic records and loopback fixtures only. Seven focused Android tests passed across runs. Covered course filtering, attendance simulation, marks scenarios, the 30 + 20 lab, Profile and Settings, theme and sign-out, reminders at larger text sizes, swipes, Archive, agenda date selection, dated events, recurring classes and offline reopening. An early position assertion read the outgoing course title during the slide. The final check waits for the detail header to disappear and compares row positions without scrolling. Both Android Back and the course back button restored the tenth course. Edit login returned to the same Settings position.
+
+No full instrumentation run, physical-device or live portal checks. Check switch feedback and slide smoothness on hardware, especially with reduced motion. Confirm pulling down on course details does not sync and the overview still refreshes. Verify the live lab labels and that date overrides still save with the revised action spacing.
+
+### Combined dashboard and Phase 11–12 build
+The combined debug artifact is saved at `app/build/verified/1.0.0/MSRITian-v1.0.0.apk`. The app version is 1.0.0 (27), with extension 2.11. Prior device results cover separate builds. Recheck the Settings tools, course transitions, lab with unavailable components and optional secondary verification on the combined build.
+
+## Android System WebView retest · 0.1
+
+Build with `./gradlew -p lab/webview assembleDebug lintDebug`. APK at
+`lab/webview/build/outputs/apk/debug/webview-debug.apk` (package `dev.msritian.webview`).
+Open Portal WebView with the default System WebView user agent. Record only whether
+the official login page appears, HTTP 403 returns, or another error appears.
+“Page loaded” alone does not establish that sign-in is available. Sign out through
+the portal if testing a private login. Uninstall the separate lab to clear its data.
+
+## v1.0.1 (28) · Optional secondary verification
+
+Debug APK at `app/build/verified/1.0.1/MSRITian-v1.0.1.apk`. Extension 2.12.
+Private device check pending. Confirm the selected method, one submission and dashboard arrival. Do not record digits or page content. Test cancellation separately. No unattended retries.
+
+Local checks passed for 31 JavaScript tests, JVM tests, debug and instrumentation APK assembly, release Kotlin compilation and APK signature. Lint completed on rerun. No device or live portal verification for this build.
+
+## v1.0.2 (29) · Saved verification details
+
+Debug APK at `app/build/verified/1.0.2/MSRITian-v1.0.2.apk`. Check upgrade from a two-field account, saving, reopening, removal, cancellation during the pause and account isolation. Live portal acceptance remains a private check. Report only the outcome.
+
+Passed 91 JVM and 31 JavaScript tests, release Kotlin compilation, debug APK signing verification and lint. Offline Pixel 6 API 37 passed two focused instrumentation checks for encrypted account storage, reopening and clearing, and onboarding at large font size. Physical sync and delayed submission remain unverified.
+
+## v1.0.3 (30) · Merged dashboard and sync
+
+Debug APK at `app/build/verified/1.0.3/MSRITian-v1.0.3.apk`, extension 2.13. On device check Academics tab entry, course transitions, widget sizing and cancellation before five seconds. Live portal verification and Exam History require a user-initiated sync. Record outcomes only.
+
+Final build passed 92 JVM tests and 54 JavaScript tests across the labs. Seven offline Pixel 6 API 37 instrumentation tests passed across encrypted accounts, onboarding, backup, PDF, widget, Settings and Academics navigation. Release Kotlin compiled and debug lint completed with 0 errors, 42 warnings and 2 hints. APK signature and bundled bridge verified. No physical install or live login performed.
+
+Participant report · Sync succeeded with the five-second pause on v1.0.3. Older APKs and intermediate builds were removed. Earlier build paths are historical.
+
+## v1.0.4 (31) · Compact on-device release
+
+Build a personal upgrade using `./gradlew -PcompactApk=true -PlocalUpgrade=true :app:assembleRelease`. The local signing flag is only for the same local signing key used by the previous personal installs. Leave it unset for an unsigned release. Keep v1.0.3 available. Do not clear data for upgrade tests.
+Verified APK path: `app/build/verified/1.0.4/MSRITian-v1.0.4.apk`. Compare application ID, certificate, extension, package directory and startup on the ARM64 emulator. Use only offline synthetic login data.
+
+Pixel 6 API 37 ARM64 emulator, airplane mode. Package directory via du -sk was 213868 KiB for v1.0.3 and 294592 KiB for compact debug v1.0.4 after an in-place update. These measurements exclude separate app data.
+
+Verified the APK at the path above. Release build, debug instrumentation assembly, 92 JVM tests and release lint (0 errors, 40 warnings and 2 hints) passed. Signature matches v1.0.3, alignment passed and the release extension and shared scripts matched source. On the offline Pixel 6 API 37, compact debug passed denial recovery. The semester test timed out during the build and passed on isolated rerun. The optimized release replaced compact debug, retained the synthetic account from v1.0.3, opened Home and launched private portal sync offline. Release base APK and extracted libraries occupied 273372 KiB excluding oat and app data. No live sync, phone installation or full instrumentation suite.
+
+## Native HTTP Lab 0.1
+
+Build with `./gradlew -p lab/nativehttp assembleDebug testDebugUnitTest lintDebug`.
+APK at `lab/nativehttp/build/outputs/apk/debug/nativehttp-debug.apk` under the independent package `dev.msritian.nativehttp`. Tap Check portal once. Record only the response status and whether the public form was recognized. No credential input, redirects or retries. A recognized form does not establish authenticated access.
+
+## v1.0.5 (32) · Portal sign-in feedback
+
+Compact local APK path: `app/build/verified/1.0.5/MSRITian-v1.0.5.apk`.
+Check the sign-in screen and Show portal action using synthetic UI tests. Private follow-up: confirm an opted-in login covers the waiting period, a returned login form is visible, Show portal cancels pending submission, and manual-only verification remains visible. Expect the existing verified-account and academic read screens after dashboard arrival. Do not capture credentials or portal content.
+
+Release build, signature, alignment and packaged extension verified. 92 JVM and 31 bridge/parser tests passed. Release lint reported 0 errors, 40 warnings and 2 hints. Offline Pixel 6 API 37 initially had a system UI ANR blocking both tests. On rerun the sign-in composable and manual exit test and the synthetic semester-sync/navigation test passed. No live authentication or phone installation.
+
+Galaxy A52s · v1.0.5 installed over v1.0.4, confirmed version code 32. Live sign-in overlay behavior unverified.
+
+## Native HTTP Lab 0.2 · Offline parser
+APK at `lab/nativehttp/build/outputs/apk/debug/nativehttp-debug.apk`. Test only the synthetic semester and rejection buttons in airplane mode. Public page access is independent of this demo.
+
+## v1.0.51 (33) · Unified sign-in stage
+
+Compact local APK path: `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` (`SHA-256: eb3930e760b806d7095795db43996f7c2a484330762c253bad4a2db956892df9`). Fallback `v1.0.5` build remains preserved at `app/build/verified/1.0.5/MSRITian-v1.0.5.apk`.
+Debug APK path: `app/build/outputs/apk/debug/app-debug.apk`.
+
+Checks observed:
+- JavaScript bridge/parser tests (`node --test lab/geckocourse/src/test/js/*.mjs`): 31/31 passed (before final Kotlin test-only edit; no JS files changed afterward).
+- App JVM unit tests (`:app:testDebugUnitTest`): 92/92 passed, 0 failed, 0 skipped.
+- Lint: `:app:lintRelease` reported 0 errors, 42 warnings, 2 hints; `:app:lintDebug` reported 0 errors, 38 warnings, 2 hints.
+- Release APK (`./gradlew --offline -PcompactApk=true -PlocalUpgrade=true :app:assembleRelease`): `apksigner` matched `v1.0.5` cert (`08d91a5f...`), `zipalign -c -v 4` passed, packaged `assets/extension/{bridge.js,parse.js,manifest.json}` matched source byte-for-byte.
+- Offline Pixel 6 API 37 emulator (airplane mode):
+  - `PortalOnboardingAndHapticsTest`: 5/5 passed, covering `signingInUsesUnifiedStageScreenWithoutShowPortal` (verifying `PortalStageScreen` `SIGNING_IN` → `VERIFYING_ACCOUNT` → `READING`, absence of `Show portal`, and `Cancel`) and `portalSyncActivitySignInCancelBackAndFallback` (verifying live `PortalSyncActivity` `SIGNING_IN` keeps `GeckoView` attached behind the overlay, system Back and `Cancel` stop the session into `PortalCancelledScreen`, and the timeout fallback reveals the hidden `GeckoView` portal).
+  - `PortalDashboardTest`: 7/8 passed; `homeCalendarTimetableCrudOverlapRefreshAndIsolation` failed waiting for `Wed 23 Dec` after the Home week-pager swipe both in the combined run and in isolation.
+  - Compact signed release upgrade `v1.0.5` (`32`) → `v1.0.51` (`33`): installed in place and cold-launched cleanly (`TotalTime: 744 ms`, process alive after 3 s).
+- Galaxy A52s (SM-A528B): installed `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` in place over `v1.0.5` (`32`), confirmed `versionCode=33` / `versionName=1.0.51`, matching installed `base.apk` SHA-256 (`eb3930e760b806d7095795db43996f7c2a484330762c253bad4a2db956892df9`), `am start` succeeded (`WaitTime: 3051`), and process remained alive after 3 s. No live portal sign-in or screen content was inspected. Participant subsequently reported that `v1.0.51` is working on the phone (live screens and cancel/fallback paths were not independently inspected).
+- Skipped / blockers: Live portal authentication was not independently verified, and non-portal instrumentation suites (`Phase*`, `PortalImportTest`) were not run in this session.
+
+Native HTTP Lab 0.2 · 13 JVM tests passed. Offline emulator package directory measured 3244 KiB. Emulator UI checks deferred at owner request after system UI instability. No live academic access tested.
+
+
+## v1.0.6 (34) · Local DdddOCR CAPTCHA automation
+
+Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled) and macOS host after final code edits:
+
+- **GeckoView extension & parser tests** (`node --test lab/geckocourse/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `securityCodeProbe extracts data URL or canvas PNG and submitSecurityCode types human-like and submits once`.
+- **Kotlin JVM unit tests** (`./gradlew --offline :app:testDebugUnitTest`): **97/97 passed** (`0` failed, `0` errors, `0` skipped) across 20 test classes, including `DdddOcrProcessorTest` (`5/5`).
+- **Android Lint** (`./gradlew --offline :app:lintDebug` and `-PcompactApk=true -PlocalUpgrade=true :app:lintRelease`): **0 Errors**, **0 Fatal** (`38` warnings, `2` hints; `0` issues in new OCR files).
+- **Offline `Pixel_6` emulator instrumentation**:
+  - `DdddSecurityCodeRecognizerTest`: **2/2 passed** (`0.552s`) — verified `TelemetryInitializer` removal, `ACCESS_NETWORK_STATE` retention, and real on-device dual-model ONNX inference on synthetic PNG, JPEG, transparent-alpha PNG, and abstention on blank/invalid/tiny inputs.
+  - `PortalAccountTest`: **1/1 passed** (`0.222s`).
+  - `PortalOnboardingAndHapticsTest`: **5/5 passed** (`31.425s`).
+  - `PortalDashboardTest`: **7/8 passed**, `1` failure (`homeCalendarTimetableCrudOverlapRefreshAndIsolation`: timed out waiting for `Thu 24 Dec`).
+- **Compact R8 release build & upgrade verification** (`-PcompactApk=true -PlocalUpgrade=true :app:assembleRelease`):
+  - Generated APKs: `app/build/outputs/apk/release/app-release.apk` (copied to `app/build/verified/1.0.6/MSRITian-v1.0.6.apk`, `123,925,256` bytes, matching `mapping.txt.gz`) and `app/build/outputs/apk/debug/app-debug.apk` (`268,767,547` bytes).
+  - `apksigner verify --print-certs`: signer SHA-256 `08d91a5f0ab6c29eb5d5b3ba5c68548c522d53c27e3d22b6e486256b615b4bef` (matches `v1.0.51`); `zipalign -c -v 4` passed.
+  - Merged release manifest contains no `TelemetryInitializer`; `mapping.txt` preserves all ORT JNI classes (`ai.onnxruntime.TensorInfo`, `NodeInfo`, `OrtException`, `OnnxTensor`, etc.).
+  - Packaged `assets/extension/{bridge.js,parse.js,manifest.json}`, `assets/ocr/{common_old.onnx,common_int8.onnx}`, and `assets/licenses/DdddOCR.txt` verified byte-identical to source prior to final Kotlin-only lint cleanup; asset files unchanged afterward.
+  - In-place `adb install -r` upgrade from `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` to `MSRITian-v1.0.6.apk` (`versionCode=34`) and cold launch of `.MainActivity` succeeded on the Pixel 6 emulator (airplane mode restored off afterwards).
+- **Unverified / Blocked offline**: Live `parents.msrit.edu` authentication against real portal CAPTCHA and invisible reCAPTCHA fields (not run offline).
+
+
+## v1.0.8 (36) · Hidden auto sign-in & contrast-normalized DdddOCR
+
+Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled) and macOS host after final code edits:
+
+- **GeckoView extension & parser tests** (`node --test lab/geckocourse/src/test/js/*.mjs`): **32/32 passed** (`0` failed, `0` skipped), including `data:image/jpg` normalization in `securityCodeProbe`.
+- **Kotlin JVM unit tests** (`./gradlew --offline :app:testDebugUnitTest`): **99/99 passed** (`0` failed, `0` errors, `0` skipped), including `DdddOcrProcessorTest` (`6/6`, covering whitespace trim and `normalizeContrast`) and `PortalBridgePolicyTest` (`3/3`, covering `LivePortalTarget.hidePortalDuringAutoSignIn`).
+- **Android Lint** (`./gradlew --offline :app:lintDebug` and `-PcompactApk=true -PlocalUpgrade=true :app:lintRelease`): **0 Errors**, **0 Fatal** (`38` warnings, `2` hints; `0` issues in `Dddd*` / `SecurityCode*` files).
+- **Offline `Pixel_6` emulator instrumentation**:
+  - `DdddSecurityCodeRecognizerTest`: **2/2 passed** (`1.264s`) — added low-contrast faint gray synthetic CAPTCHA (`185` on `218` background) passing real on-device dual-model ONNX inference via contrast-normalization fallback.
+  - `PortalAccountTest`: **1/1 passed** (`0.226s`).
+  - `PortalOnboardingAndHapticsTest`: **6/6 passed** (`57.745s`) — added `portalSyncActivityHiddenOcrAndSecondaryFallbackFlow` verifying upfront `SIGNING_IN` without secondary verification, auto-reveal timeout on settled loopback page, OCR match -> manual Page 2 reveal, OCR abstention/rejection/`securityCodeUnavailable` reveal preserving saved verification, and Page 2 timeout clearing verification.
+  - `PortalDashboardTest`: **7/8 passed**, `1` failure (`homeCalendarTimetableCrudOverlapRefreshAndIsolation`: timed out waiting for `Thu 24 Dec`).
+- **Compact R8 release build & upgrade verification** (`-PcompactApk=true -PlocalUpgrade=true :app:assembleRelease`):
+  - Generated APKs: [app-release.apk](app/build/outputs/apk/release/app-release.apk) (copied to `app/build/verified/1.0.8/MSRITian-v1.0.8.apk`, `123,927,104` bytes + `mapping.txt.gz`) and `app/build/outputs/apk/debug/app-debug.apk` (`268,765,145` bytes).
+  - `apksigner verify --print-certs` (`08d91a5f0ab6c29eb5d5b3ba5c68548c522d53c27e3d22b6e486256b615b4bef`), `zipalign -c -v 4`, manifest `TelemetryInitializer` removal, `mapping.txt` ORT JNI class preservation, and `v1.0.6 -> v1.0.8` (`versionCode=36`) in-place upgrade + cold `.MainActivity` launch all passed on the Pixel 6 emulator.
+- **Unverified / Blocked offline**: Live `parents.msrit.edu` login with live portal CAPTCHA image and reCAPTCHA submission (not run offline).
+
+## Restored v1.0.8 (38)
+
+Compact APK at `app/build/verified/1.0.8-restored/MSRITian-v1.0.8.apk`. Verified matching signer, alignment and identical bridge.js and parse.js to archived build 36. The extension manifest advances to 2.18 to refresh the installed bridge. All 32 Node tests passed. Release lint reported zero errors, 39 warnings and two hints.
+
+101 JVM tests passed and Android test sources compiled. Galaxy A52s rejected the original lower build number. In-place installation of build 38 succeeded and the launcher opened. No portal sync or instrumentation was run during restoration.

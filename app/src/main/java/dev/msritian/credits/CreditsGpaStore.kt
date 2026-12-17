@@ -1,5 +1,8 @@
 package dev.msritian.credits
 
+import dev.msritian.portal.ExamHistory
+import dev.msritian.portal.ExamPeriod
+
 import android.content.Context
 import android.util.AtomicFile
 import dev.msritian.data.Course
@@ -60,6 +63,24 @@ internal object CreditsGpaJsonCodec {
         sb.append('{')
         sb.append("\"scaleMax\":")
         writeJsonDouble(sb, sanitizeScaleMax(state.scaleMax))
+        state.examHistory?.let { history ->
+            sb.append(",\"examHistory\":{\"readAt\":").append(history.readAt)
+            sb.append(",\"overall\":")
+            writeJsonNullableDouble(sb, history.overall)
+            sb.append(",\"terms\":[")
+            history.terms.forEachIndexed { index, term ->
+                if (index > 0) sb.append(',')
+                sb.append("{\"period\":")
+                writeJsonString(sb, term.period)
+                sb.append(",\"sgpa\":")
+                writeJsonNullableDouble(sb, term.sgpa)
+                sb.append(",\"cgpa\":")
+                writeJsonNullableDouble(sb, term.cgpa)
+                sb.append('}')
+            }
+            sb.append("]}")
+        }
+
 
         sb.append(",\"semesterInputs\":{")
         state.semesterInputs.entries.sortedBy { it.key }.forEachIndexed { semIdx, (profileId, courseMap) ->
@@ -153,6 +174,7 @@ internal object CreditsGpaJsonCodec {
             sb.append(",\"estimatedWeightedPoints\":")
             writeJsonNullableDouble(sb, sum.estimatedWeightedPoints)
             sb.append(",\"hasStudentEnteredInputs\":").append(sum.hasStudentEnteredInputs)
+            sb.append(",\"hasOutOfScaleInputs\":").append(sum.hasOutOfScaleInputs)
             sb.append(",\"updatedAt\":").append(sum.updatedAt)
             sb.append('}')
         }
@@ -193,8 +215,10 @@ internal object CreditsGpaJsonCodec {
                 val itemMap = itemObj as? Map<*, *> ?: return@forEach
                 val credits = (itemMap["credits"] as? Number)?.toDouble()
                     ?.takeIf { it.isFinite() && it in 0.0..MAX_COURSE_CREDITS }
+                    ?.let { if (it == 0.0) 0.0 else it }
                 val gradePoint = (itemMap["gradePoint"] as? Number)?.toDouble()
                     ?.takeIf { it.isFinite() && it in 0.0..MAX_GRADE_POINT_SCALE }
+                    ?.let { if (it == 0.0) 0.0 else it }
                 if (credits != null || gradePoint != null) {
                     decoded[normCode] = CourseScenarioInput(normCode, credits, gradePoint)
                 }
@@ -221,18 +245,20 @@ internal object CreditsGpaJsonCodec {
                     ?.takeIf { it.isFinite() && it in 0.0..MAX_COURSE_CREDITS }
                 val gradePoints = (itemMap["gradePoints"] as? Number)?.toDouble()
                     ?.takeIf { it.isFinite() && it in 0.0..MAX_GRADE_POINT_SCALE }
-                decoded[normCode] = validatePublishedCourseMeta(
-                    PublishedCourseAcademicMeta(
-                        courseCode = normCode,
-                        credits = credits,
-                        examEligibility = eligibility,
-                        eligibilityDetail = itemMap["eligibilityDetail"] as? String,
-                        gradeLabel = itemMap["gradeLabel"] as? String,
-                        gradePoints = gradePoints,
-                        sourceLabel = itemMap["sourceLabel"] as? String,
-                        sourceDate = itemMap["sourceDate"] as? String,
-                    ),
-                )
+                runCatching {
+                    validatePublishedCourseMeta(
+                        PublishedCourseAcademicMeta(
+                            courseCode = normCode,
+                            credits = credits,
+                            examEligibility = eligibility,
+                            eligibilityDetail = itemMap["eligibilityDetail"] as? String,
+                            gradeLabel = itemMap["gradeLabel"] as? String,
+                            gradePoints = gradePoints,
+                            sourceLabel = itemMap["sourceLabel"] as? String,
+                            sourceDate = itemMap["sourceDate"] as? String,
+                        ),
+                    )
+                }.getOrNull()?.let { decoded[normCode] = it }
             }
             if (decoded.isNotEmpty()) {
                 publishedCourses[profileId] = decoded
@@ -243,38 +269,46 @@ internal object CreditsGpaJsonCodec {
         (map["publishedSemesters"] as? Map<*, *>)?.forEach { (profObj, itemObj) ->
             val profileId = profObj as? String ?: return@forEach
             val itemMap = itemObj as? Map<*, *> ?: return@forEach
-            val meta = validatePublishedSemesterMeta(
-                PublishedSemesterAcademicMeta(
-                    profileId = profileId,
-                    semester = (itemMap["semester"] as? Number)?.toInt(),
-                    sgpa = (itemMap["sgpa"] as? Number)?.toDouble(),
-                    cgpa = (itemMap["cgpa"] as? Number)?.toDouble(),
-                    earnedCredits = (itemMap["earnedCredits"] as? Number)?.toDouble(),
-                    registeredCredits = (itemMap["registeredCredits"] as? Number)?.toDouble(),
-                    scaleMax = (itemMap["scaleMax"] as? Number)?.toDouble(),
-                    sourceLabel = itemMap["sourceLabel"] as? String,
-                    sourceDate = itemMap["sourceDate"] as? String,
-                ),
-            )
+            val meta = runCatching {
+                validatePublishedSemesterMeta(
+                    PublishedSemesterAcademicMeta(
+                        profileId = profileId,
+                        semester = (itemMap["semester"] as? Number)?.toInt(),
+                        sgpa = (itemMap["sgpa"] as? Number)?.toDouble(),
+                        cgpa = (itemMap["cgpa"] as? Number)?.toDouble(),
+                        earnedCredits = (itemMap["earnedCredits"] as? Number)?.toDouble(),
+                        registeredCredits = (itemMap["registeredCredits"] as? Number)?.toDouble(),
+                        scaleMax = (itemMap["scaleMax"] as? Number)?.toDouble(),
+                        sourceLabel = itemMap["sourceLabel"] as? String,
+                        sourceDate = itemMap["sourceDate"] as? String,
+                    ),
+                )
+            }.getOrNull() ?: return@forEach
             publishedSemesters[profileId] = meta
         }
 
         val semesterSummaries = LinkedHashMap<String, AccountSemesterScenarioSummary>()
         (map["semesterSummaries"] as? Map<*, *>)?.forEach { (profObj, itemObj) ->
             val profileId = profObj as? String ?: return@forEach
+            if (profileId.isBlank()) return@forEach
             val itemMap = itemObj as? Map<*, *> ?: return@forEach
-            val semester = (itemMap["semester"] as? Number)?.toInt() ?: return@forEach
+            val semester = (itemMap["semester"] as? Number)?.toInt()?.takeIf { it in 1..12 } ?: return@forEach
+            fun finiteDouble(key: String, maxVal: Double): Double? =
+                (itemMap[key] as? Number)?.toDouble()
+                    ?.takeIf { it.isFinite() && it in 0.0..maxVal }
+                    ?.let { if (it == 0.0) 0.0 else it }
             semesterSummaries[profileId] = AccountSemesterScenarioSummary(
                 profileId = profileId,
                 semester = semester,
-                publishedSgpa = (itemMap["publishedSgpa"] as? Number)?.toDouble(),
-                publishedCredits = (itemMap["publishedCredits"] as? Number)?.toDouble(),
-                estimatedSgpa = (itemMap["estimatedSgpa"] as? Number)?.toDouble(),
-                estimatedGpaCredits = (itemMap["estimatedGpaCredits"] as? Number)?.toDouble(),
-                estimatedTotalCredits = (itemMap["estimatedTotalCredits"] as? Number)?.toDouble(),
-                estimatedWeightedPoints = (itemMap["estimatedWeightedPoints"] as? Number)?.toDouble(),
+                publishedSgpa = finiteDouble("publishedSgpa", MAX_GRADE_POINT_SCALE),
+                publishedCredits = finiteDouble("publishedCredits", 2000.0),
+                estimatedSgpa = finiteDouble("estimatedSgpa", MAX_GRADE_POINT_SCALE),
+                estimatedGpaCredits = finiteDouble("estimatedGpaCredits", 2000.0),
+                estimatedTotalCredits = finiteDouble("estimatedTotalCredits", 2000.0),
+                estimatedWeightedPoints = finiteDouble("estimatedWeightedPoints", 200_000.0),
                 hasStudentEnteredInputs = (itemMap["hasStudentEnteredInputs"] as? Boolean) ?: false,
-                updatedAt = (itemMap["updatedAt"] as? Number)?.toLong() ?: 0L,
+                hasOutOfScaleInputs = (itemMap["hasOutOfScaleInputs"] as? Boolean) ?: false,
+                updatedAt = (itemMap["updatedAt"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L,
             )
         }
 
@@ -294,7 +328,7 @@ internal object CreditsGpaJsonCodec {
                     label = label,
                     semesterNumber = sem,
                     credits = credits,
-                    sgpa = sgpa,
+                    sgpa = if (sgpa == 0.0) 0.0 else sgpa,
                 )
             }
         }
@@ -307,6 +341,17 @@ internal object CreditsGpaJsonCodec {
             publishedSemesters = publishedSemesters,
             semesterSummaries = semesterSummaries,
             priorSemesters = priorSemesters,
+            examHistory = (map["examHistory"] as? Map<*, *>)?.let { history ->
+                runCatching {
+                    val terms = (history["terms"] as List<*>).map {
+                        val row = it as Map<*, *>
+                        ExamPeriod(row["period"] as String, (row["sgpa"] as? Number)?.toDouble(),
+                            (row["cgpa"] as? Number)?.toDouble())
+                    }
+                    ExamHistory((history["overall"] as? Number)?.toDouble(), terms,
+                        (history["readAt"] as Number).toLong())
+                }.getOrNull()
+            },
         )
     }
 
@@ -571,26 +616,30 @@ internal class CreditsGpaFileStore(
         gradePoint: Double?,
         knownCourseCodes: Set<String> = emptySet(),
     ): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
         val normCode = normalizeCourseCode(courseCode)
         require(normCode.isNotEmpty() && normCode.length <= 24) { "Invalid course code." }
-        credits?.let {
+        val cleanCredits = credits?.let {
             require(it.isFinite() && it in 0.0..MAX_COURSE_CREDITS) { "Credits out of range." }
+            if (it == 0.0) 0.0 else it
         }
         return mutateAccount(profileId) { current ->
             val safeScale = sanitizeScaleMax(current.scaleMax)
-            gradePoint?.let {
+            val cleanGradePoint = gradePoint?.let {
                 require(it.isFinite() && it >= 0.0 && it <= safeScale + CREDITS_EPSILON) {
                     "Grade point out of range."
                 }
+                val clamped = it.coerceIn(0.0, safeScale)
+                if (clamped == 0.0) 0.0 else clamped
             }
             val currentSemMap = current.semesterInputs[profileId].orEmpty().toMutableMap()
-            if (credits == null && gradePoint == null) {
+            if (cleanCredits == null && cleanGradePoint == null) {
                 currentSemMap.remove(normCode)
             } else {
                 currentSemMap[normCode] = CourseScenarioInput(
                     courseCode = normCode,
-                    credits = credits,
-                    gradePoint = gradePoint?.coerceIn(0.0, safeScale),
+                    credits = cleanCredits,
+                    gradePoint = cleanGradePoint,
                 )
             }
             val updatedInputs = current.semesterInputs.toMutableMap()
@@ -599,6 +648,7 @@ internal class CreditsGpaFileStore(
                 profileId = profileId,
                 state = current.copy(semesterInputs = updatedInputs),
                 knownCourseCodes = knownCourseCodes,
+                preserveExistingPublishedCreditsOnEmptyKnown = true,
             )
         }
     }
@@ -606,17 +656,21 @@ internal class CreditsGpaFileStore(
     fun resetSemesterScenario(
         profileId: String,
         knownCourseCodes: Set<String> = emptySet(),
-    ): AccountCreditsState =
-        mutateAccount(profileId) { current ->
+    ): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
+        return mutateAccount(profileId) { current ->
             val updatedInputs = current.semesterInputs.toMutableMap().apply { remove(profileId) }
             rebuildSemesterSummary(
                 profileId = profileId,
                 state = current.copy(semesterInputs = updatedInputs),
                 knownCourseCodes = knownCourseCodes,
+                preserveExistingPublishedCreditsOnEmptyKnown = true,
             )
         }
+    }
 
     fun setScaleMax(profileId: String, scaleMax: Double): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
         require(scaleMax.isFinite() && scaleMax in MIN_GRADE_POINT_SCALE..MAX_GRADE_POINT_SCALE) {
             "Scale out of range."
         }
@@ -624,13 +678,18 @@ internal class CreditsGpaFileStore(
             var updated = current.copy(scaleMax = scaleMax)
             val allSemIds = (updated.semesterInputs.keys + updated.publishedCourses.keys + updated.publishedSemesters.keys).distinct()
             for (semProfileId in allSemIds) {
-                updated = rebuildSemesterSummary(semProfileId, updated)
+                updated = rebuildSemesterSummary(
+                    profileId = semProfileId,
+                    state = updated,
+                    preserveExistingPublishedCreditsOnEmptyKnown = true,
+                )
             }
             updated
         }
     }
 
     fun savePriorSemester(profileId: String, entry: PriorSemesterScenarioEntry): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
         val cleanLabel = sanitizeOptionalTextLabel(entry.label, 50)
             ?: throw IllegalArgumentException("Enter a valid semester label.")
         require(entry.id.isNotBlank() && entry.id.length <= 64) { "Invalid entry ID." }
@@ -643,34 +702,41 @@ internal class CreditsGpaFileStore(
             require(entry.sgpa.isFinite() && entry.sgpa >= 0.0 && entry.sgpa <= safeScale + CREDITS_EPSILON) {
                 "SGPA exceeds scale."
             }
+            val clampedSgpa = entry.sgpa.coerceIn(0.0, safeScale)
             val sanitized = entry.copy(
                 label = cleanLabel,
-                sgpa = entry.sgpa.coerceIn(0.0, safeScale),
+                sgpa = if (clampedSgpa == 0.0) 0.0 else clampedSgpa,
             )
             val nextList = current.priorSemesters.filterNot { it.id == sanitized.id } + sanitized
             current.copy(priorSemesters = nextList)
         }
     }
 
-    fun deletePriorSemester(profileId: String, priorId: String): AccountCreditsState =
-        mutateAccount(profileId) { current ->
+    fun deletePriorSemester(profileId: String, priorId: String): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
+        return mutateAccount(profileId) { current ->
             current.copy(priorSemesters = current.priorSemesters.filterNot { it.id == priorId })
         }
+    }
 
     fun savePublishedCourses(
         profileId: String,
         entries: List<PublishedCourseAcademicMeta>,
         knownCourseCodes: Set<String> = emptySet(),
-    ): AccountCreditsState = mutateAccount(profileId) { current ->
-        val validated = entries.map(::validatePublishedCourseMeta)
-        val semMap = validated.associateBy { it.courseCode }
-        val updatedPublished = current.publishedCourses.toMutableMap()
-        if (semMap.isEmpty()) updatedPublished.remove(profileId) else updatedPublished[profileId] = semMap
-        rebuildSemesterSummary(
-            profileId = profileId,
-            state = current.copy(publishedCourses = updatedPublished),
-            knownCourseCodes = knownCourseCodes,
-        )
+    ): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
+        return mutateAccount(profileId) { current ->
+            val validated = entries.map(::validatePublishedCourseMeta)
+            val semMap = validated.associateBy { it.courseCode }
+            val updatedPublished = current.publishedCourses.toMutableMap()
+            if (semMap.isEmpty()) updatedPublished.remove(profileId) else updatedPublished[profileId] = semMap
+            rebuildSemesterSummary(
+                profileId = profileId,
+                state = current.copy(publishedCourses = updatedPublished),
+                knownCourseCodes = knownCourseCodes,
+                preserveExistingPublishedCreditsOnEmptyKnown = false,
+            )
+        }
     }
 
     fun savePublishedSemester(
@@ -685,6 +751,7 @@ internal class CreditsGpaFileStore(
                 profileId = validated.profileId,
                 state = current.copy(publishedSemesters = updatedSemesters),
                 knownCourseCodes = knownCourseCodes,
+                preserveExistingPublishedCreditsOnEmptyKnown = false,
             )
         }
     }
@@ -692,8 +759,9 @@ internal class CreditsGpaFileStore(
     fun clearPublishedForSemester(
         profileId: String,
         knownCourseCodes: Set<String> = emptySet(),
-    ): AccountCreditsState =
-        mutateAccount(profileId) { current ->
+    ): AccountCreditsState {
+        require(profileId.isNotBlank()) { "Invalid profile ID." }
+        return mutateAccount(profileId) { current ->
             val updatedCourses = current.publishedCourses.toMutableMap().apply { remove(profileId) }
             val updatedSemesters = current.publishedSemesters.toMutableMap().apply { remove(profileId) }
             rebuildSemesterSummary(
@@ -703,8 +771,15 @@ internal class CreditsGpaFileStore(
                     publishedSemesters = updatedSemesters,
                 ),
                 knownCourseCodes = knownCourseCodes,
+                preserveExistingPublishedCreditsOnEmptyKnown = false,
             )
         }
+    }
+
+    fun saveExamHistory(profileId: String, history: ExamHistory) = mutateAccount(profileId) { state ->
+        if ((state.examHistory?.readAt ?: 0L) > history.readAt) state
+        else state.copy(examHistory = history)
+    }
 
     private fun mutateAccount(
         profileId: String,
@@ -729,6 +804,7 @@ internal class CreditsGpaFileStore(
         profileId: String,
         state: AccountCreditsState,
         knownCourseCodes: Set<String> = emptySet(),
+        preserveExistingPublishedCreditsOnEmptyKnown: Boolean = false,
     ): AccountCreditsState {
         val publishedMap = state.publishedCourses[profileId].orEmpty()
         val scenarioMap = state.semesterInputs[profileId].orEmpty()
@@ -752,16 +828,19 @@ internal class CreditsGpaFileStore(
         }
         val eval = evaluateSgpa(resolved, publishedSem, state.scaleMax)
         val explicitPublishedCredits = publishedSem?.earnedCredits ?: publishedSem?.registeredCredits
-        val summaryPublishedCredits = if (normalizedKnown.isNotEmpty()) {
-            eval.publishedCredits
-        } else {
-            explicitPublishedCredits
+        val summaryPublishedCredits = when {
+            normalizedKnown.isNotEmpty() -> eval.publishedCredits
+            explicitPublishedCredits != null -> explicitPublishedCredits
+            preserveExistingPublishedCreditsOnEmptyKnown && publishedMap.isNotEmpty() ->
+                state.semesterSummaries[profileId]?.publishedCredits
+            else -> null
         }
         val semesterNum = publishedSem?.semester ?: extractSemesterFromProfileId(profileId)
         val updatedSummaries = state.semesterSummaries.toMutableMap()
         val hasGpaData = eval.estimatedSgpa != null ||
             eval.publishedSgpa != null ||
             eval.gpaCreditDenominator > CREDITS_EPSILON ||
+            eval.outOfScaleCount > 0 ||
             (summaryPublishedCredits != null && summaryPublishedCredits > CREDITS_EPSILON)
         if (semesterNum != null && hasGpaData) {
             updatedSummaries[profileId] = AccountSemesterScenarioSummary(
@@ -774,6 +853,7 @@ internal class CreditsGpaFileStore(
                 estimatedTotalCredits = eval.totalAssignedCredits.takeIf { eval.totalAssignedCredits > 0.0 || eval.zeroCreditCourseCount > 0 },
                 estimatedWeightedPoints = eval.weightedGradePointSum.takeIf { eval.gpaCreditDenominator > CREDITS_EPSILON },
                 hasStudentEnteredInputs = eval.hasStudentEnteredInputs,
+                hasOutOfScaleInputs = eval.outOfScaleCount > 0,
                 updatedAt = clockMillis(),
             )
         } else {
@@ -843,6 +923,9 @@ internal object CreditsGpaStore {
             }
         }
     }
+
+    fun saveExamHistory(context: Context, profileId: String, history: ExamHistory) =
+        storeFor(context).saveExamHistory(profileId, history)
 
     fun observeAccountState(context: Context, profileId: String): Flow<AccountCreditsState> =
         storeFor(context).observeAccountState(resolveCreditAccountKey(profileId))

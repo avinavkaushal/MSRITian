@@ -103,6 +103,7 @@ data class AccountSemesterScenarioSummary(
     val estimatedTotalCredits: Double? = null,
     val estimatedWeightedPoints: Double? = null,
     val hasStudentEnteredInputs: Boolean = false,
+    val hasOutOfScaleInputs: Boolean = false,
     val updatedAt: Long = 0L,
 )
 
@@ -115,6 +116,7 @@ data class AccountCreditsState(
     val publishedSemesters: Map<String, PublishedSemesterAcademicMeta> = emptyMap(),
     val semesterSummaries: Map<String, AccountSemesterScenarioSummary> = emptyMap(),
     val priorSemesters: List<PriorSemesterScenarioEntry> = emptyList(),
+    val examHistory: dev.msritian.portal.ExamHistory? = null,
 )
 
 data class ResolvedCourseAcademicInfo(
@@ -164,9 +166,9 @@ data class CgpaTermContribution(
     val id: String,
     val label: String,
     val semesterNumber: Int?,
-    val credits: Double,
-    val sgpa: Double,
-    val weightedPoints: Double,
+    val credits: Double? = null,
+    val sgpa: Double? = null,
+    val weightedPoints: Double? = null,
     val isCurrentSemester: Boolean,
     val isPublished: Boolean,
     val isStudentEntered: Boolean,
@@ -245,8 +247,8 @@ fun availableScalePresets(): List<Double> = SCALE_PRESETS
 fun parseFiniteInputNumber(raw: String): Double? {
     val trimmed = raw.trim().replace(',', '.')
     if (trimmed.isEmpty()) return null
-    val parsed = trimmed.toDoubleOrNull() ?: return null
-    return parsed.takeIf { it.isFinite() }
+    val parsed = trimmed.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+    return if (parsed == 0.0) 0.0 else parsed
 }
 
 fun parseCreditsInput(raw: String): NumericInputResult {
@@ -362,19 +364,21 @@ fun validatePriorSemesterInput(
 fun validatePublishedCourseMeta(meta: PublishedCourseAcademicMeta): PublishedCourseAcademicMeta {
     val normalizedCode = normalizeCourseCode(meta.courseCode)
     require(normalizedCode.isNotEmpty() && normalizedCode.length <= 24) { "Invalid course code." }
-    meta.credits?.let { c ->
+    val cleanCredits = meta.credits?.let { c ->
         require(c.isFinite() && c in 0.0..MAX_COURSE_CREDITS) { "Published credits out of range." }
+        if (c == 0.0) 0.0 else c
     }
-    meta.gradePoints?.let { gp ->
+    val cleanGradePoints = meta.gradePoints?.let { gp ->
         require(gp.isFinite() && gp in 0.0..MAX_GRADE_POINT_SCALE) { "Published grade points out of range." }
+        if (gp == 0.0) 0.0 else gp
     }
     return PublishedCourseAcademicMeta(
         courseCode = normalizedCode,
-        credits = meta.credits,
+        credits = cleanCredits,
         examEligibility = meta.examEligibility,
         eligibilityDetail = sanitizeOptionalTextLabel(meta.eligibilityDetail, 120),
         gradeLabel = sanitizeOptionalTextLabel(meta.gradeLabel, 16),
-        gradePoints = meta.gradePoints,
+        gradePoints = cleanGradePoints,
         sourceLabel = sanitizeOptionalTextLabel(meta.sourceLabel, 40),
         sourceDate = sanitizeOptionalTextLabel(meta.sourceDate, 24),
     )
@@ -383,29 +387,39 @@ fun validatePublishedCourseMeta(meta: PublishedCourseAcademicMeta): PublishedCou
 fun validatePublishedSemesterMeta(meta: PublishedSemesterAcademicMeta): PublishedSemesterAcademicMeta {
     require(meta.profileId.isNotBlank()) { "Missing profile ID." }
     meta.semester?.let { require(it in 1..12) { "Invalid semester." } }
-    meta.scaleMax?.let {
+    val cleanScale = meta.scaleMax?.let {
         require(it.isFinite() && it in MIN_GRADE_POINT_SCALE..MAX_GRADE_POINT_SCALE) {
             "Published scale out of range."
         }
+        it
     }
-    val upperBound = meta.scaleMax ?: MAX_GRADE_POINT_SCALE
-    meta.sgpa?.let {
+    val upperBound = cleanScale ?: MAX_GRADE_POINT_SCALE
+    val cleanSgpa = meta.sgpa?.let {
         require(it.isFinite() && it >= 0.0 && it <= upperBound + CREDITS_EPSILON) {
             "Published SGPA out of range."
         }
+        if (it == 0.0) 0.0 else it.coerceIn(0.0, upperBound)
     }
-    meta.cgpa?.let {
+    val cleanCgpa = meta.cgpa?.let {
         require(it.isFinite() && it >= 0.0 && it <= upperBound + CREDITS_EPSILON) {
             "Published CGPA out of range."
         }
+        if (it == 0.0) 0.0 else it.coerceIn(0.0, upperBound)
     }
-    meta.earnedCredits?.let {
+    val cleanEarned = meta.earnedCredits?.let {
         require(it.isFinite() && it in 0.0..2000.0) { "Published earned credits out of range." }
+        if (it == 0.0) 0.0 else it
     }
-    meta.registeredCredits?.let {
+    val cleanRegistered = meta.registeredCredits?.let {
         require(it.isFinite() && it in 0.0..2000.0) { "Published registered credits out of range." }
+        if (it == 0.0) 0.0 else it
     }
     return meta.copy(
+        sgpa = cleanSgpa,
+        cgpa = cleanCgpa,
+        earnedCredits = cleanEarned,
+        registeredCredits = cleanRegistered,
+        scaleMax = cleanScale,
         sourceLabel = sanitizeOptionalTextLabel(meta.sourceLabel, 40),
         sourceDate = sanitizeOptionalTextLabel(meta.sourceDate, 24),
     )
@@ -549,7 +563,7 @@ fun evaluateSgpa(
     var hasStudentInputs = false
     var hasPublishedCourseValues = false
     var publishedCreditsOnlySum = BigDecimal.ZERO
-    var anyPublishedCredits = false
+    var publishedCreditsCourseCount = 0
 
     for (item in resolved) {
         if (item.creditsProvenance == ValueProvenance.STUDENT_SCENARIO ||
@@ -565,7 +579,7 @@ fun evaluateSgpa(
         item.publishedMeta?.credits?.let { pubCr ->
             if (pubCr.isFinite() && pubCr >= 0.0) {
                 publishedCreditsOnlySum = publishedCreditsOnlySum.add(BigDecimal.valueOf(pubCr))
-                anyPublishedCredits = true
+                publishedCreditsCourseCount++
             }
         }
         if (item.exceedsScale) {
@@ -604,7 +618,7 @@ fun evaluateSgpa(
 
     val publishedCredits = publishedSemester?.earnedCredits
         ?: publishedSemester?.registeredCredits
-        ?: if (anyPublishedCredits && missingCreditsCount == 0 && !hasStudentInputs) {
+        ?: if (resolved.isNotEmpty() && publishedCreditsCourseCount == resolved.size) {
             publishedCreditsOnlySum.toDouble()
         } else {
             null
@@ -647,22 +661,27 @@ fun evaluateCgpa(
     val publishedSemester = accountState.publishedSemesters[activeProfileId]
     val terms = mutableListOf<CgpaTermContribution>()
 
-    // 1. Current semester contribution (prefer live scenario/courses when present, else published SGPA+credits).
+    // 1. Current semester contribution:
+    // - If any input exceeds the active scale, keep the term flagged so CGPA stays blocked cleanly.
+    // - When no student scenario overrides exist and published SGPA + credits exist, preserve the published figures.
+    // - Otherwise use live evaluated course SGPA when GPA credits > 0, or published SGPA + credits.
     val activeSemNum = activeSemesterNumber ?: extractSemesterFromProfileId(activeProfileId)
     val activeLabel = activeSemNum?.let { "Semester $it (current)" } ?: "Current semester"
-    if (activeSgpa.gpaCreditDenominator > CREDITS_EPSILON && activeSgpa.estimatedSgpa != null) {
+    if (activeSgpa.outOfScaleCount > 0) {
         terms += CgpaTermContribution(
             id = activeProfileId,
             label = activeLabel,
             semesterNumber = activeSemNum,
-            credits = activeSgpa.gpaCreditDenominator,
-            sgpa = activeSgpa.estimatedSgpa,
-            weightedPoints = activeSgpa.weightedGradePointSum,
+            credits = activeSgpa.totalAssignedCredits.takeIf { it > CREDITS_EPSILON },
+            sgpa = null,
+            weightedPoints = null,
             isCurrentSemester = true,
-            isPublished = !activeSgpa.hasStudentEnteredInputs && activeSgpa.publishedSgpa != null,
+            isPublished = false,
             isStudentEntered = activeSgpa.hasStudentEnteredInputs,
+            exceedsScale = true,
         )
-    } else if (activeSgpa.publishedSgpa != null &&
+    } else if (!activeSgpa.hasStudentEnteredInputs &&
+        activeSgpa.publishedSgpa != null &&
         activeSgpa.publishedCredits != null &&
         activeSgpa.publishedCredits > CREDITS_EPSILON
     ) {
@@ -681,6 +700,37 @@ fun evaluateCgpa(
             isStudentEntered = false,
             exceedsScale = activeSgpa.publishedSgpa > safeScale + CREDITS_EPSILON,
         )
+    } else if (activeSgpa.gpaCreditDenominator > CREDITS_EPSILON && activeSgpa.estimatedSgpa != null) {
+        terms += CgpaTermContribution(
+            id = activeProfileId,
+            label = activeLabel,
+            semesterNumber = activeSemNum,
+            credits = activeSgpa.gpaCreditDenominator,
+            sgpa = activeSgpa.estimatedSgpa,
+            weightedPoints = activeSgpa.weightedGradePointSum,
+            isCurrentSemester = true,
+            isPublished = false,
+            isStudentEntered = activeSgpa.hasStudentEnteredInputs,
+        )
+    } else if (activeSgpa.publishedSgpa != null &&
+        activeSgpa.publishedCredits != null &&
+        activeSgpa.publishedCredits > CREDITS_EPSILON
+    ) {
+        val weighted = BigDecimal.valueOf(activeSgpa.publishedCredits)
+            .multiply(BigDecimal.valueOf(activeSgpa.publishedSgpa))
+            .toDouble()
+        terms += CgpaTermContribution(
+            id = activeProfileId,
+            label = activeLabel,
+            semesterNumber = activeSemNum,
+            credits = activeSgpa.publishedCredits,
+            sgpa = activeSgpa.publishedSgpa,
+            weightedPoints = weighted,
+            isCurrentSemester = true,
+            isPublished = !activeSgpa.hasStudentEnteredInputs,
+            isStudentEntered = activeSgpa.hasStudentEnteredInputs,
+            exceedsScale = activeSgpa.publishedSgpa > safeScale + CREDITS_EPSILON,
+        )
     }
 
     // 2. Other semesters belonging to this exact account.
@@ -688,23 +738,28 @@ fun evaluateCgpa(
         .filter { it.profileId != activeProfileId }
         .sortedBy { it.semester }
         .forEach { summary ->
+            if (summary.hasOutOfScaleInputs) {
+                terms += CgpaTermContribution(
+                    id = summary.profileId,
+                    label = "Semester ${summary.semester}",
+                    semesterNumber = summary.semester,
+                    credits = summary.estimatedTotalCredits,
+                    sgpa = null,
+                    weightedPoints = null,
+                    isCurrentSemester = false,
+                    isPublished = false,
+                    isStudentEntered = summary.hasStudentEnteredInputs,
+                    exceedsScale = true,
+                )
+                return@forEach
+            }
             val credits: Double?
             val sgpa: Double?
             val weightedPoints: Double?
             val isPublished: Boolean
             val isStudent: Boolean
-            if (summary.estimatedSgpa != null &&
-                summary.estimatedGpaCredits != null &&
-                summary.estimatedGpaCredits > CREDITS_EPSILON
-            ) {
-                credits = summary.estimatedGpaCredits
-                sgpa = summary.estimatedSgpa
-                weightedPoints = summary.estimatedWeightedPoints ?: BigDecimal.valueOf(credits)
-                    .multiply(BigDecimal.valueOf(sgpa))
-                    .toDouble()
-                isPublished = !summary.hasStudentEnteredInputs && summary.publishedSgpa != null
-                isStudent = summary.hasStudentEnteredInputs
-            } else if (summary.publishedSgpa != null &&
+            if (!summary.hasStudentEnteredInputs &&
+                summary.publishedSgpa != null &&
                 summary.publishedCredits != null &&
                 summary.publishedCredits > CREDITS_EPSILON
             ) {
@@ -715,6 +770,28 @@ fun evaluateCgpa(
                     .toDouble()
                 isPublished = true
                 isStudent = false
+            } else if (summary.estimatedSgpa != null &&
+                summary.estimatedGpaCredits != null &&
+                summary.estimatedGpaCredits > CREDITS_EPSILON
+            ) {
+                credits = summary.estimatedGpaCredits
+                sgpa = summary.estimatedSgpa
+                weightedPoints = summary.estimatedWeightedPoints ?: BigDecimal.valueOf(credits)
+                    .multiply(BigDecimal.valueOf(sgpa))
+                    .toDouble()
+                isPublished = false
+                isStudent = summary.hasStudentEnteredInputs
+            } else if (summary.publishedSgpa != null &&
+                summary.publishedCredits != null &&
+                summary.publishedCredits > CREDITS_EPSILON
+            ) {
+                credits = summary.publishedCredits
+                sgpa = summary.publishedSgpa
+                weightedPoints = BigDecimal.valueOf(credits)
+                    .multiply(BigDecimal.valueOf(sgpa))
+                    .toDouble()
+                isPublished = !summary.hasStudentEnteredInputs
+                isStudent = summary.hasStudentEnteredInputs
             } else {
                 credits = null
                 sgpa = null
@@ -768,11 +845,13 @@ fun evaluateCgpa(
     var hasStudent = activeSgpa.hasStudentEnteredInputs || accountState.priorSemesters.isNotEmpty()
     for (term in terms) {
         if (term.isStudentEntered) hasStudent = true
-        if (term.exceedsScale) {
+        val termCredits = term.credits
+        val termWeighted = term.weightedPoints
+        if (term.exceedsScale || termCredits == null || termWeighted == null) {
             outOfScaleTerms++
         } else {
-            totalCredits = totalCredits.add(BigDecimal.valueOf(term.credits))
-            totalWeighted = totalWeighted.add(BigDecimal.valueOf(term.weightedPoints))
+            totalCredits = totalCredits.add(BigDecimal.valueOf(termCredits))
+            totalWeighted = totalWeighted.add(BigDecimal.valueOf(termWeighted))
         }
     }
 

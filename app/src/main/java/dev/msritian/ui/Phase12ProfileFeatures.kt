@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -65,6 +66,7 @@ import dev.msritian.backup.BackupRestoreSummary
 import dev.msritian.backup.LocalBackupEngine
 import dev.msritian.data.Profile
 import dev.msritian.data.SemesterHistorySummary
+import dev.msritian.data.rememberSmartTimetableOverrides
 import dev.msritian.export.PdfExportSummary
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.widget.HomeWidgetManager
@@ -126,24 +128,6 @@ internal fun PreviousSemesterBanner(
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun SemesterHistorySection(
-    semesterHistory: List<SemesterHistorySummary>,
-    busy: Boolean,
-    onSwitchSemester: (String) -> Unit,
-) {
-    if (semesterHistory.isEmpty()) return
-    SectionHeader(stringResource(R.string.semester_history_title))
-    GroupedListCard(modifier = Modifier.testTag("semester_history_card")) {
-        SemesterHistoryListRows(
-            semesterHistory = semesterHistory,
-            busy = busy,
-            onSwitchSemester = onSwitchSemester,
-        )
     }
 }
 
@@ -407,7 +391,8 @@ private fun HomeWidgetConfigSheet(
     val context = LocalContext.current
     val colors = MsritianTheme.colors
     val clock = PortalSyncEnvironment.clock()
-    val previewSnapshot = remember(state, widgetDetailsEnabled) {
+    val smartOverrides = rememberSmartTimetableOverrides(state.profile?.id)
+    val previewSnapshot = remember(state, widgetDetailsEnabled, smartOverrides) {
         buildHomeWidgetSnapshot(
             accountId = state.account?.id,
             accountLockedOrError = state.accountLoadError,
@@ -419,6 +404,7 @@ private fun HomeWidgetConfigSheet(
             plans = state.plans,
             today = LocalDate.now(clock),
             now = LocalDateTime.now(clock),
+            overrides = smartOverrides,
         )
     }
     val previewDisplay = remember(previewSnapshot) {
@@ -466,6 +452,8 @@ private fun HomeWidgetConfigSheet(
                         .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
                         .clip(MsritianTheme.shapes.small)
                         .toggleable(
+                            interactionSource = null,
+                            indication = null,
                             value = widgetDetailsEnabled,
                             enabled = !busy,
                             role = Role.Switch,
@@ -476,12 +464,8 @@ private fun HomeWidgetConfigSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.widget_sheet_privacy_title),
-                        style = MsritianTheme.typography.headline,
-                        color = colors.text,
-                        modifier = Modifier.weight(1f),
-                    )
+                    InfoLabel(stringResource(R.string.widget_sheet_privacy_title),
+                        stringResource(R.string.widget_sheet_privacy_body), Modifier.weight(1f))
                     Switch(
                         checked = widgetDetailsEnabled,
                         onCheckedChange = null,
@@ -495,11 +479,6 @@ private fun HomeWidgetConfigSheet(
                         ),
                     )
                 }
-                Text(
-                    text = stringResource(R.string.widget_sheet_privacy_body),
-                    style = MsritianTheme.typography.caption,
-                    color = colors.muted,
-                )
             }
 
             Text(
@@ -507,48 +486,15 @@ private fun HomeWidgetConfigSheet(
                 style = MsritianTheme.typography.captionMedium,
                 color = colors.muted,
             )
-            GroupedCard(
-                modifier = Modifier.testTag("widget_preview_card"),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = previewDisplay.headerLabel,
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    Surface(
-                        shape = MsritianTheme.shapes.badge,
-                        color = colors.accentContainer,
-                        contentColor = colors.onAccentContainer,
-                    ) {
-                        Text(
-                            text = previewDisplay.badgeText,
-                            style = MsritianTheme.typography.micro,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = previewDisplay.primaryText,
-                    style = MsritianTheme.typography.numericTitle,
-                    color = colors.text,
-                )
-                Text(
-                    text = previewDisplay.secondaryText,
-                    style = MsritianTheme.typography.caption,
-                    color = colors.muted,
-                )
-                Text(
-                    text = previewDisplay.footerText,
-                    style = MsritianTheme.typography.micro,
-                    color = colors.muted,
-                )
-            }
+            androidx.compose.ui.viewinterop.AndroidView(
+                modifier = Modifier.fillMaxWidth().height(156.dp).testTag("widget_preview_card"),
+                factory = { android.widget.FrameLayout(it) },
+                update = { parent ->
+                    val views = HomeWidgetManager.summaryViews(parent.context, previewDisplay)
+                    if (parent.childCount == 0) parent.addView(views.apply(parent.context, parent))
+                    else views.reapply(parent.context, parent.getChildAt(0))
+                },
+            )
 
             pinFeedback?.let { msg ->
                 NoticeBanner(tone = NoticeTone.INFO) { Text(msg) }
@@ -867,22 +813,12 @@ private fun PdfExportSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = stringResource(R.string.pdf_sheet_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                    modifier = Modifier.semantics { heading() },
-                )
+                InfoLabel(stringResource(R.string.pdf_sheet_title), stringResource(R.string.pdf_sheet_body),
+                    Modifier.weight(1f))
                 TertiaryButton(onClick = onDismiss, enabled = !working) {
                     Text(stringResource(R.string.portal_entry_close))
                 }
             }
-
-            Text(
-                text = stringResource(R.string.pdf_sheet_body),
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
 
             if (availableSemesters.size > 1) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -900,7 +836,11 @@ private fun PdfExportSheet(
                             FilterChip(
                                 selected = selected,
                                 enabled = !busy && !working,
-                                onClick = { selectedProfileId = prof.id },
+                                onClick = {
+                                    selectedProfileId = prof.id
+                                    savedUri = null
+                                    statusText = null
+                                },
                                 modifier = Modifier.heightIn(min = MsritianButtonDefaults.MinTouchHeight),
                                 shape = MsritianTheme.shapes.small,
                                 colors = FilterChipDefaults.filterChipColors(
@@ -929,28 +869,24 @@ private fun PdfExportSheet(
                         .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
                         .clip(MsritianTheme.shapes.small)
                         .toggleable(
+                            interactionSource = null,
+                            indication = null,
                             value = includeUsn,
                             enabled = !busy && !working,
                             role = Role.Switch,
-                            onValueChange = { includeUsn = it },
+                            onValueChange = {
+                                includeUsn = it
+                                savedUri = null
+                                statusText = null
+                            },
                         )
                         .testTag("pdf_include_usn_switch")
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.pdf_include_usn_label),
-                            style = MsritianTheme.typography.headline,
-                            color = colors.text,
-                        )
-                        Text(
-                            text = stringResource(R.string.pdf_include_usn_hint),
-                            style = MsritianTheme.typography.caption,
-                            color = colors.muted,
-                        )
-                    }
+                    InfoLabel(stringResource(R.string.pdf_include_usn_label),
+                        stringResource(R.string.pdf_include_usn_hint), Modifier.weight(1f))
                     Switch(
                         checked = includeUsn,
                         onCheckedChange = null,

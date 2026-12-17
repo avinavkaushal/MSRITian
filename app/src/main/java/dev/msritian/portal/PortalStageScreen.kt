@@ -59,6 +59,7 @@ import dev.msritian.R
 
 internal enum class SyncStage {
     BROWSER,
+    SIGNING_IN,
     VERIFYING_ACCOUNT,
     READING,
     SAVING,
@@ -92,6 +93,7 @@ internal fun PortalStageScreen(
         stage == SyncStage.SAVING -> 1f
         stage == SyncStage.READING && progressTotal > 0 && progressCurrent > 0 ->
             (progressCurrent.toFloat() / progressTotal).coerceIn(0.04f, 0.96f)
+        stage == SyncStage.SIGNING_IN -> 0.03f
         else -> 0.06f
     }
     val animatedFraction by animateFloatAsState(
@@ -117,6 +119,8 @@ internal fun PortalStageScreen(
     }
 
     val stageHeadline = when {
+        stage == SyncStage.SIGNING_IN ->
+            stringResource(R.string.portal_sync_stage_signing_in)
         stage == SyncStage.VERIFYING_ACCOUNT ->
             stringResource(R.string.portal_sync_stage_verifying_account)
         stage == SyncStage.SAVING ->
@@ -134,6 +138,8 @@ internal fun PortalStageScreen(
     }
 
     val stageSubline = when {
+        stage == SyncStage.SIGNING_IN ->
+            stringResource(R.string.portal_sync_stage_signing_in_detail)
         stage == SyncStage.VERIFYING_ACCOUNT ->
             resources.getQuantityString(R.plurals.portal_sync_reading_semester_starting, courseCount, courseCount)
         stage == SyncStage.SAVING ->
@@ -299,6 +305,7 @@ internal fun PortalStageScreen(
                 ) {
                     LinearProgressIndicator(
                         progress = { animatedFraction },
+                        drawStopIndicator = {},
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
                     )
                 } else {
@@ -319,16 +326,31 @@ internal fun PortalStageScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 StageStepRow(
+                    title = stringResource(R.string.portal_sync_stage_step_signin),
+                    detail = if (stage == SyncStage.SIGNING_IN) stageHeadline else "",
+                    state = if (stage == SyncStage.SIGNING_IN) StepState.ACTIVE else StepState.DONE,
+                    animatorsEnabled = animatorsEnabled,
+                )
+                HorizontalDivider(color = c.outlineVariant)
+                StageStepRow(
                     title = stringResource(R.string.portal_sync_stage_step_dashboard),
                     detail = courseCountLabel,
-                    state = StepState.DONE,
+                    state = if (stage == SyncStage.SIGNING_IN) StepState.PENDING else StepState.DONE,
                     animatorsEnabled = animatorsEnabled,
                 )
                 HorizontalDivider(color = c.outlineVariant)
                 StageStepRow(
                     title = stringResource(R.string.portal_sync_stage_step_courses),
-                    detail = if (stage == SyncStage.SAVING) "" else stageHeadline,
-                    state = if (stage == SyncStage.SAVING) StepState.DONE else StepState.ACTIVE,
+                    detail = if (stage == SyncStage.VERIFYING_ACCOUNT || stage == SyncStage.READING) {
+                        stageHeadline
+                    } else {
+                        ""
+                    },
+                    state = when (stage) {
+                        SyncStage.SIGNING_IN -> StepState.PENDING
+                        SyncStage.SAVING -> StepState.DONE
+                        else -> StepState.ACTIVE
+                    },
                     animatorsEnabled = animatorsEnabled,
                 )
                 HorizontalDivider(color = c.outlineVariant)

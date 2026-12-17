@@ -77,8 +77,47 @@
     ? CourseParser.loginForm(document, location.href)
     : null;
 
+  function secondaryForm() {
+    if (!isOfficialLivePage || document.forms?.length !== 1) return null;
+    const form = document.forms[0];
+    if (form.method.toLowerCase() !== "post") return null;
+    let action;
+    try { action = new URL(form.action, location.href); } catch { return null; }
+    if (action.origin !== LIVE_ORIGIN || !action.pathname.startsWith(LIVE_PREFIX + "/")) return null;
+    const visible = el => !el.disabled && el.getClientRects().length > 0;
+    const controls = [...form.elements].filter(visible);
+    const menus = controls.filter(el => el.tagName === "SELECT");
+    const fields = controls.filter(el => el.tagName === "INPUT" && !["submit", "button"].includes(el.type));
+    const submits = controls.filter(el => el.type === "submit");
+    if (menus.length !== 1 || submits.length !== 1) return null;
+    const [menu] = menus, [submit] = submits;
+    const split = fields.length === 4 && menu.id === "id-type-select" && submit.id === "btn-submit" &&
+      fields.every(field => field.classList?.contains("digit-input"));
+    if (fields.length !== 1 && !split) return null;
+    if (fields.some(input => input.readOnly || !["text", "tel", "number", "password"].includes(input.type) ||
+        input.autocomplete === "one-time-code") || submit.hasAttribute("formaction") ||
+        submit.hasAttribute("formmethod") || !/^submit$/i.test((submit.textContent || submit.value || "").trim())) return null;
+    const options = {};
+    for (const option of menu.options) {
+      if (option.disabled || !option.value) continue;
+      const label = option.text.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const kind = /father.*mobile/.test(label) ? "father" : /mother.*mobile/.test(label) ? "mother" :
+        label.includes("abcid") ? "abc" : null;
+      if (!kind) continue;
+      if (options[kind]) return null;
+      options[kind] = option.value;
+    }
+    if (new Set(Object.values(options)).size !== 3) return null;
+    return { menu, fields, submit, options };
+  }
+
+  if (!recognizedLoginForm && secondaryForm()) {
+    setupLoginAutofillPort();
+    return;
+  }
+
   if (topBlock !== null && recognizedLoginForm === null) {
-    // Login, captcha, or secondary verification screen without recognized form: remain passive.
+    // Login or secondary verification screen without recognized form: remain passive.
     return;
   }
 
@@ -104,7 +143,19 @@
 
   function setupLoginAutofillPort() {
     let loginActive = true;
-    let autofillHandled = false;
+    let loginFillHandled = false;
+    let secondaryHandled = false;
+    let securityCodeProbed = false;
+    let securityCodeSubmitted = false;
+    const MAX_ENCODED_IMAGE_CHARS = 349_528;
+    const SECURITY_CODE_BOX = '#cs_cap_box, input[name="cs_cap"]';
+    const SECURITY_CODE_IMG = "#cs_cap_box img";
+    const SECURITY_CODE_INPUT = '#cs_cap, input[name="cs_cap"]';
+    const FALLBACK_CAPTCHA_INPUT =
+      'input[name*=captcha i], input[id*=captcha i], input[placeholder*=captcha i], input[placeholder*="security code" i]';
+    const RECAPTCHA_RESPONSE_SELECTOR =
+      '#captcha-response, #g-recaptcha-response, textarea[name="g-recaptcha-response"]';
+
     const loginPort = browser.runtime.connectNative(NATIVE_APP);
     function postLoginMsg(message) {
       if (!loginActive) return;
@@ -114,11 +165,178 @@
         loginActive = false;
       }
     }
+    function delayMs(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
+    }
+    function isControlVisible(el) {
+      if (!el || el.disabled) return false;
+      if (typeof el.closest === "function" && el.closest("[hidden],[aria-hidden='true']")) return false;
+      return typeof el.getClientRects !== "function" || el.getClientRects().length > 0;
+    }
+    function findSecurityCodeControls(form) {
+      const root = form?.usn?.form ?? document;
+      const input = root.querySelector?.(SECURITY_CODE_INPUT) ?? document.querySelector?.(SECURITY_CODE_INPUT);
+      if (!input || !isControlVisible(input) || input.readOnly) return null;
+      if (typeof input.type === "string" && input.type.toLowerCase() === "hidden") return null;
+      const img = root.querySelector?.(SECURITY_CODE_IMG) ?? document.querySelector?.(SECURITY_CODE_IMG);
+      if (!img || !isControlVisible(img)) return null;
+      return { input, img };
+    }
+    function parseDataUrl(raw) {
+      const match = /^data:(image\/(?:png|jpe?g));base64,([a-z0-9+/=\s]+)$/i.exec(String(raw ?? ""));
+      if (!match) return null;
+      const image = match[2].replace(/\s+/g, "");
+      if (!image || image.length > MAX_ENCODED_IMAGE_CHARS) return null;
+      const rawMime = match[1].toLowerCase();
+      return { image, mime: rawMime === "image/jpg" ? "image/jpeg" : rawMime };
+    }
+    async function waitForSecurityCodeControls(form, maxWaitMs = 3000) {
+      const deadline = Date.now() + maxWaitMs;
+      while (loginActive) {
+        const found = findSecurityCodeControls(form);
+        if (found) {
+          const data = parseDataUrl(found.img.currentSrc || found.img.src || found.img.getAttribute?.("src"));
+          if (data) return { ...found, data };
+          if (found.img.complete === true && found.img.naturalWidth > 0 && found.img.naturalHeight > 0) {
+            return { ...found, data: null };
+          }
+        }
+        const hasBox = Boolean(document.querySelector?.(SECURITY_CODE_BOX));
+        const hasSubmit = Boolean(findLoginSubmitButton(form?.usn?.form));
+        if (!hasBox && hasSubmit) return null;
+        if (Date.now() >= deadline) return null;
+        await delayMs(50);
+      }
+      return null;
+    }
+    function extractSecurityCodeImage(found) {
+      if (found.data) return found.data;
+      const img = found.img;
+      try {
+        const src = img.currentSrc || img.src || img.getAttribute?.("src") || "";
+        if (src) {
+          const parsed = new URL(src, location.href);
+          if (parsed.protocol !== "blob:" && parsed.origin !== location.origin) return null;
+        }
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (!Number.isInteger(w) || !Number.isInteger(h) || w <= 0 || h <= 0) return null;
+        if (w > 4096 || h > 4096 || w * h > 1_000_000) return null;
+        const canvas = document.createElement?.("canvas");
+        const ctx = canvas?.getContext?.("2d");
+        if (!canvas || !ctx) return null;
+        canvas.width = w;
+        canvas.height = h;
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0);
+        return parseDataUrl(canvas.toDataURL("image/png"));
+      } catch {
+        return null;
+      }
+    }
+    function findLoginSubmitButton(formEl) {
+      if (!formEl) return null;
+      const candidates =
+        typeof formEl.querySelectorAll === "function"
+          ? [...formEl.querySelectorAll('button, input[type="submit"]')]
+          : Array.isArray(formEl.elements)
+            ? formEl.elements.filter(el => el.tagName === "BUTTON" || el.type === "submit")
+            : [];
+      const enabledVisible = candidates.filter(
+        el =>
+          isControlVisible(el) &&
+          !el.hasAttribute?.("formaction") &&
+          !el.hasAttribute?.("formmethod") &&
+          (el.tagName !== "BUTTON" || !el.type || el.type.toLowerCase() === "submit"),
+      );
+      const loginNamed = enabledVisible.filter(el =>
+        /^\s*(?:login|sign\s*in)\s*$/i.test(String(el.textContent || el.value || "")),
+      );
+      if (loginNamed.length === 1) return loginNamed[0];
+      return enabledVisible.length === 1 ? enabledVisible[0] : null;
+    }
+    function dispatchKey(el, type, ch) {
+      if (typeof KeyboardEvent === "function") {
+        el.dispatchEvent?.(new KeyboardEvent(type, { key: ch, bubbles: true }));
+      } else {
+        el.dispatchEvent?.(new Event(type, { bubbles: true }));
+      }
+    }
+    async function enterCodeAndSubmit(code) {
+      const block = inspectBlockState(document);
+      const form =
+        block !== "ACCESS_DENIED" && block !== "RATE_LIMITED" && isOfficialLivePage
+          ? CourseParser.loginForm(document, location.href)
+          : null;
+      if (!form) return;
+      const found = findSecurityCodeControls(form);
+      if (!found || found.input.value) return;
+      const input = found.input;
+      input.focus?.();
+      input.click?.();
+      for (const ch of code) {
+        if (!loginActive || !isOfficialLivePage || input.disabled || input.readOnly) return;
+        dispatchKey(input, "keydown", ch);
+        dispatchKey(input, "keypress", ch);
+        input.value = `${input.value || ""}${ch}`;
+        input.dispatchEvent?.(new Event("input", { bubbles: true }));
+        dispatchKey(input, "keyup", ch);
+        await delayMs(55);
+      }
+      if (!loginActive || !isOfficialLivePage || input.value !== code) return;
+      input.dispatchEvent?.(new Event("change", { bubbles: true }));
+
+      const tokenField = document.querySelector?.(RECAPTCHA_RESPONSE_SELECTOR);
+      if (tokenField) {
+        if (typeof tokenField.value === "string" && tokenField.value.length > 0) {
+          await delayMs(350);
+        } else {
+          const deadline = Date.now() + 2500;
+          while (loginActive && Date.now() < deadline) {
+            if (typeof tokenField.value === "string" && tokenField.value.length > 0) {
+              await delayMs(200);
+              break;
+            }
+            await delayMs(100);
+          }
+        }
+      } else {
+        await delayMs(1200);
+      }
+      if (!loginActive || !isOfficialLivePage) return;
+      const currentBlock = inspectBlockState(document);
+      const currentForm =
+        currentBlock !== "ACCESS_DENIED" && currentBlock !== "RATE_LIMITED"
+          ? CourseParser.loginForm(document, location.href)
+          : null;
+      const currentFound = currentForm ? findSecurityCodeControls(currentForm) : null;
+      if (!currentFound || currentFound.input.value !== code) return;
+      const submitBtn = findLoginSubmitButton(currentForm.usn.form);
+      if (!submitBtn) return;
+      submitBtn.click();
+    }
+    function scrollToSecurityCode() {
+      const target =
+        document.querySelector?.(SECURITY_CODE_INPUT) ??
+        document.querySelector?.(FALLBACK_CAPTCHA_INPUT) ??
+        document.querySelector?.(SECURITY_CODE_BOX);
+      if (target && target.getBoundingClientRect?.().bottom > window.innerHeight * 0.55) {
+        target.scrollIntoView?.({ block: "center", behavior: "instant" });
+      }
+    }
+
     loginPort.onMessage.addListener(msg => {
-      if (!loginActive || autofillHandled || !msg || typeof msg !== "object") return;
-      if (msg.type === "autofillProbe") {
+      if (!loginActive || !msg || typeof msg !== "object") return;
+      if (msg.type === "autofillProbe" || msg.type === "secondaryProbe") {
+        if (loginFillHandled || secondaryHandled) return;
         const block = inspectBlockState(document);
         if (block === "ACCESS_DENIED" || block === "RATE_LIMITED") return;
+        if (secondaryForm()) {
+          postLoginMsg({ type: "secondaryReady", inIncognitoContext: true, isTopWindow: true });
+          return;
+        }
+        if (msg.type === "secondaryProbe") return;
         const form = isOfficialLivePage ? CourseParser.loginForm(document, location.href) : null;
         if (!form) return;
         postLoginMsg({
@@ -128,20 +346,97 @@
         });
         return;
       }
+      if (msg.type === "verifyOnce") {
+        if (secondaryHandled) return;
+        secondaryHandled = true;
+        const block = inspectBlockState(document);
+        if (block === "ACCESS_DENIED" || block === "RATE_LIMITED" ||
+            !["father", "mother", "abc"].includes(msg.method) || !/^[0-9]{4}$/.test(msg.digits)) return;
+        const target = secondaryForm();
+        if (!target || target.fields.some(field => field.value)) return;
+        const value = target.options[msg.method];
+        target.menu.value = value;
+        target.menu.dispatchEvent(new Event("change", { bubbles: true }));
+        const current = secondaryForm();
+        if (!current || current.menu.value !== value || current.fields.length !== target.fields.length ||
+            current.fields.some(field => field.value)) return;
+        const values = current.fields.length === 1 ? [msg.digits] : [...msg.digits];
+        for (const [index, field] of current.fields.entries()) {
+          if (field.value) return;
+          field.value = values[index];
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+          field.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        const ready = secondaryForm();
+        if (ready && ready.menu.value === value && ready.fields.length === values.length &&
+            ready.fields.every((field, index) => field.value === values[index])) ready.submit.click();
+        return;
+      }
       if (msg.type === "fillLogin") {
-        autofillHandled = true;
+        if (loginFillHandled || secondaryHandled) return;
+        loginFillHandled = true;
         const block = inspectBlockState(document);
         const form =
           block !== "ACCESS_DENIED" && block !== "RATE_LIMITED" && isOfficialLivePage
             ? CourseParser.loginForm(document, location.href)
             : null;
         const filled = form !== null && CourseParser.fillLogin(form, { usn: msg.usn, dob: msg.dob });
+        if (filled) {
+          // Signal only the transition. Never inspect or forward the student's security code.
+          form.usn.form.addEventListener?.("submit", event => {
+            if (!event.defaultPrevented) {
+              postLoginMsg({ type: "loginSubmitted", inIncognitoContext: true, isTopWindow: true });
+            }
+          });
+        }
         postLoginMsg({
           type: "loginFilled",
           inIncognitoContext: true,
           isTopWindow: true,
           filled: Boolean(filled),
         });
+        return;
+      }
+      if (msg.type === "securityCodeProbe") {
+        if (securityCodeProbed || secondaryHandled) return;
+        securityCodeProbed = true;
+        const block = inspectBlockState(document);
+        const form =
+          block !== "ACCESS_DENIED" && block !== "RATE_LIMITED" && isOfficialLivePage
+            ? CourseParser.loginForm(document, location.href)
+            : null;
+        if (!form) {
+          postLoginMsg({ type: "securityCodeUnavailable", inIncognitoContext: true, isTopWindow: true });
+          return;
+        }
+        void (async () => {
+          const found = await waitForSecurityCodeControls(form);
+          if (!loginActive || !isOfficialLivePage) return;
+          const payload = found ? extractSecurityCodeImage(found) : null;
+          if (!payload) {
+            postLoginMsg({ type: "securityCodeUnavailable", inIncognitoContext: true, isTopWindow: true });
+            return;
+          }
+          postLoginMsg({
+            type: "securityCodeReady",
+            inIncognitoContext: true,
+            isTopWindow: true,
+            image: payload.image,
+            mime: payload.mime,
+          });
+        })();
+        return;
+      }
+      if (msg.type === "securityCodeAbstained") {
+        if (securityCodeSubmitted || secondaryHandled) return;
+        scrollToSecurityCode();
+        return;
+      }
+      if (msg.type === "submitSecurityCode") {
+        if (securityCodeSubmitted || secondaryHandled) return;
+        if (typeof msg.code !== "string" || !/^[A-Za-z0-9]{5}$/.test(msg.code)) return;
+        securityCodeSubmitted = true;
+        void enterCodeAndSubmit(msg.code);
       }
     });
     loginPort.onDisconnect?.addListener?.(() => {
@@ -420,19 +715,27 @@
   function discoverScheduleLinks() {
     const ttByHref = new Map();
     const evtByHref = new Map();
+    const examByHref = new Map();
     const anchors = typeof document.querySelectorAll === "function"
       ? [...(document.querySelectorAll("a[href]") ?? [])]
       : [];
     for (const anchor of anchors) {
       if (courseLinks.has(anchor)) continue;
-      if (!CourseParser.isVisibleLink(anchor, true)) continue;
+      // The portal collapses its navigation on narrow screens. Accept only
+      // exact menu names without layout boxes, never explicitly hidden anchors.
+      const label = linkLabel(anchor);
+      const menuLabel = /^(?:time\s*table|events|calendar of events|exam\s*history)$/i.test(label);
+      if (!CourseParser.isVisibleLink(anchor, true)) {
+        if (!menuLabel || anchor.hidden || anchor.hasAttribute?.("hidden") ||
+            anchor.getAttribute?.("aria-hidden") === "true" ||
+            anchor.closest?.("template, [inert]")) continue;
+      }
       const hint = typeof anchor.getAttribute === "function"
         ? String(anchor.getAttribute("data-msritian-source") ?? "").trim().toLowerCase()
         : "";
-      const label = linkLabel(anchor);
       const isEvt =
         hint === "events" ||
-        /^(?:view\s+)?(?:coe|calendar\s+of\s+events|academic\s+calendar|dated\s+events|events?(?:\s*&\s*|\s+and\s+)holidays?|exam\s+schedule|calendar\s+events|upcoming\s+events)$/i.test(
+        /^(?:view\s+)?(?:events?|coe|calendar\s+of\s+events|academic\s+calendar|dated\s+events|events?(?:\s*&\s*|\s+and\s+)holidays?|exam\s+schedule|calendar\s+events|upcoming\s+events)$/i.test(
           label,
         ) ||
         /\b(?:calendar\s+of\s+events|academic\s+calendar)\b/i.test(label);
@@ -441,13 +744,17 @@
         (hint === "timetable" ||
           /^(?:view\s+)?(?:class\s+|student\s+|weekly\s+)?(?:time\s*[-]?\s*table|class\s+schedule)$/i.test(label) ||
           /\btime\s*[-]?\s*table\b/i.test(label));
-      if (!isTt && !isEvt) continue;
+      const isExam = /^exam\s*history$/i.test(label);
+      if (!isTt && !isEvt && !isExam) continue;
       const url = isAllowedOptionalScheduleLink(anchor);
       if (!url) continue;
+      url.hash = "";
+      if (isExam) examByHref.set(url.href, url);
       if (isTt) ttByHref.set(url.href, url);
       if (isEvt) evtByHref.set(url.href, url);
     }
     return {
+      examUrls: [...examByHref.values()],
       timetableUrls: [...ttByHref.values()],
       eventsUrls: [...evtByHref.values()],
     };
@@ -553,8 +860,8 @@
     let rootUrl = currentLocation;
     let firstParsed = inlineResult;
 
-    if (firstParsed.status === "UNAVAILABLE") {
-      if (candidateUrls.length === 0) return unavailable;
+    if (firstParsed.status === "UNAVAILABLE" || !firstParsed.entries.length) {
+      if (candidateUrls.length === 0) return inlineResult;
       if (candidateUrls.length > 1) {
         return { ...unavailable, status: "PARTIAL" };
       }
@@ -618,11 +925,11 @@
       conflictMessage: null,
     };
 
-    if (inlineResult.conflict || inlineResult.status !== "UNAVAILABLE") {
+    if (inlineResult.conflict || inlineResult.events.length > 0) {
       return inlineResult;
     }
     if (candidateUrls.length === 0) {
-      return unavailable;
+      return inlineResult;
     }
     if (candidateUrls.length > 1) {
       return { ...unavailable, status: "PARTIAL" };
@@ -779,6 +1086,7 @@
         throw new ReadFailure("INCOMPLETE_DATA", "Dashboard");
       }
 
+      let examHistory = null;
       let timetable = {
         status: "UNAVAILABLE",
         semester: null,
@@ -809,7 +1117,7 @@
       if (mode === "semester") {
         const inlineTimetable = CourseParser.timetable(document, uniqueCourseCodes);
         const inlineEvents = CourseParser.events(document, uniqueCourseCodes);
-        const { timetableUrls, eventsUrls } = discoverScheduleLinks();
+        const { timetableUrls, eventsUrls, examUrls } = discoverScheduleLinks();
 
         stage = "Timetable";
         timetable = await readTimetableSection(
@@ -829,13 +1137,28 @@
         );
         if (!active || run.cancelled || currentRun !== run) return;
 
+        if (examUrls.length === 1) {
+          const history = await fetchScheduleDocSafely(examUrls[0], "Exam History", run);
+          if (history.ok) examHistory = CourseParser.examHistory(history.doc);
+          if (!active || run.cancelled || currentRun !== run) return;
+        }
         const conflictMessages = [];
         if (dashMeta.conflict && dashMeta.conflictMessage) conflictMessages.push(dashMeta.conflictMessage);
         if (timetable.conflict && timetable.conflictMessage) conflictMessages.push(timetable.conflictMessage);
-        if (events.conflict && events.conflictMessage) conflictMessages.push(events.conflictMessage);
+        // An internally inconsistent optional calendar cannot supply a term or
+        // replace cached events. Keep independent dashboard/timetable checks.
+        if (events.conflict && (timetable.semester || suggestedSemester(semesterText))) {
+          events = {
+            status: "UNAVAILABLE", semester: null, startDate: null, endDate: null,
+            events: [], conflict: false, conflictMessage: null,
+          };
+        } else if (events.conflict && events.conflictMessage) {
+          conflictMessages.push(events.conflictMessage);
+        }
 
         const explicitSemesters = [
-          semester >= 1 && semester <= 12 ? semester : null,
+          ...dashboardSemesterLabels(semesterText),
+          inlineTimetable.semester ?? null,
           timetable.semester >= 1 && timetable.semester <= 12 ? timetable.semester : null,
           events.semester >= 1 && events.semester <= 12 ? events.semester : null,
         ].filter(v => v !== null);
@@ -885,6 +1208,7 @@
               ...(conflictMessage ? { conflictMessage } : {}),
               timetable,
               events,
+              ...(examHistory ? { examHistory } : {}),
             }
           : {}),
       };

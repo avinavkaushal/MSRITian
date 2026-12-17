@@ -14,9 +14,11 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 // Intentionally not a data class. Credentials must never appear in toString().
-internal class PortalAccount(val id: String, val usn: String, val dob: LocalDate)
+internal class PortalAccount(val id: String, val usn: String, val dob: LocalDate,
+    val verification: SecondaryVerification? = null,
+)
 
-/** Blocking, device-local storage. A single record replaces both login fields atomically. */
+/** Blocking, device-local storage. A single record replaces all login fields atomically. */
 internal class PortalAccountStore(context: Context) {
     private val namespace = "portal-account-v1-" + PortalSyncEnvironment.databaseName()
     private val file = AtomicFile(context.noBackupFilesDir.resolve(namespace))
@@ -44,13 +46,13 @@ internal class PortalAccountStore(context: Context) {
     }
 
     // Stable across DOB corrections and account switches. No reversible USN in Room keys.
-    private fun account(usn: String, dob: LocalDate, create: Boolean): PortalAccount {
+    private fun account(usn: String, dob: LocalDate, create: Boolean, verification: SecondaryVerification?): PortalAccount {
         require(usn.matches(Regex("[A-Z0-9]{5,20}")))
         require(dob.year >= 1900 && dob < LocalDate.now())
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(key(identityAlias, create))
         val id = mac.doFinal(usn.toByteArray()).take(16).joinToString("") { "%02x".format(Locale.ROOT, it) }
-        return PortalAccount(id, usn, dob)
+        return PortalAccount(id, usn, dob, verification)
     }
 
     fun current(): PortalAccount? = synchronized(lock) {
@@ -61,19 +63,20 @@ internal class PortalAccountStore(context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, key(loginAlias, false), GCMParameterSpec(128, bytes, 0, 12))
         val plaintext = cipher.doFinal(bytes, 12, bytes.size - 12)
         try {
-            val (usn, date) = plaintext.decodeToString().split('\n', limit = 2)
-            account(usn, LocalDate.parse(date), false)
+            val record = PortalLoginRecord.decode(plaintext)
+            account(record.usn, record.dob, false, record.verification)
         } finally {
             plaintext.fill(0)
         }
     }
 
-    fun configure(usn: String, dob: LocalDate): PortalAccount = synchronized(lock) {
-        val updated = account(usn.trim().uppercase(Locale.ROOT), dob, true)
+    fun configure(usn: String, dob: LocalDate, verification: SecondaryVerification? = null): PortalAccount = synchronized(lock) {
+        val updated = account(usn.trim().uppercase(Locale.ROOT), dob, true, verification)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key(loginAlias, true))
         check(cipher.iv.size == 12)
-        val encrypted = cipher.iv + cipher.doFinal("${updated.usn}\n$dob".toByteArray())
+        val plaintext = PortalLoginRecord(updated.usn, dob, verification).encode()
+        val encrypted = try { cipher.iv + cipher.doFinal(plaintext) } finally { plaintext.fill(0) }
         val stream = file.startWrite()
         try {
             stream.write(encrypted)

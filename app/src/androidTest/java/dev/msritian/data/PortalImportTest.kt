@@ -658,6 +658,78 @@ class PortalImportTest {
                 assertEquals("2026-09-14", status.timetableScopeEnd)
                 assertEquals("2026-09-01", status.eventsStartDate)
                 assertEquals("2026-12-31", status.eventsEndDate)
+
+                // Partial COE import with newly valid event preserves prior portal events & completion state
+                val orientId = repo2.plans(profileIdA).first().single { it.title == "Orientation" }.id
+                val partialCoeJson = buildPayloadJson(
+                    readAtMillis = fixedNow.toEpochMilli(),
+                    ttStatus = "UNAVAILABLE",
+                    ttSem = 0,
+                    ttBranch = null,
+                    ttSection = null,
+                    evStatus = "PARTIAL",
+                    evSem = 3,
+                    eventTitle2 = null,
+                ).apply {
+                    getJSONObject("events").put(
+                        "events",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("sourceKey", "exam|2026-09-15|minor-exam i")
+                                .put("kind", "EXAM")
+                                .put("title", "Minor-Exam I")
+                                .put("date", "2026-09-15"),
+                        ),
+                    )
+                }
+                val partialCoePreview = parsePreview(
+                    partialCoeJson,
+                    now = fixedNow.toEpochMilli(),
+                    preserveFutureSlots = true,
+                    today = today,
+                )
+                repo2.resolveAndSavePortalSemester(
+                    accountId = accountA,
+                    detectedSemester = partialCoePreview.suggestedSemester,
+                    readAt = partialCoePreview.readAt,
+                    incomingCodes = partialCoePreview.courses.map { it.course.code }.toSet(),
+                    allowFutureSlots = true,
+                    timetableImport = partialCoePreview.timetable,
+                    eventsImport = partialCoePreview.events,
+                ) { sem -> partialCoePreview.batch(sem, accountA, null) }
+
+                val plansAfterPartialCoe = repo2.plans(profileIdA).first()
+                assertTrue(plansAfterPartialCoe.any { it.id == orientId && it.completed })
+                assertTrue(plansAfterPartialCoe.any { it.title == "Minor-Exam I" && it.kind == PlanKind.EXAM })
+                assertEquals(PortalSectionStatus.PARTIAL, repo2.portalSyncStatus(profileIdA).first()?.eventsStatus)
+
+                // Account B sync for same semester 3 remains strictly isolated from Account A
+                val previewB = parsePreview(
+                    buildPayloadJson(
+                        readAtMillis = fixedNow.toEpochMilli(),
+                        ttBranch = "IS",
+                        ttSection = "A",
+                        evSem = 3,
+                    ),
+                    now = fixedNow.toEpochMilli(),
+                    preserveFutureSlots = true,
+                    today = today,
+                )
+                repo2.resolveAndSavePortalSemester(
+                    accountId = accountB,
+                    detectedSemester = previewB.suggestedSemester,
+                    readAt = previewB.readAt,
+                    incomingCodes = previewB.courses.map { it.course.code }.toSet(),
+                    allowFutureSlots = true,
+                    timetableImport = previewB.timetable,
+                    eventsImport = previewB.events,
+                ) { sem -> previewB.batch(sem, accountB, "Other Student") }
+                val profileIdB = "portal-$accountB-3"
+                assertEquals("IS", repo2.profiles.first().single { it.id == profileIdB }.branch)
+                assertEquals("A", repo2.profiles.first().single { it.id == profileIdB }.section)
+                assertEquals("CS", repo2.profiles.first().single { it.id == profileIdA }.branch)
+                assertEquals(4, repo2.plans(profileIdA).first().size)
+                assertEquals(2, repo2.plans(profileIdB).first().size)
             } finally {
                 db2.close()
             }

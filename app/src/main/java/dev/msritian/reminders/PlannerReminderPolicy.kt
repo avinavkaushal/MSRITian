@@ -75,7 +75,7 @@ internal fun Profile.belongsToPortalAccount(accountId: String?): Boolean {
 }
 
 internal fun PlanItem.toReminderToken(): ReminderToken? {
-    if (completed) return null
+    if (completed || source == dev.msritian.data.EntrySource.PORTAL) return null
     val m = minute ?: return null
     if (m !in 0..1439) return null
     if (parsePlanDateOrNull(date) == null) return null
