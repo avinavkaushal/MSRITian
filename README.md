@@ -30,6 +30,9 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 | **Academics → Marks** | Compare Continuous Internal Evaluation (CIE) scores and try out scores for pending assessments. Published marks stay locked. |
 | **Planner → Week** | Build a recurring timetable from synced courses. Add class times and rooms without changing attendance records. |
 | **Planner → Agenda** | Track exams, deadlines, study tasks, and holidays. Enable notifications for timed reminders. |
+| **Profile** | Set the attendance target, choose a lab batch, view published results and estimate semester grades. |
+
+[Try the Profile preview](docs/profile-v1.0.10.html) in a browser with synthetic records.
 
 ## First sync
 
@@ -37,7 +40,7 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 2. Tap the **Sync icon** in the top right corner.
 3. Once the app verifies your account and semester, it saves the complete import and returns to **Home**.
 
-Pull down on **Academics** to refresh. If the app cannot verify your account or semester, your previous records remain available.
+Pull down on **Academics** to refresh. After each successful sync, wait five minutes before syncing this account again. If the app cannot verify your account or semester, your previous records remain available.
 
 > [!TIP]
 > **Why does my attendance count differ from the portal?** The portal may already include future sessions. MSRITian preserves the portal percentage and labels those sessions **Recorded in advance**. Each session joins your running count on its local date, even offline.

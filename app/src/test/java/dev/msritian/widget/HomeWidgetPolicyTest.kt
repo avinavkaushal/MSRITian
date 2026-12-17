@@ -144,11 +144,13 @@ class HomeWidgetPolicyTest {
             selectedProfileId = foreign.id, // foreign profile must not be selected
             courses = listOf(snapshot),
             timetable = listOf(ttEntry, foreignTt),
+            attendanceTarget = 95,
             plans = plans,
             today = monday,
             now = morning,
         ) as HomeWidgetSnapshot.AcademicSummary
 
+        assertEquals(1, base.belowTargetCount)
         assertEquals(4, base.semester)
         assertEquals(1, base.todayClassCount)
         assertEquals("Next 09:00 · CS401", base.nextClassLabel)
@@ -157,6 +159,7 @@ class HomeWidgetPolicyTest {
         val display = formatHomeWidgetDisplayModel(base)
         assertFalse(display.showPrivacyNotice)
         assertEquals("Sem 4", display.badgeText)
+        assertEquals("1 below 95%", display.attention)
         assertEquals("90%", display.primaryText)
         assertEquals("Next 09:00 · CS401 · 1 open plan", display.footerText)
         assertFalse(display.secondaryText.contains("PrivateName"))
@@ -184,6 +187,7 @@ class HomeWidgetPolicyTest {
             today = monday,
             now = morning,
         ) as HomeWidgetSnapshot.AcademicSummary
+        assertEquals(0, onHoliday.belowTargetCount)
         assertEquals(0, onHoliday.todayClassCount)
         assertEquals("Holiday today", onHoliday.nextClassLabel)
 

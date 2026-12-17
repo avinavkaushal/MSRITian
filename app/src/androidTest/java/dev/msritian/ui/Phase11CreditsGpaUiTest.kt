@@ -141,37 +141,6 @@ class Phase11CreditsGpaUiTest {
     private fun click(label: String) =
         clickNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
 
-    private fun setEditableField(index: Int, value: String) {
-        val deadline = SystemClock.elapsedRealtime() + 25_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
-            val editables = findNodes { it.isEditable }
-            if (index >= editables.size) scrollIntoView(null)
-            val target = editables.getOrNull(index)
-            if (target != null) {
-                if (!target.isVisibleToUser) {
-                    scrollIntoView(target)
-                    SystemClock.sleep(120)
-                }
-                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                runner.waitForIdleSync()
-                val args = Bundle().apply {
-                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
-                }
-                if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                    runner.uiAutomation.waitForIdle(300, 5000)
-                    if (runner.uiAutomation.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
-                        runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                        runner.uiAutomation.waitForIdle(300, 5000)
-                    }
-                    return
-                }
-            }
-            SystemClock.sleep(150)
-        }
-        fail("Timed out setting editable field index $index")
-    }
-
     private fun launch() = runner.startActivitySync(
         Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
@@ -266,60 +235,24 @@ class Phase11CreditsGpaUiTest {
         try {
             awaitLabel("Welcome back")
 
-            // 1. Check CourseDetailScreen hook: CS401 remains Unknown despite 95% attendance and 49/50 CIE.
-            click("Academics")
-            click("Synthetic Operating Systems")
-            awaitLabel("Credits & exam eligibility")
-            awaitLabel("Unknown")
-            awaitLabelContaining("Attendance does not determine eligibility")
-            click(app.getString(R.string.phase11_edit_scenario_action))
-            setEditableField(0, "4")
-            setEditableField(1, "9")
-            click(app.getString(R.string.phase11_save))
-            awaitLabelContaining("4 cr · 9/10 pt")
-            click(app.getString(R.string.course_detail_back))
-
-            // 2. Check MarksSection closed hook (omits literal "CGPA" label) & MarksCourseDetailSheet hook.
-            click(app.getString(R.string.academics_segment_marks))
-            awaitLabel(app.getString(R.string.phase11_card_title))
-            awaitLabel("9.00")
-            awaitLabelContaining("1 eligible · 0 not eligible · 1 unknown")
-            assertNoLabelContaining("CGPA")
-
-            click("Synthetic Compilers")
-            awaitLabel("Credits & exam eligibility")
-            awaitLabel("Eligible")
-            awaitLabel("3 cr")
-            assertNoLabelContaining("CGPA")
-            click(app.getString(R.string.phase11_edit_scenario_action))
-            // Keep published 3 cr blank and enter published-style 0 grade point.
-            setEditableField(1, "0")
-            click(app.getString(R.string.phase11_save))
-            awaitLabelContaining("0/10 pt")
-            click("Done")
-
-            // Weighted SGPA = (4*9 + 3*0) / 7 = 5.14
-            awaitLabel("5.14")
-
-            // 3. Open full SemesterCreditsAndGpaSheet: add prior term, switch scale, check warning, restore scale.
-            click(app.getString(R.string.phase11_card_title))
+            click("Profile")
             awaitLabel("Published records")
-            awaitLabel("Scenario estimate")
-            awaitLabel("5.14")
-            click(app.getString(R.string.phase11_add_prior_term))
-            setEditableField(0, "Semester 1")
-            setEditableField(1, "1")
-            setEditableField(2, "20")
-            setEditableField(3, "8.5")
-            click(app.getString(R.string.phase11_save))
-            // Cumulative CGPA = (36 + 0 + 170) / 27 = 7.63
-            awaitLabel("7.63")
-
-            click("4")
-            awaitLabelContaining("Check scale")
-            click("10")
-            awaitLabel("7.63")
-            click(app.getString(R.string.phase11_done))
+            assertNoLabel("Overall CGPA")
+            click("Show GPA records")
+            awaitLabel("Overall CGPA")
+            click("Hide GPA records")
+            assertNoLabel("Overall CGPA")
+            click(app.getString(R.string.phase11_card_title))
+            assertNoLabel("Published records")
+            awaitLabelContaining("Below the 20/50 CIE cutoff")
+            click("Set credits")
+            click("4 credits")
+            awaitLabel("4 cr")
+            clickNode("Expand Operating Systems") { it.text?.contains("Synthetic Operating Systems") == true }
+            awaitLabelContaining("SEE 35 / 50")
+            click("Back to Profile")
+            awaitLabel("Published records")
+            assertNoLabel("Overall CGPA")
 
             // 4. Verify zero Room mutation & offline reopening.
             assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
@@ -329,10 +262,9 @@ class Phase11CreditsGpaUiTest {
             CreditsGpaStore.reloadForTests(app)
             activity = launch()
             awaitLabel("Welcome back")
-            click("Academics")
-            click(app.getString(R.string.academics_segment_marks))
-            awaitLabel("5.14")
-            awaitLabel("7.63")
+            click("Profile")
+            click(app.getString(R.string.phase11_card_title))
+            awaitLabel("4 cr")
 
             // 5. Verify account isolation when switching to a different USN.
             runner.runOnMainSync { activity.finish() }
@@ -341,7 +273,7 @@ class Phase11CreditsGpaUiTest {
             val other = store.configure("1MS24ZZ099", LocalDate.of(2001, 5, 10))
             val otherProfileId = "portal-${other.id}-4"
             runBlocking {
-                repo.savePortalBatch(
+                DashboardModel.sharedRepository(app).savePortalBatch(
                     AcademicBatch(
                         profile = Profile(otherProfileId, "Other Student", 4),
                         courses = listOf(
@@ -366,11 +298,10 @@ class Phase11CreditsGpaUiTest {
             }
             activity = launch()
             awaitLabel("Welcome back")
-            click("Academics")
-            click(app.getString(R.string.academics_segment_marks))
-            awaitLabel(app.getString(R.string.phase11_card_title))
-            assertNoLabel("5.14")
-            assertNoLabel("7.63")
+            click("Profile")
+            click(app.getString(R.string.phase11_card_title))
+            awaitLabel("Set credits")
+            assertNoLabel("4 cr")
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()

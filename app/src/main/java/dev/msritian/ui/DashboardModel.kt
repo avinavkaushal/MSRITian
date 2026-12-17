@@ -204,6 +204,14 @@ internal fun visibleProfilesForAccount(profiles: List<Profile>, accountId: Strin
 internal fun activeProfileForAccount(visibleProfiles: List<Profile>, selectedId: String?): Profile? =
     visibleProfiles.firstOrNull { it.id == selectedId } ?: visibleProfiles.maxByOrNull { it.semester }
 
+internal fun syncWaitSeconds(lastSuccess: Long?, now: Long): Int {
+    if (lastSuccess == null || lastSuccess <= 0L) return 0
+    val elapsed = now - lastSuccess
+    // A clock correction must not lock out an account indefinitely.
+    if (elapsed !in 0L until 300_000L) return 0
+    return ((300_000L - elapsed + 999) / 1000).toInt()
+}
+
 internal fun effectiveLastSyncAt(
     accountId: String?,
     recordedSyncAt: Long?,
@@ -306,6 +314,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
 
     private val store = PortalSyncEnvironment.preferences(application)
     private val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+    // Only a successful portal save starts the timer. Ignore imported course timestamps.
+    internal suspend fun remainingSyncWait(accountId: String): Int {
+        val last = store.data.first()[lastPortalSyncKey(accountId)]
+        return syncWaitSeconds(last, PortalSyncEnvironment.clock().millis())
+    }
+
     private val accountMutex = Mutex()
     private val _accountState = MutableStateFlow(AccountLoadState())
     private val _systemNotificationStatus = MutableStateFlow(checkSystemNotificationStatus(application))
@@ -506,7 +520,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 val previousAccountId = _accountState.value.summary?.id
                 val saved = accountMutex.withLock {
                     val configured = withContext(Dispatchers.IO) {
-                        accountStore().configure(cleanUsn, dob, verification)
+                        accountStore().configure(cleanUsn, dob, verification).also {
+                            if (previousAccountId != it.id) resetHomePreferences()
+                        }
                     }
                     AccountSummary(configured.id, configured).also { summary ->
                         _accountState.value = AccountLoadState(summary = summary, loaded = true, loadError = false)
@@ -552,6 +568,14 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Batch choices are stored per semester. Clear every semester on account changes only.
+    private fun resetHomePreferences() {
+        val prefs = getApplication<Application>().getSharedPreferences("home_display", Context.MODE_PRIVATE)
+        val editor = prefs.edit().remove("attendance_target")
+        prefs.all.keys.filter { it.startsWith("lab_batch_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     internal fun forgetAccount(done: () -> Unit = {}) {
         if (!_busy.compareAndSet(expect = false, update = true)) return
         clearError()
@@ -565,6 +589,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 accountMutex.withLock {
                     withContext(Dispatchers.IO) {
                         accountStore().forget()
+                        resetHomePreferences()
                         dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(app, null)
                     }
                     _accountState.value = AccountLoadState(summary = null, loaded = true, loadError = false)

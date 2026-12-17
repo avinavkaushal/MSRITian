@@ -564,3 +564,29 @@ Verified offline on `Pixel_6` AVD (`sdk_gphone16k_arm64`, airplane mode enabled)
 Compact APK at `app/build/verified/1.0.8-restored/MSRITian-v1.0.8.apk`. Verified matching signer, alignment and identical bridge.js and parse.js to archived build 36. The extension manifest advances to 2.18 to refresh the installed bridge. All 32 Node tests passed. Release lint reported zero errors, 39 warnings and two hints.
 
 101 JVM tests passed and Android test sources compiled. Galaxy A52s rejected the original lower build number. In-place installation of build 38 succeeded and the launcher opened. No portal sync or instrumentation was run during restoration.
+
+## v1.0.10 (39) · Profile, planner, widget and cooldown
+
+- Signed compact release at `app/build/verified/1.0.10/MSRITian-v1.0.10.apk` (123,908,268 bytes). Verified alignment and signer against v1.0.8. Packaged reader and parser match restored sources. The experimental branch was not merged.
+- Offline wrapper with `-PcompactApk=true -PlocalUpgrade=true` passed debug and release assembly, Android test APK assembly, JVM tests (107 passed, zero skipped) and both lint variants (zero errors, 41 warnings and two hints each). Boundary checks cover 299,999 ms versus 300,000 ms, no prior sync, manual and batch schedules, eligibility and weighted forecasts.
+- Chrome synthetic sample in `docs/profile-v1.0.10.html` opened the predictor, changed an O target to 49 SEE for 41 CIE, recalculated SGPA from 8.08 to 8.75 and CGPA from 8.32 to 8.40, and saved 75% within the preview. This preview stores no portal data.
+- Manual follow-up on a physical device: resize the widget across launcher sizes, check glass contrast, compare the selected group on Home to the full Week view, and verify the countdown Toast after a successful user-initiated sync. No live portal access. The initial offline Pixel 6 run passed both focused GPA and Profile tests after correcting the test database reopen. The final Profile styling revision skipped emulator testing at the participant’s request.
+- Galaxy A52s accepted the final v1.0.10 build 39 in place over v1.0.8 build 38. Verified installed version, successful main activity launch and running process. No private screens captured.
+
+## v1.0.11 (40)
+
+Signed compact release at `app/build/verified/1.0.11/MSRITian-v1.0.11.apk` (123,906,536 bytes). Offline release assembly, 107 JVM tests and Android test source compilation passed. Release lint reported zero errors, 41 warnings and two hints. Verified alignment, package version, unchanged portal scripts and matching v1.0.10 signing certificate. No emulator or instrumentation runs requested. Header alignment, icon appearance and GPA visibility transitions remain visual checks.
+Galaxy A52s accepted the in-place update from 1.0.10. Verified installed version 1.0.11 (40), successful MainActivity launch and running process. No portal sync initiated.
+
+## 18 December 2026 · Unreleased animation-only check
+
+Compiled debug and Android test APKs only. The offline read-only Pixel 6 emulator ran only Phase3CoursesUiTest#courseAndGpaSlideInAndBack with synthetic data. An initial pre-draw sample saw the unplaced page at zero. Sampling after drawing and retaining repeated positions verified both directions for both pages twice (10.664 s and 10.202 s). This checks travel, direction and resting position, not physical frame pacing. No other emulator tests, phone installation, live sync, version change or release assembly.
+
+## v1.0.12 (41) — 2026-12-18
+
+Signed release at `app/build/verified/1.0.12/MSRITian-v1.0.12.apk`. All 107 debug unit tests passed. Release lint reported 0 errors, 41 warnings and 2 hints. Alignment and signing checks passed. Certificate and packaged bridge.js and parse.js match v1.0.11.
+Galaxy A52s in-place upgrade from v1.0.11 succeeded. Android confirmed v1.0.12 (41), successful launch and running process after two seconds. No emulator or live sync checks in this phase. UI review pending.
+Marks page revision uses the same signed APK path and version above. All 107 unit tests passed and Android test sources compiled. No emulator run.
+Marks revision installed in place on Galaxy A52s. Launch succeeded and the process remained running after two seconds. Animation not visually checked.
+Settings transition and sign-out preference revision uses the same verified v1.0.12 APK path above. 107 unit tests passed. Signing and alignment verified.
+Installed in place on Galaxy A52s and confirmed successful launch. No emulator, live sign-out, sync or visual transition checks.

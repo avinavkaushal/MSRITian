@@ -1,6 +1,13 @@
 package dev.msritian.ui
 
 import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -360,7 +367,7 @@ class Phase3CoursesUiTest {
             awaitLabel("Synthetic Networks")
             assertNoLabel("Synthetic Algorithms")
 
-            clickFilter(app.getString(R.string.courses_filter_below_target))
+            clickFilter(app.getString(R.string.home_below_target_filter, 85))
             awaitLabel("Synthetic Algorithms")
             awaitLabel("Synthetic Systems Lab")
             awaitLabel("Synthetic Networks")
@@ -441,7 +448,7 @@ class Phase3CoursesUiTest {
             assertNoLabel("Targets & simulations unavailable")
             assertNoLabel("75% & 85% benchmarks")
             awaitLabel("82.5%")
-            awaitLabelContaining("Count estimate · 8/10 (80%) vs 82.5% portal")
+            assertNoLabel("Count estimate · 8/10 (80%) vs 82.5% portal")
             awaitLabelContaining("Attend the next 4 classes to reach 85% (est.)")
             repeat(4) {
                 clickNode("increase future attended") {
@@ -528,6 +535,86 @@ class Phase3CoursesUiTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun courseAndGpaSlideInAndBack() {
+        val dbName = "test-page-motion.db"
+        PortalSyncEnvironment.configureTestEnvironment(dbName) { error("Offline motion test") }
+        val store = PortalAccountStore(app)
+        val account = store.configure("1MS24ZZ002", LocalDate.of(2000, 1, 1))
+        val id = "portal-${account.id}-4"
+        val sample = Course(id = courseKey(id, "GEN101"), profileId = id, code = "GEN101",
+            name = "Motion Sample", type = CourseType.THEORY, present = 18, absent = 2,
+            conducted = 20, reportedPercent = 90.0, finalCie = 40.0, maxCie = 50.0)
+        runBlocking {
+            DashboardModel.sharedRepository(app).savePortalBatch(
+                AcademicBatch(Profile(id, "Sample Student", 4), listOf(CourseSnapshot(sample))),
+                System.currentTimeMillis(),
+            )
+        }
+        val activity = launch()
+        fun composeRoot(v: View): ViewRootForTest? {
+            if (v is ViewRootForTest) return v
+            if (v is ViewGroup) for (i in 0 until v.childCount) {
+                composeRoot(v.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        fun detailX(node: SemanticsNode): Float? {
+            val tag = node.config.getOrNull(SemanticsProperties.TestTag)
+            if (tag == "dashboard_detail") return node.positionInRoot.x.takeIf { node.size.width > 0 }
+            if (tag == "dashboard_parent") return null
+            return node.children.firstNotNullOfOrNull { detailX(it) }
+        }
+        fun checkSlide(push: Boolean, action: () -> Unit) {
+            val positions = mutableListOf<Float>()
+            val decor = activity.window.decorView
+            val listener = ViewTreeObserver.OnPreDrawListener {
+                // Compose can place a newly composed page during dispatchDraw.
+                // Read its position after this frame has actually been drawn.
+                decor.post {
+                    composeRoot(decor)?.semanticsOwner?.unmergedRootSemanticsNode?.let {
+                        detailX(it)?.let(positions::add)
+                    }
+                }
+                true
+            }
+            runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(listener) }
+            try {
+                action()
+                SystemClock.sleep(1250)
+            } finally {
+                runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(listener) }
+            }
+            val xs = positions.toList()
+            check(xs.distinct().size >= 3 && xs.max() - xs.min() > decor.width * .25f) { "Insufficient motion: $xs" }
+            check(xs.zipWithNext().all { (a, b) -> if (push) b <= a + 1 else b >= a - 1 }) {
+                "Slide reversed: $xs"
+            }
+            check((if (push) xs.last() else xs.first()) <= 1f) { "Wrong resting position: $xs" }
+        }
+        try {
+            awaitLabel("Welcome back")
+            click("Academics")
+            awaitLabel("Motion Sample")
+            checkSlide(true) { click("Motion Sample") }
+            checkSlide(false) { click("Back to courses") }
+            awaitLabel("Motion Sample")
+            click("Profile")
+            val label = app.getString(R.string.phase11_card_title)
+            awaitLabel(label)
+            checkSlide(true) { click(label) }
+            checkSlide(false) { click("Back to Profile") }
+            awaitLabel("Published records")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(dbName)
+            store.forget()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test
     fun profileSettingsCalendarAndSectionGestures() {
         val dbName = "test-sections.db"
@@ -608,7 +695,20 @@ class Phase3CoursesUiTest {
             awaitLabel("Next month")
             click("Week")
             click("Profile")
-            awaitLabel("EI Semester 4")
+            awaitLabel("EI · Semester 4")
+            click("Attendance target")
+            click("75%")
+            click("Academics")
+            awaitLabel("Below target 75%")
+            assertNoLabel("Below 75%")
+            click("General Subject 2")
+            awaitLabel("Meets 75% target")
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            click("Home")
+            awaitLabel("Below target 75%")
+            click("Profile")
+            click("Attendance target")
+            click("85%")
             assertNoLabel("Date of birth")
             assertNoLabel("Edit login")
             click("Settings")
@@ -631,7 +731,7 @@ class Phase3CoursesUiTest {
             click(app.getString(R.string.onboarding_back))
             assertEquals(editTop, visibleTop("Edit login"))
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            awaitLabel("EI Semester 4")
+            awaitLabel("EI · Semester 4")
             click("Academics")
             awaitLabel("Attendance by subject")
             swipe(true)
@@ -674,7 +774,7 @@ class Phase3CoursesUiTest {
             click("Archive")
             awaitLabel("No archived items")
             click("Back")
-            click("Add item")
+            click("Add To-do")
             awaitLabel("New item")
             click("Today")
             awaitLabel("Set date")
@@ -737,7 +837,7 @@ class Phase3CoursesUiTest {
         try {
             awaitLabel("Welcome back")
             click("Planner")
-            click("Add item")
+            click("Add To-do")
             awaitLabel("New item")
             setEditableField(0, "Revision")
             click("Exam")
@@ -750,7 +850,7 @@ class Phase3CoursesUiTest {
             awaitLabel("Welcome back")
             assertNoLabel("Revision")
             click("Planner")
-            awaitLabel("Agenda")
+            awaitLabel("To-do")
             click("Revision")
             awaitLabel("Edit item")
             setEditableField(0, "Final revision")
@@ -846,7 +946,7 @@ class Phase3CoursesUiTest {
             click("Academics")
             awaitLabel("General Subject")
             awaitLabel(app.getString(R.string.courses_filter_all))
-            awaitLabel(app.getString(R.string.courses_filter_below_target))
+            awaitLabel(app.getString(R.string.home_below_target_filter, 85))
             awaitLabel(app.getString(R.string.courses_filter_below_75))
             assertNoLabel(app.getString(R.string.courses_filter_theory))
             assertNoLabel(app.getString(R.string.courses_filter_lab))

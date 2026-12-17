@@ -548,3 +548,25 @@ Participant report · The participant confirmed `v1.0.51` is working on the Gala
 ## Restored v1.0.8 · 17 December 2026
 
 The participant reported one successful sync followed by refused connections on the ISP network. The Mac also failed to establish a connection. The cause remains unknown. Retain sequential reads, 500 ms pacing and the five-second secondary delay. The restored release uses build 38 for Android replacement and extension 2.18 for browser refresh. The reader and parser match the original build 36 assets.
+
+## 17 December 2026 · v1.0.10 Profile and refresh policy
+
+The [MSRIT examination system](https://msrit.edu/assets/examination/examination-system.pdf#page=10) lists BE minima of 40% CIE, 35% SEE and 40% overall. The participant chose the documented 40% CIE threshold. For a 50+50 assessment, the predictor uses 20 CIE, 17.5 scaled SEE and 40 combined. [BE regulations 2024–25](https://msrit.edu/storage/circular-alerts/regulations-be-barch-2024-25.pdf) sections 8 and 9 inform absolute-grade estimates and credit weighting. Actual relative grading and eligibility can differ. Title-based identification of CIE-only subjects is a heuristic. Preserve published scores and explicit denial.
+
+Participant request · Make repeat sync unavailable for five minutes. Count from successful portal save for the current account, including across semester switches and reopens. A blocked gesture shows a short Toast without opening the browser. This is a local product decision, not a statement about server policy. Retain the sequential reader.
+
+## 17 December 2026 · v1.0.11
+
+Participant preference · Offer whole course credits from zero to four. This is a picker range, not an institutional maximum. Keep previously stored values and the cumulative passed-credit input. Replace hidden GPA records with blurred placeholders so assistive technologies cannot read hidden scores. Hide records on pause or when leaving Profile. Use the Profile target on a display copy of the course and retain the original stored threshold. Leave sync behavior unchanged.
+
+## 18 December 2026 · Unreleased navigation changes
+
+Participant request · Open date adjustments directly from a class and keep permanent edits for manual entries inside that editor. Course details and Credits & GPA now use one sliding page transition. Header controls use the same glass shader, rim and tint as the floating add control over a local background, since sampling the containing page would create a recursive draw.
+
+Participant follow-up · Marks course details use the same dashboard slide and back navigation as attendance details in the same v1.0.12 build number.
+
+Participant follow-up · Reset attendance and batch on sign-out and fresh account setup. Ordinary sync and same-account edits retain both preferences.
+
+Settings uses the dashboard page transition, with separate Profile and Settings scroll positions.
+
+Participant report · The updated v1.0.12 phone build works and was approved for main. Retire the local parallel sync experiment.

@@ -38,7 +38,9 @@ User-initiated semester sync sends `includeSchedule = true` to the private Gecko
 
 ## Credits, explicit eligibility, and GPA · Phase 11
 
-The `dev.msritian.credits` package encapsulates credit, explicit examination eligibility (`ELIGIBLE`, `INELIGIBLE`, `UNKNOWN`), SGPA, and CGPA evaluation and persistence without altering Room schemas or portal parsers. `CreditsGpaStore` persists per-account state via `AtomicFile` in `noBackupFilesDir` isolated by `PortalSyncEnvironment.databaseName()` and `resolveCreditAccountKey(profileId)`. `MarksSection` hooks `MarksCreditsGpaEntryHook` (opening `SemesterCreditsAndGpaSheet`), `MarksCourseDetailSheet` hooks `MarksCourseCreditsAndEligibilityHook`, and `CourseDetailScreen` hooks `CourseCreditsAndEligibilityCard`; all scenario edits happen in dialogs and remain isolated from Room course records.
+The `dev.msritian.credits` package encapsulates credit, explicit examination eligibility (`ELIGIBLE`, `INELIGIBLE`, `UNKNOWN`), SGPA, and CGPA evaluation and persistence without altering Room schemas or portal parsers. `CreditsGpaStore` persists per-account state via `AtomicFile` in `noBackupFilesDir` isolated by `PortalSyncEnvironment.databaseName()` and `resolveCreditAccountKey(profileId)`. Profile masks published results by default and opens a separate Credits & GPA page. Manual credits persist per account and course. SEE scores and manual grade simulations stay on the predictor page. Neither view changes Room course records.
+
+Profile writes the shared display target and a semester-specific lab group to home_display. Home and the widget filter imported timetable entries before resolving smart schedules. Planner Week retains the complete roster. The dashboard checks the existing per-account successful sync timestamp before launching the private browser from any sync gesture or setup. Widget refresh only redraws local data.
 
 ## Semester history, Home widget, encrypted backup and PDF export · Phase 12
 

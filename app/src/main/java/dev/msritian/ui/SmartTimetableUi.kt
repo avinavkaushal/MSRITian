@@ -49,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -137,7 +136,6 @@ private fun SmartOriginBadges(item: SmartScheduledClass) {
 internal fun SmartTimelineEntryRow(
     item: SmartScheduledClass,
     today: LocalDate,
-    onEditOriginalOrExtra: () -> Unit,
     onAdjustDate: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -160,16 +158,15 @@ internal fun SmartTimelineEntryRow(
             null
         }
     }
-    val stackAdjust = LocalDensity.current.fontScale >= 1.3f
 
     @Composable
     fun DetailsBlock(modifier: Modifier = Modifier) {
         Column(
             modifier = modifier
                 .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                .clickable(role = Role.Button, onClick = onEditOriginalOrExtra)
+                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.smart_override_sheet_title), onClick = onAdjustDate)
                 .testTag("timeline_item_${course.code}_${entry.startMinute}")
-                .padding(start = 16.dp, end = if (stackAdjust) 16.dp else 8.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             FlowRow(
@@ -204,51 +201,9 @@ internal fun SmartTimelineEntryRow(
         }
     }
 
-    @Composable
-    fun AdjustButton(modifier: Modifier = Modifier) {
-        val label = stringResource(R.string.smart_adjust_action)
-        val desc = "Adjust ${course.code} at ${formatTimeMinute(entry.startMinute)}"
-        TertiaryButton(
-            onClick = onAdjustDate,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-            modifier = modifier
-                .testTag("smart_adjust_${course.code}_${entry.startMinute}")
-                .semantics { contentDescription = desc },
-        ) {
-            Text(
-                text = label,
-                style = MsritianTheme.typography.action,
-                color = smartActionTextColor(),
-                maxLines = 1,
-            )
-        }
-    }
-
-    if (stackAdjust) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            DetailsBlock(Modifier.fillMaxWidth())
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp)
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                AdjustButton()
-            }
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DetailsBlock(Modifier.weight(1f))
-            AdjustButton(Modifier.padding(end = 6.dp))
-        }
-    }
+    DetailsBlock(Modifier.fillMaxWidth())
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SmartDayOverridesSection(
     daySchedule: SmartDaySchedule,
@@ -302,6 +257,10 @@ internal fun SmartDayOverridesSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
+                    .then(if (canRestore) Modifier else Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.smart_override_sheet_title),
+                    ) { onAdjustPausedClass(item) })
                     .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -352,22 +311,6 @@ internal fun SmartDayOverridesSection(
                             maxLines = 1,
                         )
                     }
-                } else {
-                    val desc = "Adjust ${item.course.code} at ${formatTimeMinute(entry.startMinute)}"
-                    TertiaryButton(
-                        onClick = { onAdjustPausedClass(item) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        modifier = Modifier
-                            .testTag("smart_adjust_paused_${item.course.code}_${entry.startMinute}")
-                            .semantics { contentDescription = desc },
-                    ) {
-                        Text(
-                            text = stringResource(R.string.smart_adjust_action),
-                            style = MsritianTheme.typography.action,
-                            color = smartActionTextColor(),
-                            maxLines = 1,
-                        )
-                    }
                 }
             }
         }
@@ -379,7 +322,6 @@ internal fun SmartDayOverridesSection(
 internal fun PlannerSmartWeekClassCard(
     item: SmartScheduledClass,
     today: LocalDate,
-    onEditOriginalOrExtra: () -> Unit,
     onAdjustDate: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -397,7 +339,6 @@ internal fun PlannerSmartWeekClassCard(
     } else {
         null
     }
-    val stackAdjust = LocalDensity.current.fontScale >= 1.3f
 
     GroupedCard(
         contentPadding = PaddingValues(0.dp),
@@ -409,8 +350,8 @@ internal fun PlannerSmartWeekClassCard(
             Column(
                 modifier = modifier
                     .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                    .clickable(role = Role.Button, onClick = onEditOriginalOrExtra)
-                    .padding(start = 16.dp, end = if (stackAdjust) 16.dp else 8.dp, top = 12.dp, bottom = 12.dp),
+                    .clickable(role = Role.Button, onClickLabel = stringResource(R.string.smart_override_sheet_title), onClick = onAdjustDate)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FlowRow(
@@ -441,45 +382,7 @@ internal fun PlannerSmartWeekClassCard(
             }
         }
 
-        @Composable
-        fun AdjustAction(modifier: Modifier = Modifier) {
-            val desc = "Adjust ${item.course.code} at ${formatTimeMinute(entry.startMinute)}"
-            TertiaryButton(
-                onClick = onAdjustDate,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = modifier
-                    .testTag("planner_smart_adjust_${item.course.code}_${entry.startMinute}")
-                    .semantics { contentDescription = desc },
-            ) {
-                Text(
-                    text = stringResource(R.string.smart_adjust_action),
-                    style = MsritianTheme.typography.action,
-                    color = smartActionTextColor(),
-                    maxLines = 1,
-                )
-            }
-        }
-
-        if (stackAdjust) {
-            CardContent(Modifier.fillMaxWidth())
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-                    .padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                AdjustAction()
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CardContent(Modifier.weight(1f))
-                AdjustAction(Modifier.padding(end = 6.dp))
-            }
-        }
+        CardContent(Modifier.fillMaxWidth())
     }
 }
 
@@ -733,7 +636,7 @@ internal fun SmartTimetableOverrideSheet(
                             enabled = !disabled,
                             colors = MsritianButtonDefaults.secondaryDestructiveColors(),
                             border = MsritianButtonDefaults.destructiveBorder(!disabled),
-                            modifier = Modifier.testTag("smart_override_cancel_class"),
+                            modifier = Modifier.fillMaxWidth().testTag("smart_override_cancel_class"),
                         ) {
                             Text(stringResource(R.string.smart_override_cancel_class))
                         }

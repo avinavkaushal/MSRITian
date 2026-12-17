@@ -10,6 +10,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.util.SizeF
+import android.util.TypedValue
+import android.view.View
 import android.widget.RemoteViews
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -19,6 +22,7 @@ import dev.msritian.MainActivity
 import dev.msritian.R
 import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.SmartTimetableStore
+import dev.msritian.data.homeBatchEntries
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.DashboardModel
@@ -107,6 +111,8 @@ internal object HomeWidgetManager {
             emptyList()
         }
 
+        val settings = app.getSharedPreferences("home_display", Context.MODE_PRIVATE)
+        val batch = activeId?.let { settings.getString("lab_batch_$it", null) }
         val clock = PortalSyncEnvironment.clock()
         return buildHomeWidgetSnapshot(
             accountId = account.id,
@@ -115,7 +121,8 @@ internal object HomeWidgetManager {
             profiles = profiles,
             selectedProfileId = selectedProfileId,
             courses = courses,
-            timetable = timetable,
+            timetable = homeBatchEntries(timetable, batch),
+            attendanceTarget = settings.getInt("attendance_target", 85).takeIf { it in 1..100 } ?: 85,
             plans = plans,
             today = LocalDate.now(clock),
             now = LocalDateTime.now(clock),
@@ -172,25 +179,66 @@ internal object HomeWidgetManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        return summaryViews(context, display).apply {
-            setOnClickPendingIntent(R.id.widget_root, openPending)
-            setOnClickPendingIntent(R.id.widget_refresh_button, refreshPending)
+        // The launcher chooses per instance, including during rotation and resizing.
+        // Reuse the same bitmap across sizes to keep RemoteViews memory bounded.
+        val ring = if (display.schedule != null) attendanceRing(context, display.attendance) else null
+        val variants = WidgetSize.entries.associateWith { size ->
+            renderSummary(context, display, size, ring).apply {
+                setOnClickPendingIntent(R.id.widget_root, openPending)
+                setOnClickPendingIntent(R.id.widget_refresh_button, refreshPending)
+            }
         }
+        return RemoteViews(variants.mapKeys { (size, _) -> SizeF(size.width, size.height) })
+    }
+
+    private enum class WidgetSize(
+        val width: Float,
+        val height: Float,
+        val meter: Float,
+        val scheduleRow: Boolean = false,
+    ) {
+        COMPACT(180f, 100f, 46f),
+        STANDARD(200f, 136f, 72f),
+        TALL(212f, 196f, 88f, true),
+        LARGE(288f, 222f, 110f, true),
+        EXPANDED(340f, 258f, 134f, true),
     }
 
     internal fun summaryViews(context: Context, display: HomeWidgetDisplayModel) =
-        RemoteViews(context.packageName, R.layout.msritian_home_widget).apply {
-            setTextViewText(R.id.widget_header, display.headerLabel)
-            setTextViewText(R.id.widget_badge, display.badgeText)
-            setTextViewText(R.id.widget_primary, display.schedule ?: display.primaryText)
-            setTextViewText(R.id.widget_secondary, display.attention ?: display.secondaryText)
-            setTextViewText(R.id.widget_footer, display.plans ?: display.footerText)
-            val visible = display.schedule != null
-            setViewVisibility(R.id.widget_meter, if (visible) android.view.View.VISIBLE else android.view.View.GONE)
-            setTextViewText(R.id.widget_percent, if (visible) display.primaryText else "")
-            setContentDescription(R.id.widget_percent, if (visible) "Attendance ${display.primaryText}" else "")
-            setImageViewBitmap(R.id.widget_ring, if (visible) attendanceRing(context, display.attendance) else null)
-        }
+        renderSummary(
+            context, display, WidgetSize.STANDARD,
+            if (display.schedule != null) attendanceRing(context, display.attendance) else null,
+        )
+
+    private fun renderSummary(
+        context: Context,
+        display: HomeWidgetDisplayModel,
+        size: WidgetSize,
+        ring: Bitmap?,
+    ) = RemoteViews(context.packageName, R.layout.msritian_home_widget).apply {
+        val summary = display.schedule != null
+        val expanded = summary && size.scheduleRow
+        val compact = size == WidgetSize.COMPACT
+        val large = size == WidgetSize.EXPANDED || size == WidgetSize.LARGE
+        setTextViewText(R.id.widget_header, display.headerLabel)
+        setTextViewText(R.id.widget_badge, display.badgeText)
+        setViewVisibility(R.id.widget_badge, if (compact) View.GONE else View.VISIBLE)
+        val headline = if (expanded) context.getString(R.string.widget_attendance_title)
+            else display.schedule ?: display.primaryText
+        setTextViewText(R.id.widget_primary, headline)
+        setTextViewText(R.id.widget_secondary, display.attention ?: display.secondaryText)
+        setTextViewText(R.id.widget_footer, display.plans ?: display.footerText)
+        setTextViewTextSize(R.id.widget_secondary, TypedValue.COMPLEX_UNIT_SP, if (large) 16f else 13f)
+        setTextViewTextSize(R.id.widget_footer, TypedValue.COMPLEX_UNIT_SP, if (large) 16f else 13f)
+        setViewVisibility(R.id.widget_footer, if (compact) View.GONE else View.VISIBLE)
+        setTextViewText(R.id.widget_schedule, if (expanded) display.schedule else "")
+        setViewVisibility(R.id.widget_schedule, if (expanded) View.VISIBLE else View.GONE)
+        setViewLayoutWidth(R.id.widget_meter, size.meter, TypedValue.COMPLEX_UNIT_DIP)
+        setViewVisibility(R.id.widget_meter, if (summary) View.VISIBLE else View.GONE)
+        setTextViewText(R.id.widget_percent, if (summary) display.primaryText else "")
+        setContentDescription(R.id.widget_percent, if (summary) "Attendance ${display.primaryText}" else "")
+        setImageViewBitmap(R.id.widget_ring, ring)
+    }
 
     private fun attendanceRing(context: Context, percent: Double?): Bitmap {
         val bitmap = Bitmap.createBitmap(240, 240, Bitmap.Config.ARGB_8888)

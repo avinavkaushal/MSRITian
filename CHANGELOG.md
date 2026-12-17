@@ -201,3 +201,23 @@ Merged the sign-in overlay into `PortalStageScreen` (`SyncStage.SIGNING_IN`) so 
 - Automatically reveals `GeckoView` on Page 2 (`secondaryReady`) with `"Secondary verification required · enter your code below to sign in."` when secondary verification is not saved in the app, and reveals with verification cleared on Page 2 timeout or backgrounding.
 - Upgraded the native DdddOCR pipeline based on benchmarking against the reference Python `DdddRecognizer`: added bounded `1%–99%` luminance contrast normalization fallback on strict Tier 1 abstention (`SecurityCodeImageProcessor.normalizeContrast`, `DdddSecurityCodeRecognizer`), added upstream `DdddOcr` whitespace-trimming parity (`DdddOcrCharsets`), raised OCR timeout budget (`8_000L` ms), and bumped the built-in extension to `2.16` normalizing `data:image/jpg` data URLs (`bridge.js`).
 - Verified release build: `app/build/verified/1.0.8/MSRITian-v1.0.8.apk` (`123,927,104` bytes + `mapping.txt.gz`).
+
+## v1.0.10 (39)
+
+- Moved credits and GPA to Profile. Check published SGPA and CGPA by term, enter course credits, and try SEE marks or grade targets.
+- Set the attendance target in Profile for Home, Academics and the widget. Choose your lab batch for Home while keeping all groups in Planner Week.
+- Updated the Agenda and Week add buttons and added five widget layouts for different launcher sizes.
+- Added a five-minute wait after successful sync. Early taps and refresh gestures show the remaining time.
+
+## v1.0.11 (40)
+
+- Profile shows masked published GPA history with an eye toggle. Credits & GPA opens a separate predictor page with a 0–4 credit picker for each course. Removed the Portal summary.
+- Course details use the Profile attendance target. At 75%, the duplicate filter disappears. Removed the count comparison panel and the Home attendance status and coverage lines.
+- Home groups its timetable in a tinted inset with slider icons for class adjustments. Planner keeps the Agenda and Week headers aligned.
+
+## v1.0.12 (41)
+
+- Tap a timetable entry to adjust it for that date. Cancel and Save now span the same width.
+- Renamed Agenda to To-do, updated notification labels and glass controls, and increased contrast in the credit picker.
+- Added shared sliding navigation for course details, Marks details, Settings and Credits & GPA.
+- Signing out clears the attendance target and all semester batch choices. New logins start at 85% and All batches. Sync retains selections.

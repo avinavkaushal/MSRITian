@@ -23,7 +23,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -31,6 +33,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +52,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 internal enum class PlannerView(val label: String) {
-    AGENDA("Agenda"), WEEK("Week"), ARCHIVE("Archive")
+    AGENDA("To-do"), WEEK("Week"), ARCHIVE("Archive")
 }
 
 internal fun planDestination(item: PlanItem): PlannerView = when {
@@ -240,15 +243,6 @@ private fun ReminderBellToggle(
         animationSpec = if (animatorsEnabled) tween(220) else snap(),
         label = "reminderBellGlyph",
     )
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            recovery != ReminderRecovery.NONE -> colors.warningContainer
-            glyph == ReminderBellGlyph.ON -> colors.accentContainer
-            else -> colors.surface
-        },
-        animationSpec = if (animatorsEnabled) tween(180) else snap(),
-        label = "reminderBellContainer",
-    )
     val contentColor by animateColorAsState(
         targetValue = when {
             recovery != ReminderRecovery.NONE -> colors.onWarningContainer
@@ -257,15 +251,6 @@ private fun ReminderBellToggle(
         },
         animationSpec = if (animatorsEnabled) tween(180) else snap(),
         label = "reminderBellContent",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            recovery != ReminderRecovery.NONE -> colors.warning.copy(alpha = 0.45f)
-            glyph == ReminderBellGlyph.ON -> colors.accent.copy(alpha = 0.5f)
-            else -> colors.input
-        },
-        animationSpec = if (animatorsEnabled) tween(180) else snap(),
-        label = "reminderBellBorder",
     )
     val title = stringResource(R.string.planner_reminders_title)
     val stateText = when {
@@ -288,9 +273,7 @@ private fun ReminderBellToggle(
     Box(
         modifier = Modifier
             .size(MsritianButtonDefaults.MinTouchHeight)
-            .clip(CircleShape)
-            .background(containerColor)
-            .border(BorderStroke(1.dp, borderColor), CircleShape)
+            .glassActionShape()
             .toggleable(
                 value = reminders.optedIn,
                 enabled = !busy,
@@ -304,6 +287,7 @@ private fun ReminderBellToggle(
             .testTag("planner_reminders_switch"),
         contentAlignment = Alignment.Center,
     ) {
+        GlassActionFill(tint = if (recovery != ReminderRecovery.NONE) colors.warningContainer else colors.accentContainer)
         Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(R.drawable.ic_reminder_bell_on),
@@ -384,6 +368,44 @@ internal fun PlannerReminderCard(
             onOpenSettings = onOpenSettings,
             onDismissHint = onDismissHint,
         )
+    }
+}
+
+// Keep the lens in Scaffold's floating layer, outside the page it samples.
+@Composable
+internal fun PlannerGlassAddButton(
+    backdrop: GraphicsLayer,
+    view: PlannerView,
+    onClick: () -> Unit,
+) {
+    val week = view == PlannerView.WEEK
+    val colors = MsritianTheme.colors
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.testTag(if (week) "planner_add_class" else "planner_add_item")
+            .semantics { role = Role.Button },
+        shape = CircleShape,
+        color = Color.Transparent,
+        contentColor = colors.onAccentContainer,
+        shadowElevation = 5.dp,
+        border = glassActionBorder(),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            GlassActionFill(backdrop)
+            Row(
+                modifier = Modifier.heightIn(min = 56.dp)
+                    .padding(start = 15.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_plan_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(if (week) "Add class" else "Add To-do", style = MsritianTheme.typography.action)
+            }
+        }
     }
 }
 
@@ -475,31 +497,32 @@ internal fun PlannerScreen(
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Title(stringResource(R.string.planner_title))
-        if (profile != null) {
+        val actionSize = MsritianButtonDefaults.MinTouchHeight
+        val actionGap = 8.dp
+        if (profile != null && view == PlannerView.WEEK) {
+            // Match Agenda's two controls even when the title wraps at large font sizes.
+            Spacer(Modifier.size(actionSize * 2 + actionGap, actionSize))
+        } else if (profile != null) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(actionGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (view != PlannerView.WEEK) {
-                    IconButton(
-                        onClick = { onViewChange(PlannerView.ARCHIVE) },
-                        modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight)
-                            .background(colors.surface, CircleShape).border(1.dp, colors.input, CircleShape),
-                    ) {
-                        Icon(painterResource(R.drawable.ic_plan_archive), "Archive", tint = colors.muted)
-                    }
-                    ReminderBellToggle(
-                        reminders = state.plannerReminders,
-                        today = today,
-                        busy = busy,
-                        onToggle = onToggleReminders,
-                    )
-                }
-                if (view == PlannerView.WEEK) {
-                    PrimaryButton(onClick = { editClass(TimetableEditorRequest.Add(today.dayOfWeek.value)) }) {
-                        Text("Add class")
+                IconButton(
+                    onClick = { onViewChange(PlannerView.ARCHIVE) },
+                    modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight)
+                        .glassActionShape(),
+                ) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        GlassActionFill()
+                        Icon(painterResource(R.drawable.ic_plan_archive), "Archive", tint = colors.onAccentContainer)
                     }
                 }
+                ReminderBellToggle(
+                    reminders = state.plannerReminders,
+                    today = today,
+                    busy = busy,
+                    onToggle = onToggleReminders,
+                )
             }
         }
     }
@@ -921,10 +944,6 @@ private fun PlannerWeekScheduleSection(
             PlannerSmartWeekClassCard(
                 item = item,
                 today = today,
-                onEditOriginalOrExtra = {
-                    if (item.originalEntry != null) editClass(TimetableEditorRequest.Edit(item.originalEntry))
-                    else request = SmartOverrideSheetRequest.AdjustClass(item)
-                },
                 onAdjustDate = { request = SmartOverrideSheetRequest.AdjustClass(item) },
             )
         }

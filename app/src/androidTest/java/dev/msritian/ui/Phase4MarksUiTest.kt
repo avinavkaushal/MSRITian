@@ -174,7 +174,7 @@ class Phase4MarksUiTest {
     )
 
     @Test
-    fun compactMarksCardsDetailSheetScenariosTargetCalculatorAndOfflinePreservation() {
+    fun compactMarksCardsDetailPageScenariosTargetCalculatorAndOfflinePreservation() {
         val dbName = "test-phase4-marks-ui.db"
         PortalSyncEnvironment.configureTestEnvironment(dbName) {
             error("Offline Phase 4 verification must not launch browser sync")
@@ -306,7 +306,7 @@ class Phase4MarksUiTest {
             assertNoLabel("Class avg 21")
             assertNoLabelContaining("CGPA")
 
-            // Open CS401 detail sheet: default 2 tests, hides CIE3/CIE4/A3/A4/Extra
+            // Open CS401 detail page: default 2 tests, hides CIE3/CIE4/A3/A4/Extra
             click("Synthetic Operating Systems")
             awaitLabel("Published final")
             awaitLabel("Components")
@@ -346,7 +346,7 @@ class Phase4MarksUiTest {
             // Reset restores defaults and closes cleanly
             click("Reset")
             awaitLabelContaining("84%")
-            click("Done")
+            click("Marks")
             awaitLabel("Final CIE by subject")
 
             // Open CS402: CIE3 has published score 0/30 -> visible by default and preserved as 0 / 30
@@ -360,7 +360,7 @@ class Phase4MarksUiTest {
             awaitLabelContaining("35.67 / 50")
             click("Best 2 of 3")
             awaitLabel("Target reached")
-            click("Done")
+            click("Marks")
             awaitLabel("Final CIE by subject")
 
             // Open CSL403 Lab: preserves / 40 max and Direct sum scenario
@@ -371,7 +371,7 @@ class Phase4MarksUiTest {
             awaitLabel("Viva")
             awaitLabel("Unavailable")
             awaitLabelContaining("Direct sum")
-            click("Done")
+            click("Marks")
             awaitLabel("Final CIE by subject")
 
             // Verify zero mutation to Room and offline reopen

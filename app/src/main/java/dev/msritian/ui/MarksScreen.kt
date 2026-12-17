@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,21 +12,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
@@ -51,9 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
-import dev.msritian.credits.MarksCourseCreditsAndEligibilityHook
-import dev.msritian.credits.MarksCreditsGpaEntryHook
-import dev.msritian.credits.normalizeCourseCode
 import dev.msritian.data.ApplicableMarksComponent
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.CourseType
@@ -84,39 +75,15 @@ private val StringMapSaver = Saver<MutableState<Map<String, String>>, List<Strin
 @Composable
 internal fun MarksSection(
     courses: List<CourseSnapshot>,
+    onSelectCourse: (String) -> Unit,
 ) {
-    val profileKey = courses.firstOrNull()?.course?.profileId.orEmpty()
-    val knownCourseCodes = remember(courses) {
-        courses.map { normalizeCourseCode(it.course.code) }.filter { it.isNotEmpty() }.toSet()
-    }
-    var selectedCourseId by rememberSaveable(profileKey) { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(courses) {
-        val currentId = selectedCourseId
-        if (currentId != null && courses.none { it.course.id == currentId }) {
-            selectedCourseId = null
-        }
-    }
-
-    val selectedSnapshot = selectedCourseId?.let { id ->
-        courses.firstOrNull { it.course.id == id }
-    }
-    if (selectedSnapshot != null) {
-        MarksCourseDetailSheet(
-            snapshot = selectedSnapshot,
-            knownCourseCodes = knownCourseCodes,
-            onDismiss = { selectedCourseId = null },
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         courses.forEach { snapshot ->
             MarksCompactCard(
                 snapshot = snapshot,
-                onClick = { selectedCourseId = snapshot.course.id },
+                onClick = { onSelectCourse(snapshot.course.id) },
             )
         }
-        MarksCreditsGpaEntryHook(courses = courses)
     }
 }
 
@@ -276,12 +243,11 @@ private fun FinalCieCircularGauge(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MarksCourseDetailSheet(
+internal fun MarksCourseDetailScreen(
     snapshot: CourseSnapshot,
-    knownCourseCodes: Set<String> = emptySet(),
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val course = snapshot.course
@@ -361,163 +327,138 @@ internal fun MarksCourseDetailSheet(
         targetCustomized ||
         hasActiveEstimateInput
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+    BackHandler(onBack = onBack)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TertiaryButton(
+            onClick = onBack,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            modifier = Modifier.testTag("marks_detail_back_button"),
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FlowRow(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = course.code,
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    if (course.type != CourseType.OTHER) {
-                        Surface(
-                            shape = MsritianTheme.shapes.badge,
-                            color = colors.highlight,
-                            contentColor = colors.text,
-                        ) {
-                            Text(
-                                text = course.type.label,
-                                style = MsritianTheme.typography.captionMedium,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                    course.sourceDate?.let { date ->
-                        Text(
-                            text = "Updated $date",
-                            style = MsritianTheme.typography.caption,
-                            color = colors.muted,
-                        )
-                    }
-                }
-                TertiaryButton(
-                    onClick = onDismiss,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("marks_detail_close"),
-                ) {
-                    Text("Done")
-                }
-            }
+            BackChevronGlyph(tint = colors.accent, modifier = Modifier.size(16.dp))
+            Text(AcademicsSection.MARKS.label, color = colors.accent, modifier = Modifier.padding(start = 6.dp))
+        }
+    }
 
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = course.code,
+            style = MsritianTheme.typography.captionMedium,
+            color = colors.muted,
+        )
+        if (course.type != CourseType.OTHER) {
+            Surface(
+                shape = MsritianTheme.shapes.badge,
+                color = colors.highlight,
+                contentColor = colors.text,
+            ) {
+                Text(
+                    text = course.type.label,
+                    style = MsritianTheme.typography.captionMedium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        course.sourceDate?.let { date ->
             Text(
-                text = course.name,
-                style = MsritianTheme.typography.title2,
-                color = colors.text,
-                modifier = Modifier.semantics { heading() },
-            )
-
-            // Published Final CIE Card
-            GroupedCard(
-                modifier = Modifier.testTag("marks_detail_final_card"),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FinalCieCircularGauge(
-                        finalCie = course.finalCie,
-                        maxCie = course.maxCie,
-                        size = 58.dp,
-                        strokeWidth = 5.dp,
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = "Published final",
-                            style = MsritianTheme.typography.captionMedium,
-                            color = colors.muted,
-                        )
-                        Text(
-                            text = when {
-                                course.finalCie != null -> score(course.finalCie, course.maxCie)
-                                course.maxCie != null -> "Pending / ${number(course.maxCie)}"
-                                else -> "Pending"
-                            },
-                            style = MsritianTheme.typography.numericHero,
-                            color = if (course.finalCie != null) colors.text else colors.muted,
-                            modifier = Modifier.testTag("marks_detail_final_value"),
-                        )
-                    }
-                }
-            }
-
-            // Applicable Components List
-            MarksComponentsCard(
-                components = visibleComponents,
-            )
-
-            // Interactive Target Calculator
-            MarksTargetCalculatorCard(
-                courseMaxCie = course.maxCie,
-                scenarios = scenarios,
-                isSingleTestLab = isSingleTestLab,
-                selectedScenario = effectiveScenario,
-                slots = calculatorSlots,
-                scenarioMax = scenarioMax,
-                targetInput = targetInput,
-                estimateInputs = estimateInputs,
-                evaluation = evaluation,
-                isModified = isModified,
-                onScenarioSelect = { scenario ->
-                    selectedScenario = scenario
-                },
-                onTargetChange = { value, customized ->
-                    targetInput = value
-                    targetCustomized = customized
-                },
-                onEstimateChange = { slotId, value ->
-                    estimateInputs = if (value.isEmpty()) {
-                        estimateInputs - slotId
-                    } else {
-                        estimateInputs + (slotId to value)
-                    }
-                },
-                onReset = {
-                    selectedScenario = initialScenario
-                    val resetMax = scenarioMaxScore(
-                        buildMarksCalculatorSlots(snapshot, initialScenario),
-                        initialScenario,
-                    )
-                    targetInput = if (resetMax > 0.0) number(defaultMarksTarget(resetMax)) else ""
-                    targetCustomized = false
-                    estimateInputs = emptyMap()
-                },
-            )
-
-            MarksCourseCreditsAndEligibilityHook(
-                snapshot = snapshot,
-                knownCourseCodes = knownCourseCodes,
+                text = "Updated $date",
+                style = MsritianTheme.typography.caption,
+                color = colors.muted,
             )
         }
     }
+
+    Text(
+        text = course.name,
+        style = MsritianTheme.typography.title2,
+        color = colors.text,
+        modifier = Modifier.semantics { heading() },
+    )
+
+    // Published Final CIE Card
+    GroupedCard(
+        modifier = Modifier.testTag("marks_detail_final_card"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FinalCieCircularGauge(
+                finalCie = course.finalCie,
+                maxCie = course.maxCie,
+                size = 58.dp,
+                strokeWidth = 5.dp,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "Published final",
+                    style = MsritianTheme.typography.captionMedium,
+                    color = colors.muted,
+                )
+                Text(
+                    text = when {
+                        course.finalCie != null -> score(course.finalCie, course.maxCie)
+                        course.maxCie != null -> "Pending / ${number(course.maxCie)}"
+                        else -> "Pending"
+                    },
+                    style = MsritianTheme.typography.numericHero,
+                    color = if (course.finalCie != null) colors.text else colors.muted,
+                    modifier = Modifier.testTag("marks_detail_final_value"),
+                )
+            }
+        }
+    }
+
+    // Applicable Components List
+    MarksComponentsCard(
+        components = visibleComponents,
+    )
+
+    // Interactive Target Calculator
+    MarksTargetCalculatorCard(
+        courseMaxCie = course.maxCie,
+        scenarios = scenarios,
+        isSingleTestLab = isSingleTestLab,
+        selectedScenario = effectiveScenario,
+        slots = calculatorSlots,
+        scenarioMax = scenarioMax,
+        targetInput = targetInput,
+        estimateInputs = estimateInputs,
+        evaluation = evaluation,
+        isModified = isModified,
+        onScenarioSelect = { scenario ->
+            selectedScenario = scenario
+        },
+        onTargetChange = { value, customized ->
+            targetInput = value
+            targetCustomized = customized
+        },
+        onEstimateChange = { slotId, value ->
+            estimateInputs = if (value.isEmpty()) {
+                estimateInputs - slotId
+            } else {
+                estimateInputs + (slotId to value)
+            }
+        },
+        onReset = {
+            selectedScenario = initialScenario
+            val resetMax = scenarioMaxScore(
+                buildMarksCalculatorSlots(snapshot, initialScenario),
+                initialScenario,
+            )
+            targetInput = if (resetMax > 0.0) number(defaultMarksTarget(resetMax)) else ""
+            targetCustomized = false
+            estimateInputs = emptyMap()
+        },
+    )
 }
 
 @Composable

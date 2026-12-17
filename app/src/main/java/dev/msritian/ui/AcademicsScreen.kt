@@ -60,10 +60,10 @@ internal enum class CoursesFilter(val label: String) {
     LAB("Lab"),
 }
 
-internal fun availableCoursesFilters(courses: List<CourseSnapshot>): List<CoursesFilter> = buildList {
+internal fun availableCoursesFilters(courses: List<CourseSnapshot>, target: Int = 85): List<CoursesFilter> = buildList {
     add(CoursesFilter.ALL)
     add(CoursesFilter.BELOW_TARGET)
-    add(CoursesFilter.BELOW_75)
+    if (target != 75) add(CoursesFilter.BELOW_75)
     if (courses.any { it.course.type == CourseType.THEORY }) {
         add(CoursesFilter.THEORY)
     }
@@ -204,7 +204,7 @@ internal fun AcademicsOverviewScreen(
     error: String?,
     section: AcademicsSection,
     filter: CoursesFilter,
-    homeAttendanceTarget: Int? = null,
+    homeAttendanceTarget: Int = 85,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
     onSectionChange: (AcademicsSection) -> Unit,
     onFilterChange: (CoursesFilter) -> Unit,
@@ -281,6 +281,7 @@ internal fun AcademicsOverviewScreen(
             onSelectCourse = onSelectCourse,
         )
         AcademicsSection.MARKS -> MarksSection(
+            onSelectCourse = onSelectCourse,
             courses = state.courses,
         )
     }
@@ -292,15 +293,19 @@ private fun CoursesSection(
     courses: List<CourseSnapshot>,
     partitions: List<CourseAttendancePartition>,
     filter: CoursesFilter,
-    homeAttendanceTarget: Int?,
+    homeAttendanceTarget: Int,
     onFilterChange: (CoursesFilter) -> Unit,
     onSelectCourse: (String) -> Unit,
 ) {
     val colors = MsritianTheme.colors
-    val availableFilters = remember(courses) { availableCoursesFilters(courses) }
-    val effectiveFilter = if (filter in availableFilters) filter else CoursesFilter.ALL
+    val availableFilters = remember(courses, homeAttendanceTarget) { availableCoursesFilters(courses, homeAttendanceTarget) }
+    val effectiveFilter = when {
+        filter in availableFilters -> filter
+        filter == CoursesFilter.BELOW_75 -> CoursesFilter.BELOW_TARGET
+        else -> CoursesFilter.ALL
+    }
     val filteredCourses = remember(courses, partitions, effectiveFilter, homeAttendanceTarget) {
-        if (effectiveFilter == CoursesFilter.BELOW_TARGET && homeAttendanceTarget != null) {
+        if (effectiveFilter == CoursesFilter.BELOW_TARGET) {
             val matchingIds = partitions.map { it.throughTodayCourse }
                 .filter { it.isBelowHomeTarget(homeAttendanceTarget) }.map { it.id }.toSet()
             courses.filter { it.course.id in matchingIds }
@@ -322,11 +327,7 @@ private fun CoursesSection(
             val selected = item == effectiveFilter
             val label = when (item) {
                 CoursesFilter.ALL -> stringResource(R.string.courses_filter_all)
-                CoursesFilter.BELOW_TARGET -> if (homeAttendanceTarget != null) {
-                    stringResource(R.string.home_below_target_filter, homeAttendanceTarget)
-                } else {
-                    stringResource(R.string.courses_filter_below_target)
-                }
+                CoursesFilter.BELOW_TARGET -> stringResource(R.string.home_below_target_filter, homeAttendanceTarget)
                 CoursesFilter.BELOW_75 -> stringResource(R.string.courses_filter_below_75)
                 CoursesFilter.THEORY -> stringResource(R.string.courses_filter_theory)
                 CoursesFilter.LAB -> stringResource(R.string.courses_filter_lab)
@@ -413,7 +414,7 @@ private fun CoursesSection(
                     advanceSlots = emptyList(),
                 )
                 CourseListRow(
-                    partition = partition,
+                    partition = partition.copy(throughTodayCourse = partition.throughTodayCourse.copy(threshold = homeAttendanceTarget.toDouble())),
                     onClick = { onSelectCourse(snapshot.course.id) },
                 )
             }

@@ -4,6 +4,15 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +76,7 @@ internal fun navigationLens(size: IntSize, density: Float, dark: Boolean): Rende
 }
 
 @Composable
-internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer, dark: Boolean) {
+internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean) {
     val colors = MaterialTheme.colorScheme
     var origin by remember { mutableStateOf(Offset.Zero) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
@@ -90,6 +99,27 @@ internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer, dark: Boolean) {
             .graphicsLayer { renderEffect = effect }
             .background(if (effect == null) colors.surface.copy(alpha = 0.88f) else colors.background),
     ) {
-        if (effect != null) translate(-origin.x, -origin.y) { drawLayer(backdrop) }
+        if (effect != null && backdrop != null) translate(-origin.x, -origin.y) { drawLayer(backdrop) }
     }
+}
+
+@Composable
+internal fun glassActionBorder(): BorderStroke {
+    val colors = MsritianTheme.colors
+    return BorderStroke(1.dp, Brush.linearGradient(listOf(
+        Color.White.copy(alpha = if (colors.isDark) .42f else .98f),
+        colors.text.copy(alpha = if (colors.isDark) .10f else .14f),
+        Color.White.copy(alpha = if (colors.isDark) .24f else .88f),
+    )))
+}
+
+@Composable
+internal fun Modifier.glassActionShape(): Modifier =
+    shadow(5.dp, CircleShape).border(glassActionBorder(), CircleShape)
+
+@Composable
+internal fun BoxScope.GlassActionFill(backdrop: GraphicsLayer? = null, tint: Color = MsritianTheme.colors.accentContainer) {
+    // Header controls are inside the recorded page. Sampling that layer here would recurse.
+    NavigationGlass(backdrop, MsritianTheme.colors.isDark)
+    Box(Modifier.matchParentSize().padding(3.dp).background(tint.copy(alpha = .56f), CircleShape))
 }

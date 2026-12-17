@@ -111,7 +111,7 @@
     <string name="home_overall_attendance_label">Overall attendance</string>
     <string name="home_choose_attendance_target">Choose attendance target</string>
     <string name="home_attendance_target_percent">%1$d%%</string>
-    <string name="home_below_target_filter">Below %1$d%%</string>
+    <string name="home_below_target_filter">Below target %1$d%%</string>
     <string name="home_classes_today_label">Classes today</string>
     <string name="home_calendar_today">Today</string>
     <string name="home_calendar_month_toggle">Month</string>
@@ -125,13 +125,12 @@
     <string name="academics_segment_courses">Courses</string>
     <string name="academics_segment_marks">Marks</string>
     <string name="courses_filter_all">All</string>
-    <string name="courses_filter_below_target">Below target</string>
     <string name="courses_filter_below_75">Below 75%</string>
     <string name="courses_filter_theory">Theory</string>
     <string name="courses_filter_lab">Lab</string>
     <string name="courses_empty_semester">No courses saved in this semester yet.</string>
     <string name="courses_empty_below_target_title">No courses below target</string>
-    <string name="courses_empty_below_target_body">All synced courses meet their attendance threshold.</string>
+    <string name="courses_empty_below_target_body">No recorded attendance is below your chosen target.</string>
     <string name="courses_empty_filter_title">No matching courses</string>
     <string name="courses_show_all_action">Show all courses</string>
 
@@ -161,7 +160,7 @@
     <string name="planner_reminder_channel_desc">Private reminders for timed deadlines, exams and study tasks</string>
     <string name="planner_reminder_public_text">Upcoming planner reminder</string>
     <string name="planner_reminder_action_done">Mark done</string>
-    <string name="planner_reminders_title">Reminder Notifications</string>
+    <string name="planner_reminders_title">To-do notifications</string>
     <string name="planner_reminders_state_on">On</string>
     <string name="planner_reminders_state_off">Off</string>
     <string name="planner_reminders_state_on_next">On, next %1$s</string>
@@ -179,7 +178,8 @@
     <string name="profile_branch_label">Branch</string>
     <string name="profile_section_label">Section</string>
     <string name="portal_entry_badge">Portal</string>
-    <string name="portal_entry_readonly_timetable">Synced from the portal · Read only</string>
     <string name="portal_entry_readonly_event">Synced from the portal Calendar of Events · Read only</string>
     <string name="portal_entry_close">Close</string>
+    <string name="sync_cooldown">Sync is available every 5 minutes. Try again in %1$d:%2$02d.</string>
+    <string name="sync_start_failed">Couldn’t start sync. Try again.</string>
 </resources>

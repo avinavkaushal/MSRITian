@@ -395,6 +395,10 @@ class PortalDashboardTest {
         )
     }
 
+    private fun advanceSyncWindow() {
+        PortalSyncEnvironment.setTestClock(Clock.offset(PortalSyncEnvironment.clock(), java.time.Duration.ofMinutes(5)))
+    }
+
     private fun pullToRefresh() {
         val metrics = app.resources.displayMetrics
         val start = SystemClock.uptimeMillis()
@@ -514,7 +518,7 @@ class PortalDashboardTest {
             assertNoLabel(semesterLabel)
             awaitLabel("Overall attendance")
             awaitLabel("100%")
-            awaitLabelContaining("1 of 3 courses")
+            assertNoLabel("Based on 1 of 3 courses")
             awaitLabelContaining("Below target")
             awaitLabel("Classes today")
             target.assertFrameBlocked()
@@ -531,12 +535,16 @@ class PortalDashboardTest {
             }
 
             val original = target
+            click("Sync semester")
+            runner.waitForIdleSync()
+            assertTrue(target === original)
             pullToRefresh()
             runner.waitForIdleSync()
             awaitLabel("Overall attendance")
             assertTrue(target === original)
             click("Academics")
             awaitLabel("Courses")
+            advanceSyncWindow()
             pullToRefresh()
             eventually { target !== original && target.closed }
             awaitLabel("Welcome back")
@@ -583,7 +591,7 @@ class PortalDashboardTest {
             awaitLabel("Fictional Systems")
 
             click("Planner")
-            awaitLabel("Agenda")
+            awaitLabel("To-do")
 
             click("Profile")
             awaitLabel("Mira Example")
@@ -602,6 +610,7 @@ class PortalDashboardTest {
             awaitLabel("Welcome back")
 
             fixture = SyntheticFixture.SEMESTER_CANCEL
+            advanceSyncWindow()
             click("Sync semester")
             click(app.getString(R.string.portal_sync_cancel_read))
             click(app.getString(R.string.portal_sync_return_dashboard))
@@ -992,6 +1001,7 @@ class PortalDashboardTest {
                     </div>
                 """.trimIndent(),
             )
+            advanceSyncWindow()
             click("Sync semester")
             awaitLabel("Welcome back")
             awaitLabel("Mira")
@@ -1012,6 +1022,7 @@ class PortalDashboardTest {
                 dayFuturePresent = futPresent,
                 dayFutureSecond = futSecond,
             )
+            advanceSyncWindow()
             click("Sync semester")
             eventually {
                 runBlocking { repo.courses(profileId).first() }
@@ -1035,6 +1046,7 @@ class PortalDashboardTest {
                     val path = PrivateCoursePolicy.SYNTHETIC_DASHBOARD_PATH
                     customRoutes = routes + (path to routes.getValue(path).lines().filterNot { it.contains("<td>CSL302</td>") }.joinToString("\n"))
                 }
+                advanceSyncWindow()
                 click("Sync semester")
                 awaitLabel(app.getString(R.string.portal_fail_unexpected_payload))
                 click(app.getString(R.string.portal_sync_return_dashboard))
@@ -1291,6 +1303,7 @@ class PortalDashboardTest {
 
             // Refresh / correction preserves manual timetable
             fixture = SyntheticFixture.SEMESTER_CORRECTION
+            advanceSyncWindow()
             click("Sync semester")
             eventually {
                 runBlocking {
@@ -1575,8 +1588,8 @@ class PortalDashboardTest {
             assertNoLabel(app.getString(R.string.portal_entry_badge))
             awaitLabel("ESB 204")
             click("ESB 204")
-            awaitLabel(app.getString(R.string.portal_entry_readonly_timetable))
-            click(app.getString(R.string.portal_entry_close))
+            awaitLabel(app.getString(R.string.smart_override_sheet_title))
+            click(app.getString(R.string.onboarding_cancel))
 
             val twoWeeksOutMonday = mondayThisWeek.plusWeeks(2)
             click(app.getString(R.string.home_calendar_month_toggle))
@@ -1593,7 +1606,7 @@ class PortalDashboardTest {
             click(app.getString(R.string.home_calendar_today))
 
             click("Planner")
-            awaitLabel("Agenda")
+            awaitLabel("To-do")
             assertNoLabel("Orientation")
             click("Week")
             awaitLabel("Orientation")
@@ -1607,8 +1620,8 @@ class PortalDashboardTest {
             awaitLabel("14:00 – 16:45 · BATCH 1 · LAB 101")
             // Tap read-only portal class
             click("09:00 – 10:50 · ESB 204")
-            awaitLabel(app.getString(R.string.portal_entry_readonly_timetable))
-            click(app.getString(R.string.portal_entry_close))
+            awaitLabel(app.getString(R.string.smart_override_sheet_title))
+            click(app.getString(R.string.onboarding_cancel))
 
             // Navigate to Week +2 (not fetched) -> must not repeat indefinitely!
             click(">")
@@ -1628,12 +1641,13 @@ class PortalDashboardTest {
 
             // Profile shows Branch CS & Section B
             click("Profile")
-            awaitLabel("CS Semester 3")
-            awaitLabel("B")
+            awaitLabel("CS · Semester 3")
+            awaitLabel("Section B")
 
             // Conflicting sync (Timetable SEM 04 vs Events 3rd SEMESTER) fails closed with conflict screen and preserves data
             includeConflictHeader = true
             click("Home")
+            advanceSyncWindow()
             click("Sync semester")
             awaitLabel(app.getString(R.string.portal_fail_semester_conflict))
             click(app.getString(R.string.portal_sync_return_dashboard))
@@ -1647,8 +1661,8 @@ class PortalDashboardTest {
             activity = launch()
             awaitLabel("Welcome back")
             click("Profile")
-            awaitLabel("CS Semester 3")
-            awaitLabel("B")
+            awaitLabel("CS · Semester 3")
+            awaitLabel("Section B")
             click("Planner")
             click("Week")
             awaitLabel("Orientation")

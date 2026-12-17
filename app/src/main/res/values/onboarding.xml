@@ -59,8 +59,6 @@
     <string name="planner_title">Planner</string>
 
     <string name="profile_title">Profile</string>
-    <string name="profile_usn_label">USN</string>
-    <string name="profile_semester_label">Semester</string>
     <string name="profile_semester_value">Semester %1$d</string>
     <string name="profile_last_sync_label">Last sync</string>
     <string name="profile_last_sync_never">Not synced yet</string>

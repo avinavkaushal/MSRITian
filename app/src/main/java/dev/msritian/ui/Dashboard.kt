@@ -1,7 +1,11 @@
 package dev.msritian.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.rotate
@@ -76,6 +80,7 @@ import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.openNotificationSettings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.Duration
 import java.time.Instant
@@ -174,10 +179,9 @@ fun Dashboard(
     val attendancePrefs = remember(context) {
         context.getSharedPreferences("home_display", Context.MODE_PRIVATE)
     }
-    var attendanceTarget by remember(attendancePrefs) {
+    var attendanceTarget by remember(attendancePrefs, state.account?.id) {
         mutableIntStateOf(attendancePrefs.getInt("attendance_target", 85).takeIf { it in 1..100 } ?: 85)
     }
-    var homeAttendanceTarget by rememberSaveable { mutableStateOf<Int?>(null) }
     var coursesFilter by rememberSaveable { mutableStateOf(CoursesFilter.ALL) }
     var selectedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -188,14 +192,18 @@ fun Dashboard(
     var pullRefreshing by remember { mutableStateOf(false) }
 
     val active = state.profile
+    val batchKey = "lab_batch_${active?.id}"
+    var labBatch by remember(batchKey, state.account?.id) { mutableStateOf(attendancePrefs.getString(batchKey, null)) }
+    var predictorOpen by rememberSaveable(active?.id, state.account?.id) { mutableStateOf(false) }
     var settingsOpen by rememberSaveable(state.account?.id) { mutableStateOf(false) }
     // Keep the underlying page offsets while a detail or account editor replaces the page.
     val coursesScroll = key(active?.id, state.account?.id) { rememberScrollState() }
+    val profileScroll = key(active?.id, state.account?.id) { rememberScrollState() }
     val settingsScroll = key(state.account?.id) { rememberScrollState() }
     var plannerView by rememberSaveable(active?.id) { mutableStateOf(PlannerView.AGENDA) }
     var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
     LaunchedEffect(tab) {
-        if (tab != Tab.PROFILE) settingsOpen = false
+        if (tab != Tab.PROFILE) { settingsOpen = false; predictorOpen = false }
         if (tab != Tab.PLANNER) {
             addingPlan = false
             plannerView = PlannerView.AGENDA
@@ -208,7 +216,6 @@ fun Dashboard(
             model.clearTimetableError()
             selectedCourseId = null
             focusedPlanId = null
-            homeAttendanceTarget = null
             coursesFilter = CoursesFilter.ALL
             academicsSection = AcademicsSection.COURSES
             showSemesterSwitcher = false
@@ -313,9 +320,14 @@ fun Dashboard(
         openNotificationSettings(context)
     }
 
+    val syncResources = androidx.compose.ui.platform.LocalResources.current
+    val syncScope = rememberCoroutineScope()
+    var launchingSync by remember { mutableStateOf(false) }
+    var cooldownToast by remember { mutableStateOf<Toast?>(null) }
     val syncLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        launchingSync = false
         pullRefreshing = false
         showAccountSetup = false
         editingPortalAccount = false
@@ -327,12 +339,37 @@ fun Dashboard(
         }
     }
 
-    fun launchPortalSync() {
-        model.clearError()
-        val intent = Intent(context, PortalSyncActivity::class.java)
-            .putExtra(PortalSyncActivity.EXTRA_DARK, dark)
-        runCatching { syncLauncher.launch(intent) }.onFailure {
-            pullRefreshing = false
+    fun launchPortalSync(accountId: String) {
+        if (launchingSync) return
+        launchingSync = true
+        syncScope.launch {
+            var launched = false
+            try {
+                val wait = model.remainingSyncWait(accountId)
+                if (wait > 0) {
+                    cooldownToast?.cancel()
+                    cooldownToast = Toast.makeText(
+                        context, syncResources.getString(R.string.sync_cooldown, wait / 60, wait % 60),
+                        Toast.LENGTH_SHORT,
+                    ).also { it.show() }
+                    editingPortalAccount = false
+                    showAccountSetup = false
+                    return@launch
+                }
+                model.clearError()
+                syncLauncher.launch(Intent(context, PortalSyncActivity::class.java)
+                    .putExtra(PortalSyncActivity.EXTRA_DARK, dark))
+                launched = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.sync_start_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                if (!launched) {
+                    launchingSync = false
+                    pullRefreshing = false
+                }
+            }
         }
     }
 
@@ -341,14 +378,15 @@ fun Dashboard(
             pullRefreshing = false
             return
         }
-        if (state.account == null) {
+        val account = state.account
+        if (account == null) {
             pullRefreshing = false
             model.clearError()
             showAccountSetup = true
             return
         }
         if (fromPull) pullRefreshing = true
-        launchPortalSync()
+        launchPortalSync(account.id)
     }
 
     BackHandler(
@@ -382,9 +420,9 @@ fun Dashboard(
                 storeError = error,
                 onClearError = model::clearError,
                 onSubmit = { usn, dob, verification, launchSync ->
-                    model.configureAccount(usn, dob, verification) {
+                    model.configureAccount(usn, dob, verification) { saved ->
                         if (launchSync) {
-                            launchPortalSync()
+                            launchPortalSync(saved.id)
                         } else {
                             editingPortalAccount = false
                             showAccountSetup = false
@@ -413,44 +451,30 @@ fun Dashboard(
         val backdrop = rememberGraphicsLayer()
         val editorRequest = timetableEditorRequest
         if (editorRequest != null && active != null) {
-            val portalEditEntry = (editorRequest as? TimetableEditorRequest.Edit)?.entry
-                ?.takeIf { it.source == EntrySource.PORTAL }
-            if (portalEditEntry != null) {
-                val course = state.courses.firstOrNull { it.course.id == portalEditEntry.courseId }?.course
-                PortalTimetableDetailSheet(
-                    entry = portalEditEntry,
-                    course = course,
-                    onDismiss = {
-                        model.clearTimetableError()
+            val timetableSaving by model.timetableSaving.collectAsStateWithLifecycle()
+            TimetableEditorSheet(
+                request = editorRequest,
+                profileId = active.id,
+                courses = state.courses.map { it.course },
+                existingEntries = state.timetable,
+                busy = timetableSaving,
+                storeError = timetableError,
+                onClearError = model::clearTimetableError,
+                onDismiss = {
+                    model.clearTimetableError()
+                    timetableEditorRequest = null
+                },
+                onSave = { entry ->
+                    model.saveTimetableEntry(active.id, entry) {
                         timetableEditorRequest = null
-                    },
-                )
-            } else {
-                val timetableSaving by model.timetableSaving.collectAsStateWithLifecycle()
-                TimetableEditorSheet(
-                    request = editorRequest,
-                    profileId = active.id,
-                    courses = state.courses.map { it.course },
-                    existingEntries = state.timetable,
-                    busy = timetableSaving,
-                    storeError = timetableError,
-                    onClearError = model::clearTimetableError,
-                    onDismiss = {
-                        model.clearTimetableError()
+                    }
+                },
+                onDelete = { entryId ->
+                    model.deleteTimetableEntry(active.id, entryId) {
                         timetableEditorRequest = null
-                    },
-                    onSave = { entry ->
-                        model.saveTimetableEntry(active.id, entry) {
-                            timetableEditorRequest = null
-                        }
-                    },
-                    onDelete = { entryId ->
-                        model.deleteTimetableEntry(active.id, entryId) {
-                            timetableEditorRequest = null
-                        }
-                    },
-                )
-            }
+                    }
+                },
+            )
         }
 
         if (showSemesterSwitcher && semesterHistory.isNotEmpty() && state.account != null) {
@@ -483,15 +507,15 @@ fun Dashboard(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
-                if (tab == Tab.PLANNER && active != null && !state.loadError &&
-                    plannerView == PlannerView.AGENDA) {
-                    FloatingActionButton(
-                        onClick = { model.clearError(); addingPlan = true },
-                        containerColor = MsritianTheme.colors.accent,
-                        contentColor = MsritianTheme.colors.onAccent,
-                        modifier = Modifier.testTag("planner_add_item"),
-                    ) {
-                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_plan_add), "Add item")
+                if (tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
+                    PlannerGlassAddButton(backdrop, plannerView) {
+                        if (plannerView == PlannerView.WEEK) {
+                            model.clearTimetableError()
+                            timetableEditorRequest = TimetableEditorRequest.Add(currentDate.dayOfWeek.value)
+                        } else {
+                            model.clearError()
+                            addingPlan = true
+                        }
                     }
                 }
             },
@@ -501,7 +525,7 @@ fun Dashboard(
                     if (nextTab == Tab.ACADEMICS && tab == Tab.ACADEMICS && selectedCourseId != null) {
                         selectedCourseId = null
                     }
-                    if (nextTab == Tab.PROFILE && tab == Tab.PROFILE) settingsOpen = false
+                    if (nextTab == Tab.PROFILE && tab == Tab.PROFILE) { settingsOpen = false; predictorOpen = false }
                     tab = nextTab
                 }
             },
@@ -517,12 +541,13 @@ fun Dashboard(
             }
 
             @Composable
-            fun PageScrollBody(detail: CourseSnapshot?) {
-                key(tab, detail?.course?.id, active?.id, state.account?.id, settingsOpen) {
+            fun PageScrollBody(detail: CourseSnapshot?, showingPredictor: Boolean, showingSettings: Boolean) {
+                key(tab, detail?.course?.id, active?.id, state.account?.id, showingSettings, showingPredictor) {
                     val scroll = when {
                         tab == Tab.ACADEMICS && detail == null ->
                             coursesScroll
-                        tab == Tab.PROFILE && settingsOpen -> settingsScroll
+                        showingSettings -> settingsScroll
+                        tab == Tab.PROFILE && !showingPredictor -> profileScroll
                         else -> rememberScrollState()
                     }
                     val swipe = when {
@@ -607,12 +632,8 @@ fun Dashboard(
                                                 timetableEditorRequest = TimetableEditorRequest.Edit(entry)
                                             },
                                             attendanceTarget = attendanceTarget,
-                                            onAttendanceTargetChange = { target ->
-                                                attendanceTarget = target
-                                                attendancePrefs.edit { putInt("attendance_target", target) }
-                                            },
-                                            onOpenBelowTargetCourses = { target ->
-                                                homeAttendanceTarget = target
+                                            labBatch = labBatch,
+                                            onOpenBelowTargetCourses = {
                                                 model.clearError()
                                                 academicsSection = AcademicsSection.COURSES
                                                 coursesFilter = CoursesFilter.BELOW_TARGET
@@ -630,9 +651,14 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.ACADEMICS -> {
-                                    if (detail != null) {
-                                        CourseDetailScreen(
+                                    if (detail != null && academicsSection == AcademicsSection.MARKS) {
+                                        MarksCourseDetailScreen(
                                             snapshot = detail,
+                                            onBack = { selectedCourseId = null },
+                                        )
+                                    } else if (detail != null) {
+                                        CourseDetailScreen(
+                                            snapshot = detail.copy(course = detail.course.copy(threshold = attendanceTarget.toDouble())),
                                             today = currentDate,
                                             onBack = { selectedCourseId = null },
                                         )
@@ -652,13 +678,10 @@ fun Dashboard(
                                             error = error,
                                             section = academicsSection,
                                             filter = coursesFilter,
-                                            homeAttendanceTarget = homeAttendanceTarget,
+                                            homeAttendanceTarget = attendanceTarget,
                                             today = currentDate,
                                             onSectionChange = { academicsSection = it },
-                                            onFilterChange = {
-                                                homeAttendanceTarget = null
-                                                coursesFilter = it
-                                            },
+                                            onFilterChange = { coursesFilter = it },
                                             onSelectCourse = { courseId ->
                                                 model.clearError()
                                                 selectedCourseId = courseId
@@ -703,8 +726,23 @@ fun Dashboard(
                                     )
                                 }
                                 Tab.PROFILE -> {
-                                    ProfileScreen(
-                                        settingsOpen = settingsOpen,
+                                    if (showingPredictor) {
+                                        dev.msritian.credits.CreditsGpaPage(state.courses) { predictorOpen = false }
+                                    } else ProfileScreen(
+                                        onPredict = { predictorOpen = true },
+                                        attendanceTarget = attendanceTarget,
+                                        labBatch = labBatch,
+                                        onTarget = {
+                                            attendanceTarget = it
+                                            attendancePrefs.edit { putInt("attendance_target", it) }
+                                            dev.msritian.widget.HomeWidgetManager.refresh(context)
+                                        },
+                                        onBatch = {
+                                            labBatch = it
+                                            attendancePrefs.edit { putString(batchKey, it) }
+                                            dev.msritian.widget.HomeWidgetManager.refresh(context)
+                                        },
+                                        settingsOpen = showingSettings,
                                         onSettingsChange = { settingsOpen = it },
                                         state = state,
                                         semesterHistory = semesterHistory,
@@ -737,58 +775,61 @@ fun Dashboard(
             }
 
             key(tab, active?.id, state.account?.id) {
-                val detail = selectedCourseSnapshot
-                val showingDetail = detail != null
-                val shift = remember { Animatable(0f) }
-                var previousDetail by remember { mutableStateOf(showingDetail) }
-                LaunchedEffect(showingDetail) {
-                    if (previousDetail != showingDetail) {
-                        previousDetail = showingDetail
-                        shift.snapTo(if (showingDetail) .04f else -.04f)
-                        shift.animateTo(0f, tween(105))
+                val destination = when (tab) {
+                    Tab.ACADEMICS -> selectedCourseSnapshot?.course?.id
+                    Tab.PROFILE -> when {
+                        settingsOpen -> "settings"
+                        predictorOpen && state.courses.isNotEmpty() -> "predictor"
+                        else -> null
                     }
+                    else -> null
                 }
                 Box(
-                    modifier = Modifier.fillMaxSize().graphicsLayer {
-                        translationX = shift.value * size.width
-                    }.drawWithContent {
+                    modifier = Modifier.fillMaxSize().drawWithContent {
                         backdrop.record { this@drawWithContent.drawContent() }
                         drawLayer(backdrop)
                     },
                 ) {
-                    if (pullEnabled && detail == null) {
-                        PullToRefreshBox(
-                            isRefreshing = pullRefreshing,
-                            onRefresh = { requestSync(fromPull = true) },
-                            state = pullState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("dashboard_pull_to_refresh")
-                                .semantics {
-                                    customActions = listOf(
-                                        CustomAccessibilityAction(label = syncActionLabel) {
-                                            requestSync(fromPull = false)
-                                            true
-                                        },
+                    DashboardPageTransition(destination) { page ->
+                        val showingPredictor = tab == Tab.PROFILE && page == "predictor"
+                        val showingSettings = tab == Tab.PROFILE && page == "settings"
+                        val detail = if (tab == Tab.ACADEMICS && page != null) {
+                            state.courses.firstOrNull { it.course.id == page }
+                        } else null
+                        if (pullEnabled && detail == null) {
+                            PullToRefreshBox(
+                                isRefreshing = pullRefreshing,
+                                onRefresh = { requestSync(fromPull = true) },
+                                state = pullState,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .testTag("dashboard_pull_to_refresh")
+                                    .semantics {
+                                        customActions = listOf(
+                                            CustomAccessibilityAction(label = syncActionLabel) {
+                                                requestSync(fromPull = false)
+                                                true
+                                            },
+                                        )
+                                    },
+                                indicator = {
+                                    PullToRefreshDefaults.Indicator(
+                                        state = pullState,
+                                        isRefreshing = pullRefreshing,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            .padding(top = insets.calculateTopPadding()),
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                 },
-                            indicator = {
-                                PullToRefreshDefaults.Indicator(
-                                    state = pullState,
-                                    isRefreshing = pullRefreshing,
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .padding(top = insets.calculateTopPadding()),
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            },
-                        ) {
-                            PageScrollBody(detail)
-                        }
-                    } else {
-                        Box(Modifier.fillMaxSize()) {
-                            PageScrollBody(detail)
+                            ) {
+                                PageScrollBody(detail, showingPredictor, showingSettings)
+                            }
+                        } else {
+                            Box(Modifier.fillMaxSize()) {
+                                PageScrollBody(detail, showingPredictor, showingSettings)
+                            }
                         }
                     }
                 }
@@ -797,8 +838,40 @@ fun Dashboard(
     }
 }
 
+// Keep the incoming and outgoing pages alive at their own scroll offsets.
+// The detail remains above the parent on both push and pop.
+@Composable
+internal fun DashboardPageTransition(destination: String?, content: @Composable (String?) -> Unit) {
+    AnimatedContent(
+        targetState = destination,
+        modifier = Modifier.fillMaxSize().clipToBounds(),
+        transitionSpec = {
+            val push = targetState != null
+            val motion = tween<androidx.compose.ui.unit.IntOffset>(
+                durationMillis = if (push) 350 else 310,
+                easing = CubicBezierEasing(.22f, .78f, .22f, 1f),
+            )
+            val enter = slideInHorizontally(motion) { if (push) it else -it / 4 }
+            val exit = slideOutHorizontally(motion) { if (push) -it / 4 else it }
+            (enter togetherWith exit).apply { targetContentZIndex = if (push) 1f else 0f }
+                .using(null)
+        },
+        label = "Dashboard page",
+    ) { page ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .testTag(if (page == null) "dashboard_parent" else "dashboard_detail")) {
+            content(page)
+        }
+    }
+}
+
 @Composable
 private fun ProfileScreen(
+    onPredict: () -> Unit,
+    attendanceTarget: Int,
+    labBatch: String?,
+    onTarget: (Int) -> Unit,
+    onBatch: (String?) -> Unit,
     settingsOpen: Boolean,
     onSettingsChange: (Boolean) -> Unit,
     state: DashboardState,
@@ -892,42 +965,33 @@ private fun ProfileScreen(
 
             GroupedListCard {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Text(
-                        text = displayName,
-                        style = MsritianTheme.typography.title2,
-                        color = colors.text,
-                        modifier = Modifier.testTag("profile_display_name"),
-                    )
+                    Text(displayName, style = MsritianTheme.typography.title2, color = colors.text,
+                        modifier = Modifier.testTag("profile_display_name"))
+                    if (syncedName != null) {
+                        Text(account.usn, style = MsritianTheme.typography.bodySecondary, color = colors.muted,
+                            modifier = Modifier.testTag("profile_usn_value"))
+                    }
                 }
-                if (syncedName != null) {
+                val program = listOfNotNull(
+                    state.profile?.branch?.trim()?.takeIf { it.isNotEmpty() }, semesterText,
+                ).joinToString(" · ")
+                val section = state.profile?.section?.takeIf { it.isNotBlank() }
+                if (program.isNotEmpty() || section != null) {
                     HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = stringResource(R.string.profile_usn_label),
-                        value = account.usn,
-                        valueModifier = Modifier.testTag("profile_usn_value"),
-                    )
-                }
-                val branch = state.profile?.branch?.trim()?.takeIf { it.isNotEmpty() }
-                if (branch != null || semesterText != null) {
-                    HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = stringResource(if (branch != null) R.string.profile_branch_label else R.string.profile_semester_label),
-                        value = listOfNotNull(branch, semesterText).joinToString(" "),
-                        valueModifier = Modifier.testTag("profile_branch_value"),
-                    )
-                }
-                state.profile?.section?.takeIf { it.isNotBlank() }?.let { section ->
-                    HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = stringResource(R.string.profile_section_label),
-                        value = section,
-                        valueModifier = Modifier.testTag("profile_section_value"),
-                    )
+                    FlowRow(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(program, style = MsritianTheme.typography.bodySecondary, color = colors.text,
+                            modifier = Modifier.testTag("profile_branch_value"))
+                        if (section != null) {
+                            Text("Section $section", style = MsritianTheme.typography.bodySecondary,
+                                color = colors.muted, modifier = Modifier.testTag("profile_section_value"))
+                        }
+                    }
                 }
                 HairlineDivider(startIndent = 16.dp)
                 ProfileDetailRow(
@@ -935,24 +999,9 @@ private fun ProfileScreen(
                     value = lastSyncText,
                     valueModifier = Modifier.testTag("profile_last_sync_value"),
                 )
-                state.portalSyncStatus?.let { sync ->
-                    fun summary(status: PortalSectionStatus, count: Int): String = when (status) {
-                        PortalSectionStatus.UNAVAILABLE -> if (count == 0) "Unavailable" else "$count saved · unavailable"
-                        PortalSectionStatus.PARTIAL -> "$count saved · partial"
-                        PortalSectionStatus.AVAILABLE -> "$count saved"
-                    }
-                    HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = "Timetable",
-                        value = summary(sync.timetableStatus, state.timetable.count { it.source == EntrySource.PORTAL }),
-                    )
-                    HairlineDivider(startIndent = 16.dp)
-                    ProfileDetailRow(
-                        label = "Events",
-                        value = summary(sync.eventsStatus, state.plans.count { it.source == EntrySource.PORTAL }),
-                    )
-                }
             }
+            dev.msritian.credits.ProfileGpa(state.profile?.id, state.courses.isNotEmpty(), onPredict)
+            ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch)
         }
         settingsOpen && state.accountLoadError -> {
             GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -992,9 +1041,8 @@ private fun ProfileScreen(
     }
 
     if (!settingsOpen) {
-        Text(
-            text = if (state.accountLoadError) stringResource(R.string.profile_locked_subtitle)
-                else "More profile features are coming soon.",
+        if (state.accountLoadError) Text(
+            text = stringResource(R.string.profile_locked_subtitle),
             style = MsritianTheme.typography.bodySecondary,
             color = colors.muted,
             textAlign = TextAlign.Center,

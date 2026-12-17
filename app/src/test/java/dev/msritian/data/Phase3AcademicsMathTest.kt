@@ -387,6 +387,10 @@ class Phase3AcademicsMathTest {
             listOf(CoursesFilter.ALL, CoursesFilter.BELOW_TARGET, CoursesFilter.BELOW_75),
             availableCoursesFilters(otherOnly),
         )
+        assertEquals(
+            listOf(CoursesFilter.ALL, CoursesFilter.BELOW_TARGET),
+            availableCoursesFilters(otherOnly, 75),
+        )
 
         val typed = listOf(
             CourseSnapshot(course("T1", CourseType.THEORY, 14, 6, 20, 70.0)),

@@ -46,6 +46,7 @@ internal sealed interface HomeWidgetSnapshot {
         val nextClassLabel: String?,
         val openPlansCount: Int,
         val hasSyncedSemester: Boolean,
+        val attendanceTarget: Int = 85,
     ) : HomeWidgetSnapshot
 }
 
@@ -79,6 +80,7 @@ internal fun buildHomeWidgetSnapshot(
     today: LocalDate,
     now: LocalDateTime,
     overrides: List<SmartTimetableOverride> = emptyList(),
+    attendanceTarget: Int = 85,
 ): HomeWidgetSnapshot {
     if (accountLockedOrError) return HomeWidgetSnapshot.DeviceLocked
     if (accountId == null) return HomeWidgetSnapshot.SignedOut
@@ -104,6 +106,7 @@ internal fun buildHomeWidgetSnapshot(
 
     val summary = computeOverallAttendanceSummary(scopedCourses, today)
     val throughTodayCourses = scopedCourses.map { it.partitionAttendance(today).throughTodayCourse }
+    val percentages = throughTodayCourses.mapNotNull { it.shownPercent?.takeIf(Double::isFinite) }
     val coursesById = throughTodayCourses.associateBy { it.id }
     val smartIndex = buildSmartTimetableIndex(
         entries = scopedTimetable,
@@ -129,10 +132,11 @@ internal fun buildHomeWidgetSnapshot(
 
     return HomeWidgetSnapshot.AcademicSummary(
         semester = active.semester,
+        attendanceTarget = attendanceTarget,
         overallPercent = summary.overallPercent,
         compatibleCourseCount = summary.compatibleCourseCount,
         totalCourseCount = summary.totalCourseCount,
-        belowTargetCount = summary.belowTargetCount,
+        belowTargetCount = percentages.takeIf { it.isNotEmpty() }?.count { it < attendanceTarget },
         todayClassCount = timeline.size,
         nextClassLabel = nextLabel,
         openPlansCount = scopedPlans.count { !it.completed && it.source != dev.msritian.data.EntrySource.PORTAL },
@@ -187,15 +191,14 @@ internal fun formatHomeWidgetDisplayModel(snapshot: HomeWidgetSnapshot): HomeWid
                 }
                 val attention = when (val below = snapshot.belowTargetCount) {
                     null -> null
-                    0 -> "All courses on target"
-                    1 -> "1 course below target"
-                    else -> "$below courses below target"
+                    0 -> "On target"
+                    else -> "$below below ${snapshot.attendanceTarget}%"
                 }
                 val secondary = listOfNotNull(coverage, attention).joinToString(" · ")
                 val scheduleText = snapshot.nextClassLabel
                     ?: if (snapshot.todayClassCount > 0) "${snapshot.todayClassCount} classes today" else "No timetable"
                 val plansText = when (snapshot.openPlansCount) {
-                    0 -> "0 open plans"
+                    0 -> "No open plans"
                     1 -> "1 open plan"
                     else -> "${snapshot.openPlansCount} open plans"
                 }

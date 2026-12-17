@@ -126,6 +126,13 @@ class Phase6PlannerUiTest {
         awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
     }
 
+    private fun actionBounds(label: String): Rect {
+        var action = awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+        while (!action.isClickable) action = checkNotNull(action.parent) { "$label has no click action" }
+        assertTrue("$label must be enabled", action.isEnabled)
+        return Rect().also(action::getBoundsInScreen)
+    }
+
     private fun awaitLabelContaining(substring: String) {
         awaitNode(substring) {
             it.text?.toString()?.contains(substring) == true ||
@@ -277,19 +284,18 @@ class Phase6PlannerUiTest {
             awaitLabel(app.getString(R.string.planner_title))
 
             // Add an untimed item and verify concise all-day in-app guidance + accessible touch targets at 1.6x font.
-            click("Add item")
+            click("Add To-do")
             awaitLabel("New item")
             awaitLabel(app.getString(R.string.planner_editor_untimed_note))
             setEditableField(0, "Read notes")
             click("Save item")
-            awaitLabel("Agenda")
+            awaitLabel("To-do")
             runner.uiAutomation.waitForIdle(350, 5000)
 
             // Compact hierarchy: the reminder bell sits beside Archive at the top,
             // not as a settings card below the agenda.
-            assertEquals("Reminder Notifications", app.getString(R.string.planner_reminders_title))
+            assertEquals("To-do notifications", app.getString(R.string.planner_reminders_title))
             val itemNode = awaitNode("agenda item") { !it.isEditable && it.text?.toString() == "Read notes" }
-            val addItemNode = awaitNode("add item") { it.contentDescription?.toString() == "Add item" }
             val archiveNode = awaitNode("archive") { it.contentDescription?.toString() == "Archive" }
             val archiveBounds = Rect().also(archiveNode::getBoundsInScreen)
             val switchNode = awaitReminderSwitch("planner reminder bell")
@@ -299,7 +305,7 @@ class Phase6PlannerUiTest {
                 switchNode.stateDescription?.toString(),
             )
             val itemBounds = Rect().also(itemNode::getBoundsInScreen)
-            val addBounds = Rect().also(addItemNode::getBoundsInScreen)
+            val addBounds = actionBounds("Add To-do")
             val switchBounds = Rect().also(switchNode::getBoundsInScreen)
             val density = app.resources.displayMetrics.density
             assertTrue("Agenda items must follow the top bell toggle", itemBounds.top > switchBounds.top)
@@ -309,6 +315,7 @@ class Phase6PlannerUiTest {
             )
             assertTrue("Add item must float below the header", addBounds.top > switchBounds.bottom)
             val minTouchPx = (48f * density).toInt() - 2
+            assertTrue("Agenda add target too small", minOf(addBounds.width(), addBounds.height()) >= minTouchPx)
             assertTrue("Bell touch target width < 48dp: ${switchBounds.width()} < $minTouchPx", switchBounds.width() >= minTouchPx)
             assertTrue("Bell touch target height < 48dp: ${switchBounds.height()} < $minTouchPx", switchBounds.height() >= minTouchPx)
             assertNoLabelContaining("Untimed stay in-app")
@@ -381,6 +388,18 @@ class Phase6PlannerUiTest {
             awaitReminderSwitch("planner reminder bell rescheduled") {
                 it.isChecked && it.stateDescription?.toString()?.contains("Today 11:00") == true
             }
+
+            fun selectorTop(): Int {
+                val node = awaitNode("Week selector") { it.text?.toString() == "Week" }
+                return Rect().also(node::getBoundsInScreen).top
+            }
+            val agendaTop = selectorTop()
+            click("Week")
+            val addClass = actionBounds("Add class")
+            assertEquals("Switching views must keep the selector in place", agendaTop, selectorTop())
+            assertTrue("Add class must float below the header", addClass.top > switchBounds.bottom)
+            assertTrue("Week add target too small", minOf(addClass.width(), addClass.height()) >= minTouchPx)
+            assertNoLabel("Add To-do")
 
             // Verify synced toggle state inside Profile -> Settings with title-only subtext-free row.
             click("Profile")

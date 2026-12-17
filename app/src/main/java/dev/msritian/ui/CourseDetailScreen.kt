@@ -58,7 +58,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
-import dev.msritian.credits.CourseCreditsAndEligibilityCard
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.AttendanceEligibilityReason
 import dev.msritian.data.AttendanceSlot
@@ -172,7 +171,6 @@ internal fun CourseDetailScreen(
 
     CourseSimulationsSection(partition = partition)
 
-    CourseCreditsAndEligibilityCard(snapshot = snapshot)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -183,13 +181,11 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
     val percent = course.shownPercent
     val band = remember(percent) { attendanceBenchmarkBand(percent) }
     val belowTarget = course.isBelowTarget()
-    val nearTarget = percent != null && !belowTarget && (percent - course.threshold < 3.0)
     val eligibility = partition.throughTodayEligibility
 
     val statusLabel = when {
         percent == null -> "Target ${number(course.threshold)}%"
         belowTarget -> "Below ${number(course.threshold)}% target"
-        nearTarget -> "Near ${number(course.threshold)}% target"
         else -> "Meets ${number(course.threshold)}% target"
     }
     val provenanceLabel = when {
@@ -944,38 +940,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         }
 
         when (baseline.mode) {
-            SimulationBaselineMode.COUNT_ESTIMATE -> {
-                val p = requireNotNull(baseline.present)
-                val c = requireNotNull(baseline.conducted)
-                val countPct = requireNotNull(baseline.countPercent)
-                val note = buildString {
-                    append("Count estimate · $p/$c (${number(countPct)}%)")
-                    if (baseline.reportedPercent != null) {
-                        append(" vs ${number(baseline.reportedPercent)}% portal")
-                    } else {
-                        append(" · equal weight")
-                    }
-                    if (baseline.hasPartialSlotHistory && baseline.advanceCount > 0) {
-                        append(" · includes ${baseline.advanceCount} in advance")
-                    } else if (baseline.advanceCount > 0) {
-                        append(" · ${baseline.advanceCount} advance excluded")
-                    }
-                }
-                Surface(
-                    shape = MsritianTheme.shapes.small,
-                    color = colors.warningContainer,
-                    contentColor = colors.onWarningContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("simulation_count_estimate_note"),
-                ) {
-                    Text(
-                        text = note,
-                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    )
-                }
-            }
+            SimulationBaselineMode.COUNT_ESTIMATE -> Unit
             SimulationBaselineMode.EXACT_COUNTS -> if (baseline.advanceCount > 0) {
                 Text(
                     text = "Uses ${baseline.present}/${baseline.conducted} elapsed · ${baseline.advanceCount} advance excluded",

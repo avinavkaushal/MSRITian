@@ -94,3 +94,15 @@ In progress. Compare offline Kotlin parsing with the existing reader for dashboa
 ### Restored v1.0.8 · UI work baseline
 
 Continue interface improvements on the sequential reader. Keep the speed experiment separate and pause live sync testing while connectivity remains unresolved.
+
+### v1.0.10 · Profile and student tools
+
+Profile owns published results, the grade predictor, attendance target and lab batch. Home and the responsive widget use the selected batch. Planner Week keeps all batches. Both Planner add controls use the navigation glass. Successful sync starts a five-minute account cooldown. Verify widget density and glass legibility on a physical launcher and compare estimates against the applicable grading scheme.
+
+### v1.0.11 · Dashboard refinements
+
+Move published results to Profile and open the predictor as a page. Simplify Home attendance, timetable actions and course filters. Keep Planner header geometry stable. Verify on the requested phone without emulator runs.
+
+### v1.0.12 · Phone review
+
+Participant approved v1.0.12 on the phone. Keep sequential sync and retire the v1.0.9 experiment. Sync timing, redundant reads and local processing are separate future work.
