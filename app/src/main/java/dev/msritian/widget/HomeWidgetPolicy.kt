@@ -1,7 +1,5 @@
 package dev.msritian.widget
 
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.PlanItem
 import dev.msritian.data.Profile
@@ -19,22 +17,10 @@ import dev.msritian.ui.visibleProfilesForAccount
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-internal object HomeWidgetPrefs {
-    fun detailsEnabledForAccount(accountId: String) =
-        booleanPreferencesKey("home_widget_details_enabled_$accountId")
-
-    fun isDetailsEnabled(prefs: Preferences, accountId: String?): Boolean {
-        if (accountId == null) return false
-        return prefs[detailsEnabledForAccount(accountId)] == true
-    }
-}
-
 internal sealed interface HomeWidgetSnapshot {
     data object SignedOut : HomeWidgetSnapshot
 
     data object DeviceLocked : HomeWidgetSnapshot
-
-    data object PrivateHidden : HomeWidgetSnapshot
 
     data class AcademicSummary(
         val semester: Int?,
@@ -64,14 +50,12 @@ internal data class HomeWidgetDisplayModel(
 )
 
 /**
- * Resolves the widget state strictly respecting active account isolation, signout, keystore lock
- * state, and opt-in home-screen privacy (personal academic details are hidden by default).
- * Never exposes student name, USN, DOB, or raw assessment scores.
+ * Resolves the widget state strictly respecting active account isolation, sign-out, and keystore
+ * lock state. Never exposes student name, USN, DOB, or raw assessment scores.
  */
 internal fun buildHomeWidgetSnapshot(
     accountId: String?,
     accountLockedOrError: Boolean,
-    detailsOptedIn: Boolean,
     profiles: List<Profile>,
     selectedProfileId: String?,
     courses: List<CourseSnapshot>,
@@ -84,7 +68,6 @@ internal fun buildHomeWidgetSnapshot(
 ): HomeWidgetSnapshot {
     if (accountLockedOrError) return HomeWidgetSnapshot.DeviceLocked
     if (accountId == null) return HomeWidgetSnapshot.SignedOut
-    if (!detailsOptedIn) return HomeWidgetSnapshot.PrivateHidden
 
     val visible = visibleProfilesForAccount(profiles, accountId)
     val active = activeProfileForAccount(visible, selectedProfileId)
@@ -160,14 +143,6 @@ internal fun formatHomeWidgetDisplayModel(snapshot: HomeWidgetSnapshot): HomeWid
             primaryText = "Details hidden",
             secondaryText = "Unlock your device and open MSRITian.",
             footerText = "Protected by device lock",
-            showPrivacyNotice = true,
-        )
-        HomeWidgetSnapshot.PrivateHidden -> HomeWidgetDisplayModel(
-            headerLabel = "MSRITian",
-            badgeText = "Private",
-            primaryText = "Summary hidden",
-            secondaryText = "Attendance and classes are private.",
-            footerText = "Profile → Settings → Home widget",
             showPrivacyNotice = true,
         )
         is HomeWidgetSnapshot.AcademicSummary -> {

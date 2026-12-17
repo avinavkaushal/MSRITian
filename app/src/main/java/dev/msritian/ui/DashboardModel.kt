@@ -32,7 +32,6 @@ import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.ensureReminderNotificationChannel
 import dev.msritian.sync.DemoPortal
 import dev.msritian.widget.HomeWidgetManager
-import dev.msritian.widget.HomeWidgetPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -49,6 +48,8 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 internal val Context.prodDashboardPreferences: DataStore<Preferences> by preferencesDataStore("dashboard")
 private val activeProfile = stringPreferencesKey("active_profile")
@@ -59,7 +60,35 @@ private fun lastPortalSyncKey(accountId: String) = longPreferencesKey("last_port
 data class DemoSyncState(val connected: Boolean = false, val reading: Boolean = false,
     val message: String = "", val committing: Boolean = false)
 
+private const val APPEARANCE_CACHE_PREFS = "dashboard_appearance"
+private const val APPEARANCE_CACHE_KEY = "theme"
+
 enum class Appearance(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
+
+internal fun parseAppearance(raw: String?): Appearance =
+    Appearance.entries.firstOrNull { it.name == raw } ?: Appearance.SYSTEM
+
+internal fun parseCachedAppearance(raw: String?): Appearance? =
+    raw?.let { value -> Appearance.entries.firstOrNull { it.name == value } }
+
+internal fun resolveDarkTheme(appearance: Appearance, systemDark: Boolean): Boolean = when (appearance) {
+    Appearance.SYSTEM -> systemDark
+    Appearance.LIGHT -> false
+    Appearance.DARK -> true
+}
+
+internal fun readPersistedAppearanceCache(context: Context): Appearance? =
+    parseCachedAppearance(
+        context.getSharedPreferences(APPEARANCE_CACHE_PREFS, Context.MODE_PRIVATE)
+            .getString(APPEARANCE_CACHE_KEY, null),
+    )
+
+internal fun writePersistedAppearanceCache(context: Context, appearance: Appearance) {
+    context.getSharedPreferences(APPEARANCE_CACHE_PREFS, Context.MODE_PRIVATE)
+        .edit()
+        .putString(APPEARANCE_CACHE_KEY, appearance.name)
+        .apply()
+}
 
 // Intentionally not a data class; credentials must never appear in toString().
 class AccountSummary internal constructor(
@@ -99,6 +128,7 @@ private data class CombinedPrefState(
     val accountState: AccountLoadState,
     val notificationStatus: SystemNotificationStatus,
     val deniedHint: Boolean,
+    val appearance: Appearance,
 )
 
 data class PlannerReminderUiState(
@@ -324,11 +354,34 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     private val _accountState = MutableStateFlow(AccountLoadState())
     private val _systemNotificationStatus = MutableStateFlow(checkSystemNotificationStatus(application))
     private val _reminderDeniedHint = MutableStateFlow(false)
+    private val appearanceWriteCount = AtomicLong(0)
+    private val pendingAppearanceWrites = AtomicInteger(0)
+    private val initialAppearance = PortalSyncEnvironment.cachedAppearance(application)
+    private val _appearance = MutableStateFlow(initialAppearance ?: Appearance.SYSTEM)
+    val appearance: StateFlow<Appearance> = _appearance.asStateFlow()
     @Volatile private var enableRemindersOnSettingsReturn = false
 
     init {
         dev.msritian.history.AcademicChangeManager.attachContext(application)
         reloadAccount()
+        viewModelScope.launch {
+            var isFirstEmission = true
+            prefs
+                .map { parseAppearance(it[theme]) }
+                .distinctUntilChanged()
+                .collect { persisted ->
+                    val shouldApply = if (isFirstEmission) {
+                        isFirstEmission = false
+                        appearanceWriteCount.get() == 0L
+                    } else {
+                        pendingAppearanceWrites.get() == 0
+                    }
+                    if (shouldApply) {
+                        PortalSyncEnvironment.cacheAppearance(getApplication(), persisted)
+                        _appearance.value = persisted
+                    }
+                }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -359,10 +412,11 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             _accountState,
             _systemNotificationStatus,
             _reminderDeniedHint,
-        ) { prefValues, accountState, notificationStatus, deniedHint ->
-            CombinedPrefState(prefValues, accountState, notificationStatus, deniedHint)
+            _appearance,
+        ) { prefValues, accountState, notificationStatus, deniedHint, currentAppearance ->
+            CombinedPrefState(prefValues, accountState, notificationStatus, deniedHint, currentAppearance)
         },
-    ) { data, (prefValues, accountState, notificationStatus, deniedHint) ->
+    ) { data, (prefValues, accountState, notificationStatus, deniedHint, currentAppearance) ->
         val account = accountState.summary
         val accountId = account?.id
         val scopedProfiles = if (accountId == null) {
@@ -378,7 +432,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
         val scopedCourses = if (scopedActive != null) data.courses else emptyList()
         val scopedTimetable = if (scopedActive != null) data.timetable else emptyList()
-        val appearance = Appearance.entries.firstOrNull { it.name == prefValues[theme] } ?: Appearance.SYSTEM
+        val appearance = currentAppearance
         val recordedSync = accountId?.let { prefValues[lastPortalSyncKey(it)] }
         val remindersOptedIn = accountId != null && prefValues[PlannerReminderPrefs.enabledForAccount(accountId)] == true
         val remindersActive = remindersOptedIn && notificationStatus.canPost
@@ -413,8 +467,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             plannerReminders = reminderState,
         )
     }.catch {
-        emit(DashboardState(loadError = true, accountLoaded = true))
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardState())
+        emit(DashboardState(appearance = _appearance.value, loadError = true, accountLoaded = true))
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        DashboardState(appearance = initialAppearance ?: Appearance.SYSTEM),
+    )
 
     val semesterHistory: StateFlow<List<SemesterHistorySummary>> = observeAccountSemesterHistory(
         database = sharedDatabase(getApplication()),
@@ -424,15 +482,6 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     ).catch {
         emit(emptyList())
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val widgetDetailsEnabled: StateFlow<Boolean> = combine(
-        prefs,
-        _accountState.map { if (it.loadError) null else it.summary?.id }.distinctUntilChanged(),
-    ) { prefValues, accountId ->
-        HomeWidgetPrefs.isDetailsEnabled(prefValues, accountId)
-    }.catch {
-        emit(false)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _busy = MutableStateFlow(false)
     val busy = _busy.asStateFlow()
@@ -480,7 +529,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                         store.edit { it[PlannerReminderPrefs.activeAccountId] = activeAccountId }
                         if (currentStored != null) {
                             PlannerReminderManager.onAccountChanged(getApplication())
-                            HomeWidgetManager.onSignedOut(getApplication(), currentStored)
+                            HomeWidgetManager.onSignedOut(getApplication())
                         } else {
                             PlannerReminderManager.reconcile(getApplication())
                             HomeWidgetManager.refresh(getApplication())
@@ -491,7 +540,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     }
                 } else if (currentStored != null) {
                     PlannerReminderManager.onSignedOut(getApplication())
-                    HomeWidgetManager.onSignedOut(getApplication(), currentStored)
+                    HomeWidgetManager.onSignedOut(getApplication())
                 } else {
                     HomeWidgetManager.refresh(getApplication())
                 }
@@ -550,7 +599,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     _reminderDeniedHint.value = false
                     enableRemindersOnSettingsReturn = false
                     PlannerReminderManager.onAccountChanged(getApplication())
-                    HomeWidgetManager.onSignedOut(getApplication(), previousAccountId)
+                    HomeWidgetManager.onSignedOut(getApplication())
                 } else {
                     PlannerReminderManager.reconcile(getApplication())
                     HomeWidgetManager.refresh(getApplication())
@@ -582,7 +631,6 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             try {
                 val app = getApplication<Application>()
-                val previousAccountId = _accountState.value.summary?.id
                 enableRemindersOnSettingsReturn = false
                 _reminderDeniedHint.value = false
                 PlannerReminderManager.onSignedOut(app)
@@ -599,7 +647,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     prefs.remove(onboardingDismissedKey)
                     prefs.remove(PlannerReminderPrefs.activeAccountId)
                 }
-                HomeWidgetManager.onSignedOut(app, previousAccountId)
+                HomeWidgetManager.onSignedOut(app)
                 done()
             } catch (e: CancellationException) {
                 throw e
@@ -725,22 +773,6 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 _error.value = "Could not switch semesters. Try again."
             } finally {
                 _busy.value = false
-            }
-        }
-    }
-
-    internal fun setHomeWidgetDetailsEnabled(enabled: Boolean) {
-        val accountId = _accountState.value.takeUnless { it.loadError }?.summary?.id ?: return
-        viewModelScope.launch {
-            runCatching {
-                store.edit { prefs ->
-                    if (enabled) {
-                        prefs[HomeWidgetPrefs.detailsEnabledForAccount(accountId)] = true
-                    } else {
-                        prefs.remove(HomeWidgetPrefs.detailsEnabledForAccount(accountId))
-                    }
-                }
-                HomeWidgetManager.refreshNow(getApplication())
             }
         }
     }
@@ -908,8 +940,18 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun chooseAppearance(value: Appearance) = write(saving = null) {
-        store.edit { it[theme] = value.name }
+    fun chooseAppearance(value: Appearance) {
+        appearanceWriteCount.incrementAndGet()
+        pendingAppearanceWrites.incrementAndGet()
+        _appearance.value = value
+        PortalSyncEnvironment.cacheAppearance(getApplication(), value)
+        write(saving = null) {
+            try {
+                store.edit { it[theme] = value.name }
+            } finally {
+                pendingAppearanceWrites.decrementAndGet()
+            }
+        }
     }
 
     fun saveCourse(creating: Boolean, done: () -> Unit, build: () -> Course) = write(done) {

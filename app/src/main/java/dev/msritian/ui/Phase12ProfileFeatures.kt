@@ -70,7 +70,6 @@ import dev.msritian.data.rememberSmartTimetableOverrides
 import dev.msritian.export.PdfExportSummary
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.widget.HomeWidgetManager
-import dev.msritian.widget.HomeWidgetSnapshot
 import dev.msritian.widget.buildHomeWidgetSnapshot
 import dev.msritian.widget.formatHomeWidgetDisplayModel
 import java.time.LocalDate
@@ -275,9 +274,7 @@ internal fun SemesterSwitcherSheet(
 internal fun Phase12ToolsSection(
     state: DashboardState,
     semesterHistory: List<SemesterHistorySummary>,
-    widgetDetailsEnabled: Boolean,
     busy: Boolean,
-    onToggleWidgetDetails: (Boolean) -> Unit,
     onExportBackup: (Uri, CharArray, (Result<BackupExportSummary>) -> Unit) -> Unit,
     onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
@@ -291,10 +288,7 @@ internal fun Phase12ToolsSection(
     GroupedListCard {
         GroupedRow(
             title = stringResource(R.string.profile_widget_row_title),
-            subtitle = stringResource(
-                if (widgetDetailsEnabled) R.string.profile_widget_state_visible
-                else R.string.profile_widget_state_private,
-            ),
+            subtitle = stringResource(R.string.profile_widget_state_visible),
             onClick = { showWidgetSheet = true },
             enabled = !busy,
             role = Role.Button,
@@ -353,9 +347,7 @@ internal fun Phase12ToolsSection(
     if (showWidgetSheet) {
         HomeWidgetConfigSheet(
             state = state,
-            widgetDetailsEnabled = widgetDetailsEnabled,
             busy = busy,
-            onToggleWidgetDetails = onToggleWidgetDetails,
             onDismiss = { showWidgetSheet = false },
         )
     }
@@ -383,20 +375,17 @@ internal fun Phase12ToolsSection(
 @Composable
 private fun HomeWidgetConfigSheet(
     state: DashboardState,
-    widgetDetailsEnabled: Boolean,
     busy: Boolean,
-    onToggleWidgetDetails: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val colors = MsritianTheme.colors
     val clock = PortalSyncEnvironment.clock()
     val smartOverrides = rememberSmartTimetableOverrides(state.profile?.id)
-    val previewSnapshot = remember(state, widgetDetailsEnabled, smartOverrides) {
+    val previewSnapshot = remember(state, smartOverrides) {
         buildHomeWidgetSnapshot(
             accountId = state.account?.id,
             accountLockedOrError = state.accountLoadError,
-            detailsOptedIn = widgetDetailsEnabled,
             profiles = state.profiles,
             selectedProfileId = state.profile?.id,
             courses = state.courses,
@@ -444,42 +433,6 @@ private fun HomeWidgetConfigSheet(
                 )
                 TertiaryButton(onClick = onDismiss) {
                     Text(stringResource(R.string.portal_entry_close))
-                }
-            }
-
-            GroupedCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                        .clip(MsritianTheme.shapes.small)
-                        .toggleable(
-                            interactionSource = null,
-                            indication = null,
-                            value = widgetDetailsEnabled,
-                            enabled = !busy,
-                            role = Role.Switch,
-                            onValueChange = onToggleWidgetDetails,
-                        )
-                        .testTag("widget_privacy_switch")
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    InfoLabel(stringResource(R.string.widget_sheet_privacy_title),
-                        stringResource(R.string.widget_sheet_privacy_body), Modifier.weight(1f))
-                    Switch(
-                        checked = widgetDetailsEnabled,
-                        onCheckedChange = null,
-                        enabled = !busy,
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.accent,
-                            uncheckedThumbColor = colors.muted,
-                            uncheckedTrackColor = colors.controls,
-                            uncheckedBorderColor = colors.input,
-                        ),
-                    )
                 }
             }
 

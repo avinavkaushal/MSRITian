@@ -148,16 +148,15 @@ fun Dashboard(
     onConsumePlannerTap: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val earlyAppearance by model.appearance.collectAsStateWithLifecycle()
     val semesterHistory by model.semesterHistory.collectAsStateWithLifecycle()
-    val widgetDetailsEnabled by model.widgetDetailsEnabled.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
     val timetableError by model.timetableError.collectAsStateWithLifecycle()
-    val dark = when (state.appearance) {
-        Appearance.SYSTEM -> isSystemInDarkTheme()
-        Appearance.LIGHT -> false
-        Appearance.DARK -> true
-    }
+    val dark = resolveDarkTheme(
+        if (state.loaded) state.appearance else earlyAppearance,
+        isSystemInDarkTheme(),
+    )
     LaunchedEffect(dark) { systemBars(dark) }
 
     val context = LocalContext.current
@@ -399,15 +398,7 @@ fun Dashboard(
 
     DashboardTheme(dark) {
         if (!state.loaded || !state.accountLoaded) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
-                    .safeDrawingPadding()
-                    .padding(20.dp),
-            ) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
+            HomeSkeleton()
             return@DashboardTheme
         }
 
@@ -746,14 +737,12 @@ fun Dashboard(
                                         onSettingsChange = { settingsOpen = it },
                                         state = state,
                                         semesterHistory = semesterHistory,
-                                        widgetDetailsEnabled = widgetDetailsEnabled,
                                         busy = busy,
                                         error = error,
                                         onAppearance = model::chooseAppearance,
                                         onToggleReminders = ::handleToggleReminders,
                                         onOpenNotificationSettings = ::handleOpenNotificationSettings,
                                         onDismissReminderHint = model::dismissReminderDeniedHint,
-                                        onToggleWidgetDetails = model::setHomeWidgetDetailsEnabled,
                                         onExportBackup = model::exportEncryptedBackup,
                                         onRestoreBackup = model::restoreEncryptedBackup,
                                         onExportPdf = model::exportSemesterPdf,
@@ -876,14 +865,12 @@ private fun ProfileScreen(
     onSettingsChange: (Boolean) -> Unit,
     state: DashboardState,
     semesterHistory: List<SemesterHistorySummary>,
-    widgetDetailsEnabled: Boolean,
     busy: Boolean,
     error: String?,
     onAppearance: (Appearance) -> Unit,
     onToggleReminders: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onDismissReminderHint: () -> Unit,
-    onToggleWidgetDetails: (Boolean) -> Unit,
     onExportBackup: (Uri, CharArray, (Result<BackupExportSummary>) -> Unit) -> Unit,
     onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
@@ -1078,9 +1065,7 @@ private fun ProfileScreen(
         Phase12ToolsSection(
             state = state,
             semesterHistory = semesterHistory,
-            widgetDetailsEnabled = widgetDetailsEnabled,
             busy = busy,
-            onToggleWidgetDetails = onToggleWidgetDetails,
             onExportBackup = onExportBackup,
             onRestoreBackup = onRestoreBackup,
             onExportPdf = onExportPdf,

@@ -1,10 +1,10 @@
 <resources>
     <string name="widget_name">MSRITian summary</string>
-    <string name="widget_description">Shows your attendance and today\'s schedule when you opt in. Hidden by default.</string>
-    <string name="widget_default_badge">Private</string>
-    <string name="widget_default_primary">Summary hidden</string>
-    <string name="widget_default_secondary">Attendance and classes are private.</string>
-    <string name="widget_default_footer">Profile → Settings → Home widget</string>
+    <string name="widget_description">Shows your attendance, today\'s schedule, and open plans.</string>
+    <string name="widget_default_badge">Summary</string>
+    <string name="widget_default_primary">Attendance</string>
+    <string name="widget_default_secondary">Attendance &amp; schedule</string>
+    <string name="widget_default_footer">Open MSRITian</string>
     <string name="widget_refresh_desc">Refresh widget display</string>
 
     <string name="semester_history_title">Semester history</string>
@@ -18,7 +18,6 @@
 
     <string name="profile_tools_title">Widget, backup &amp; export</string>
     <string name="profile_widget_row_title">Home widget</string>
-    <string name="profile_widget_state_private">Private · details hidden</string>
     <string name="profile_widget_state_visible">Attendance &amp; schedule visible</string>
     <string name="profile_backup_row_title">Local backup &amp; restore</string>
     <string name="profile_backup_row_subtitle">Encrypted file · passphrase protected</string>
@@ -26,8 +25,6 @@
     <string name="profile_pdf_row_subtitle">Attendance &amp; CIE summary for Semester %1$d</string>
 
     <string name="widget_sheet_title">Home screen widget</string>
-    <string name="widget_sheet_privacy_title">Show summary on widget</string>
-    <string name="widget_sheet_privacy_body">Show attendance, semester and classes on your home screen. Student name, USN, DOB, and marks never appear on the widget. Signing out hides widget details again.</string>
     <string name="widget_sheet_preview_label">Widget preview</string>
     <string name="widget_sheet_pin_action">Add widget to home screen</string>
     <string name="widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian summary.</string>

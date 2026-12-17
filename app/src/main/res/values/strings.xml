@@ -108,6 +108,7 @@
     <string name="portal_recover_semester_conflict">The portal pages showed conflicting semester, branch, or section details. Saved records are unchanged. Open your current dashboard and tap Try again.</string>
     <string name="portal_recover_timeout">The portal took too long to respond. Check your connection and tap Try again in a moment. Saved records are unchanged.</string>
 
+    <string name="home_loading_accessibility">Loading dashboard</string>
     <string name="home_overall_attendance_label">Overall attendance</string>
     <string name="home_choose_attendance_target">Choose attendance target</string>
     <string name="home_attendance_target_percent">%1$d%%</string>

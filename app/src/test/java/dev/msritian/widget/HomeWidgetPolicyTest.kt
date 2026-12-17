@@ -38,13 +38,12 @@ class HomeWidgetPolicyTest {
     )
 
     @Test
-    fun lockSignoutAndDefaultPrivacyHideAllAcademicDetails() {
+    fun lockAndSignoutHideAllAcademicDetails() {
         val profile = portalProfile(accountA, 4)
 
         val locked = buildHomeWidgetSnapshot(
             accountId = accountA,
             accountLockedOrError = true,
-            detailsOptedIn = true,
             profiles = listOf(profile),
             selectedProfileId = profile.id,
             courses = emptyList(),
@@ -54,12 +53,13 @@ class HomeWidgetPolicyTest {
             now = morning,
         )
         assertEquals(HomeWidgetSnapshot.DeviceLocked, locked)
-        assertTrue(formatHomeWidgetDisplayModel(locked).showPrivacyNotice)
+        val lockedDisplay = formatHomeWidgetDisplayModel(locked)
+        assertTrue(lockedDisplay.showPrivacyNotice)
+        assertFalse(lockedDisplay.secondaryText.contains("PrivateName"))
 
         val signedOut = buildHomeWidgetSnapshot(
             accountId = null,
             accountLockedOrError = false,
-            detailsOptedIn = true,
             profiles = listOf(profile),
             selectedProfileId = profile.id,
             courses = emptyList(),
@@ -70,23 +70,6 @@ class HomeWidgetPolicyTest {
         )
         assertEquals(HomeWidgetSnapshot.SignedOut, signedOut)
         assertTrue(formatHomeWidgetDisplayModel(signedOut).showPrivacyNotice)
-
-        val hidden = buildHomeWidgetSnapshot(
-            accountId = accountA,
-            accountLockedOrError = false,
-            detailsOptedIn = false,
-            profiles = listOf(profile),
-            selectedProfileId = profile.id,
-            courses = emptyList(),
-            timetable = emptyList(),
-            plans = emptyList(),
-            today = monday,
-            now = morning,
-        )
-        assertEquals(HomeWidgetSnapshot.PrivateHidden, hidden)
-        val hiddenDisplay = formatHomeWidgetDisplayModel(hidden)
-        assertTrue(hiddenDisplay.showPrivacyNotice)
-        assertFalse(hiddenDisplay.secondaryText.contains("PrivateName"))
     }
 
     @Test
@@ -139,7 +122,6 @@ class HomeWidgetPolicyTest {
         val base = buildHomeWidgetSnapshot(
             accountId = accountA,
             accountLockedOrError = false,
-            detailsOptedIn = true,
             profiles = listOf(foreign, demo, profile),
             selectedProfileId = foreign.id, // foreign profile must not be selected
             courses = listOf(snapshot),
@@ -178,7 +160,6 @@ class HomeWidgetPolicyTest {
         val onHoliday = buildHomeWidgetSnapshot(
             accountId = accountA,
             accountLockedOrError = false,
-            detailsOptedIn = true,
             profiles = listOf(profile),
             selectedProfileId = profile.id,
             courses = listOf(snapshot),
@@ -205,7 +186,6 @@ class HomeWidgetPolicyTest {
         val cancelled = buildHomeWidgetSnapshot(
             accountId = accountA,
             accountLockedOrError = false,
-            detailsOptedIn = true,
             profiles = listOf(profile),
             selectedProfileId = profile.id,
             courses = listOf(snapshot),

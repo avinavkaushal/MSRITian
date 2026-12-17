@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
+import dev.msritian.ui.Appearance
 import dev.msritian.ui.prodDashboardPreferences
+import dev.msritian.ui.readPersistedAppearanceCache
+import dev.msritian.ui.writePersistedAppearanceCache
 import java.time.Clock
 import java.time.LocalDate
 
@@ -26,10 +29,24 @@ internal object PortalSyncEnvironment {
     @Volatile
     private var testRecognizer: SecurityCodeRecognizer? = null
 
+    @Volatile
+    private var testAppearance: Appearance? = null
+
     fun databaseName(): String = testDbName ?: "academic.db"
 
     fun preferences(context: Context): DataStore<Preferences> =
         if (useTestPreferences) context.testDashboardPreferences else context.prodDashboardPreferences
+
+    fun cachedAppearance(context: Context): Appearance? =
+        if (useTestPreferences) testAppearance else readPersistedAppearanceCache(context)
+
+    fun cacheAppearance(context: Context, appearance: Appearance) {
+        if (useTestPreferences) {
+            testAppearance = appearance
+        } else {
+            writePersistedAppearanceCache(context, appearance)
+        }
+    }
 
     fun createSessionTarget(): PortalBridgePolicy.SessionTarget =
         testTargetFactory?.invoke() ?: PortalBridgePolicy.LivePortalTarget
@@ -52,6 +69,7 @@ internal object PortalSyncEnvironment {
         testClock = clock
         testTargetFactory = targetFactory
         testRecognizer = null
+        testAppearance = null
     }
 
     internal fun setTestSecurityCodeRecognizer(recognizer: SecurityCodeRecognizer?) {
@@ -68,5 +86,6 @@ internal object PortalSyncEnvironment {
         testClock = null
         testTargetFactory = null
         testRecognizer = null
+        testAppearance = null
     }
 }

@@ -3,8 +3,6 @@ package dev.msritian.ui
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.content.pm.PackageManager
-import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.preferencesOf
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,7 +29,6 @@ import dev.msritian.data.portalPlanItemId
 import dev.msritian.export.AndroidPdfExporter
 import dev.msritian.export.PdfReportOptions
 import dev.msritian.widget.HomeWidgetManager
-import dev.msritian.widget.HomeWidgetPrefs
 import dev.msritian.widget.HomeWidgetSnapshot
 import dev.msritian.widget.MsritianHomeWidgetProvider
 import dev.msritian.widget.formatHomeWidgetDisplayModel
@@ -39,7 +36,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -163,7 +159,7 @@ class Phase12FeaturesTest {
             val percent = view.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_percent)
             assertEquals(dev.msritian.ui.number(87.25) + "%", percent.text.toString())
             assertTrue(percent.layout.getEllipsisCount(0) == 0)
-            HomeWidgetManager.summaryViews(context, formatHomeWidgetDisplayModel(HomeWidgetSnapshot.PrivateHidden))
+            HomeWidgetManager.summaryViews(context, formatHomeWidgetDisplayModel(HomeWidgetSnapshot.SignedOut))
                 .reapply(context, view)
             assertEquals("", percent.text.toString())
             assertEquals(android.view.View.GONE, view.findViewById<android.view.View>(dev.msritian.R.id.widget_meter).visibility)
@@ -295,12 +291,7 @@ class Phase12FeaturesTest {
         assertNotNull(widgetReceiver)
         assertTrue(widgetReceiver!!.activityInfo.exported)
 
-        assertFalse(HomeWidgetPrefs.isDetailsEnabled(emptyPreferences(), accountA))
-        val optedIn = preferencesOf(HomeWidgetPrefs.detailsEnabledForAccount(accountA) to true)
-        assertTrue(HomeWidgetPrefs.isDetailsEnabled(optedIn, accountA))
-        assertFalse(HomeWidgetPrefs.isDetailsEnabled(optedIn, accountB))
-
-        val display = formatHomeWidgetDisplayModel(HomeWidgetSnapshot.PrivateHidden)
+        val display = formatHomeWidgetDisplayModel(HomeWidgetSnapshot.DeviceLocked)
         val views = HomeWidgetManager.buildRemoteViews(context, intArrayOf(1), display)
         assertEquals(context.packageName, views.`package`)
 

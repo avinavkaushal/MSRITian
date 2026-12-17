@@ -14,7 +14,6 @@ import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
-import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.withTransaction
@@ -55,16 +54,9 @@ internal object HomeWidgetManager {
         }
     }
 
-    suspend fun onSignedOut(context: Context, previousAccountId: String?) {
+    suspend fun onSignedOut(context: Context) {
         val app = context.applicationContext as? Application ?: return
         withContext(Dispatchers.IO) {
-            if (previousAccountId != null) {
-                runCatching {
-                    PortalSyncEnvironment.preferences(app).edit { prefs ->
-                        prefs.remove(HomeWidgetPrefs.detailsEnabledForAccount(previousAccountId))
-                    }
-                }
-            }
             refreshNow(app)
         }
     }
@@ -81,10 +73,6 @@ internal object HomeWidgetManager {
         val prefs = PortalSyncEnvironment.preferences(app).data
             .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
             .first()
-        val optedIn = HomeWidgetPrefs.isDetailsEnabled(prefs, account.id)
-        if (!optedIn) {
-            return HomeWidgetSnapshot.PrivateHidden
-        }
 
         val selectedProfileId = prefs[activeProfilePrefKey]
         val db = DashboardModel.sharedDatabase(app)
@@ -117,7 +105,6 @@ internal object HomeWidgetManager {
         return buildHomeWidgetSnapshot(
             accountId = account.id,
             accountLockedOrError = false,
-            detailsOptedIn = true,
             profiles = profiles,
             selectedProfileId = selectedProfileId,
             courses = courses,

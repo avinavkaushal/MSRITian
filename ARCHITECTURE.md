@@ -49,7 +49,7 @@ Profile writes the shared display target and a semester-specific lab group to ho
 ## Semester history, Home widget, encrypted backup and PDF export · Phase 12
 
 - `dev.msritian.data.SemesterHistory` observes scoped portal profiles and computes per-semester summaries for `DashboardModel.semesterHistory`, surfaced in `PreviousSemesterBanner` (Home/Academics/Planner excluding Archive), `SemesterSwitcherSheet`, and Profile's `SemesterHistorySection`.
-- `dev.msritian.widget` (`MsritianHomeWidgetProvider` registered in `AndroidManifest.xml`, `HomeWidgetManager`, `HomeWidgetPolicy`) builds privacy-gated `RemoteViews` using active account state, `HomeWidgetPrefs` opt-in state, Phase 9 smart timetable overrides (`SmartTimetableStore`), and non-portal open plan counts; `DashboardModel`, `SmartTimetableStore`, and `PlannerReminderManager` trigger refreshes/lock resets without exposing credentials or marks.
+- `dev.msritian.widget` (`MsritianHomeWidgetProvider` registered in `AndroidManifest.xml`, `HomeWidgetManager`, `HomeWidgetPolicy`) builds privacy-gated `RemoteViews` using active account state, Phase 9 smart timetable overrides (`SmartTimetableStore`), and non-portal open plan counts; `DashboardModel`, `SmartTimetableStore`, and `PlannerReminderManager` trigger refreshes/lock resets without exposing credentials or marks.
 - `dev.msritian.backup` (`BackupJsonCodec`, `LocalBackupEngine`, `LocalBackupStorage`) and `dev.msritian.export` (`AcademicPdfReportBuilder`, `AndroidPdfExporter`) perform all validation, AES-GCM encryption, and `PdfDocument` rendering into memory before opening explicit user-selected SAF streams, wiring into Profile via `Phase12ToolsSection` (`HomeWidgetConfigSheet`, `BackupRestoreSheet`, `PdfExportSheet`).
 
 

@@ -1,6 +1,7 @@
 package dev.msritian
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -10,11 +11,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.PlannerReminderIntents
+import dev.msritian.ui.Appearance
 import dev.msritian.ui.Dashboard
 import dev.msritian.ui.DashboardModel
 import dev.msritian.ui.PlannerTapRequest
+import dev.msritian.ui.msritianDarkColors
+import dev.msritian.ui.msritianLightColors
+import dev.msritian.ui.resolveDarkTheme
 
 class MainActivity : ComponentActivity() {
     private var plannerTapRequest by mutableStateOf<PlannerTapRequest?>(null)
@@ -25,13 +33,17 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             plannerTapRequest = extractPlannerTapRequest(intent)
         }
+        val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val initialDark = resolveDarkTheme(
+            PortalSyncEnvironment.cachedAppearance(this) ?: Appearance.SYSTEM,
+            systemDark,
+        )
+        applySystemBarsAndWindow(initialDark)
         setContent {
             Dashboard(
                 model = viewModel<DashboardModel>(),
-                systemBars = { dark ->
-                    val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
-                    enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-                },
+                systemBars = ::applySystemBarsAndWindow,
                 onSecureWindowChanged = { secure ->
                     if (secure) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -43,6 +55,13 @@ class MainActivity : ComponentActivity() {
                 onConsumePlannerTap = { plannerTapRequest = null },
             )
         }
+    }
+
+    private fun applySystemBarsAndWindow(dark: Boolean) {
+        val style = if (dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        val background = if (dark) msritianDarkColors().background else msritianLightColors().background
+        window.setBackgroundDrawable(background.toArgb().toDrawable())
     }
 
     override fun onNewIntent(intent: Intent) {
