@@ -498,12 +498,6 @@ Owner requirement · Android Settings → App must show under 100 MB before data
 Participant screenshot · Galaxy A52s Settings shows 286 MB for App and zero for Data and Cache. This does not establish whether saved records are present.
 Device observation · Base APK 94744 KiB and extracted libraries 178815 KiB. Artifact inspection · libxul.so alone is 156074248 bytes. Direct loading would remove duplication but the current GeckoView build still exceeds the target. No phone changes.
 
-### Native HTTP Lab · Public form and Phase 2 scope
-
-Participant report · On the Galaxy A52s, Native HTTP Lab 0.1 returned HTTP 200 and detected the login form. This establishes that the public HTML matched the lab's form check on that attempt. It does not establish authenticated access or the availability of academic pages through a native client.
-
-Decision · Evaluate Kotlin and Jsoup against synthetic academic HTML only. Compare with the existing JavaScript reader before considering integration. Keep the production GeckoView sync unchanged.
-
 ### v1.0.5 · Sign-in progress
 Decision · Keep the portal attached during user-requested verification. Show signing-in status during authentication, then the existing account and course progress only after the dashboard appears. A form submission signal contains no form values. The secondary page can start the overlay independently if the portal navigates without a submit event.
 

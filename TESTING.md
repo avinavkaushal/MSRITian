@@ -484,11 +484,6 @@ Pixel 6 API 37 ARM64 emulator, airplane mode. Package directory via du -sk was 2
 
 Verified the APK at the path above. Release build, debug instrumentation assembly, 92 JVM tests and release lint (0 errors, 40 warnings and 2 hints) passed. Signature matches v1.0.3, alignment passed and the release extension and shared scripts matched source. On the offline Pixel 6 API 37, compact debug passed denial recovery. The semester test timed out during the build and passed on isolated rerun. The optimized release replaced compact debug, retained the synthetic account from v1.0.3, opened Home and launched private portal sync offline. Release base APK and extracted libraries occupied 273372 KiB excluding oat and app data. No live sync, phone installation or full instrumentation suite.
 
-## Native HTTP Lab 0.1
-
-Build with `./gradlew -p lab/nativehttp assembleDebug testDebugUnitTest lintDebug`.
-APK at `lab/nativehttp/build/outputs/apk/debug/nativehttp-debug.apk` under the independent package `dev.msritian.nativehttp`. Tap Check portal once. Record only the response status and whether the public form was recognized. No credential input, redirects or retries. A recognized form does not establish authenticated access.
-
 ## v1.0.5 (32) · Portal sign-in feedback
 
 Compact local APK path: `app/build/verified/1.0.5/MSRITian-v1.0.5.apk`.
@@ -497,9 +492,6 @@ Check the sign-in screen and Show portal action using synthetic UI tests. Privat
 Release build, signature, alignment and packaged extension verified. 92 JVM and 31 bridge/parser tests passed. Release lint reported 0 errors, 40 warnings and 2 hints. Offline Pixel 6 API 37 initially had a system UI ANR blocking both tests. On rerun the sign-in composable and manual exit test and the synthetic semester-sync/navigation test passed. No live authentication or phone installation.
 
 Galaxy A52s · v1.0.5 installed over v1.0.4, confirmed version code 32. Live sign-in overlay behavior unverified.
-
-## Native HTTP Lab 0.2 · Offline parser
-APK at `lab/nativehttp/build/outputs/apk/debug/nativehttp-debug.apk`. Test only the synthetic semester and rejection buttons in airplane mode. Public page access is independent of this demo.
 
 ## v1.0.51 (33) · Unified sign-in stage
 
@@ -517,9 +509,6 @@ Checks observed:
   - Compact signed release upgrade `v1.0.5` (`32`) → `v1.0.51` (`33`): installed in place and cold-launched cleanly (`TotalTime: 744 ms`, process alive after 3 s).
 - Galaxy A52s (SM-A528B): installed `app/build/verified/1.0.51/MSRITian-v1.0.51.apk` in place over `v1.0.5` (`32`), confirmed `versionCode=33` / `versionName=1.0.51`, matching installed `base.apk` SHA-256 (`eb3930e760b806d7095795db43996f7c2a484330762c253bad4a2db956892df9`), `am start` succeeded (`WaitTime: 3051`), and process remained alive after 3 s. No live portal sign-in or screen content was inspected. Participant subsequently reported that `v1.0.51` is working on the phone (live screens and cancel/fallback paths were not independently inspected).
 - Skipped / blockers: Live portal authentication was not independently verified, and non-portal instrumentation suites (`Phase*`, `PortalImportTest`) were not run in this session.
-
-Native HTTP Lab 0.2 · 13 JVM tests passed. Offline emulator package directory measured 3244 KiB. Emulator UI checks deferred at owner request after system UI instability. No live academic access tested.
-
 
 ## v1.0.6 (34) · Local DdddOCR CAPTCHA automation
 

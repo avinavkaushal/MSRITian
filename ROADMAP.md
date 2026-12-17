@@ -75,11 +75,6 @@ Restored the v1.0.0 dashboard and Week follow-ups with the v1.0.2 login record. 
 
 Keep the native GeckoView architecture. Use the compact release for personal APK transfers and retain the uncompressed-native option when installed package size matters. Preserve the v1.0.3 fallback.
 
-### Native HTTP Lab · Phase 2
-
-In progress. Compare offline Kotlin parsing with the existing reader for dashboard courses, attendance, CIE marks, timetables, calendar events and Exam History. Check both APK size and installed package size separately. Authenticated access remains a separate question.
-
-
 ### v1.0.6 · Automated local DdddOCR CAPTCHA entry
 
 - **Status**: Implemented on-device clean-room ONNX dual-model (`common_old.onnx` + `common_int8.onnx`) & dual-view (`raw` + `center crop`) CAPTCHA solver, GeckoView bridge extension `2.15`, memory-only handshake, single-attempt manual fallback, ORT telemetry stripping, and R8 JNI keep rules (`app/proguard-rules.pro`).
