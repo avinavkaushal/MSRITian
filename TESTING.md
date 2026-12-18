@@ -414,3 +414,31 @@ Installed in place on Galaxy A52s and confirmed successful launch. No emulator, 
 ## Standalone project cleanup · Android 1.0.12
 
 Local checks passed with 32 Node tests and 116 JVM tests, including nine fixture policy tests. Release lint and both APK assemblies completed. The compact local upgrade build at `app/build/outputs/apk/release/app-release.apk` contained the same extension scripts and manifest as the verified 1.0.12 build. All 22 synthetic HTML pages were present in `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` and absent from the release. Tests specific to the retired standalone activities are no longer part of the checkout. No emulator, phone, portal or iOS checks were run.
+
+## v1.0.13 (43) — 2026-12-18
+
+Participant phone screenshots on One UI Home (`5×6` grid) showed the **To-do** widget rendering cleanly in both `4×2` empty (`"All caught up"`) and populated (`"7 open"`, overdue row in red) states, while **MSRITian timetable** showed `"Couldn't add widget."` at `4×2` and rendered only when resized to `2×2` (`renderCompact`) because `renderListWidget` and `bindTimetableRowRemoteViews` called non-`@RemotableViewMethod` `setClickable` / `View.setAlpha(float)` (plus nullable chevron `PendingIntent`). Replaced those with `setBoolean("setEnabled", ...)`, `ImageView.setImageAlpha(int)`, no-op `delta = 0` disabled `PendingIntent`s, and `TextView.setTextColor` dimming (45% alpha), and bumped `versionCode` to `43`.
+
+Signed compact release built at `app/build/verified/1.0.13/MSRITian-v1.0.13.apk` (from `app/build/outputs/apk/release/app-release.apk`, `123,949,345` bytes, SHA-256 `568edd237ad9fa6333f91219ec129ed6e9029a2d9b92cf3e808b9c326053f74e`, `mapping.txt.gz` archived alongside) with `versionCode='43'` and `versionName='1.0.13'`. Passed `32/32` Node.js tests, `129/129` JVM unit tests (including `TodoWidgetPolicyTest` and `HomeWidgetPolicyTest`), debug Android test assembly (`app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`, `873,347` bytes, SHA-256 `edeab37cf2a744ca1cf827201c5905705917295841e8217c865b07c84d3f4200`), R8 release assembly, `apksigner` (`08d91a5f0ab6c29eb5d5b3ba5c68548c522d53c27e3d22b6e486256b615b4bef`), `zipalign -c 4`, and `:app:lintRelease` (`0` errors, `41` warnings, `2` hints). `:app:connectedDebugAndroidTest`, on-device verification of the fixed `4×2` Timetable widget, and live portal checks remain open pending phone update.
+
+## Planner completion and Archive · 18 December 2026
+
+Local checks passed for 32 JavaScript and 131 JVM tests, Android test assembly, release assembly and release lint (0 errors, 44 warnings, 2 hints). The two widget row parents flagged by lint let the launcher keep its list child while RemoteViews shrinks the inner row. Generated APKs are at `app/build/outputs/apk/debug/app-debug.apk`, `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+Offline Pixel 6 API 37 emulator · Synthetic Room batch and widget preview tests passed. The Planner UI test timed out on the initial Home greeting before reaching Planner. Changed the launch wait to target the tab and rebuilt the tests. Further emulator runs were skipped at the owner's request. Launcher animation, physical haptics, TalkBack and reduced motion remain unverified.
+
+Planner phone upgrade · Signed compact 1.0.13 (43) at `app/build/outputs/apk/release/app-release.apk` with SHA-256 `fdcfec00a4e2b1a4ff582c47fa1cc132b813248dd219d40f6009fe45a2f3d668`. Signing certificate matches the earlier 1.0.13 build. Alignment verified.
+
+### Forecast persistence and Planner springs
+
+Run the JavaScript and JVM suites, Android test assembly, release assembly and lint. The synthetic history parser checks labeled earned credits. The store test reopens SEE marks including zero and verifies course credit edits and account isolation. Phase11CreditsGpaUiTest now targets an already expanded course and checks that the selected SEE goal reopens.
+
+Phone check · Built a temporary isolated APK at `/private/tmp/ms-motion/probe.apk` with a synthetic Planner activity. The final two ten-action samples at 120 Hz alternated completion and restore through Compose accessibility actions. All toggles succeeded, with 29 of 2,259 frames exceeding their individual Android deadlines. Removed the temporary package. The regular phone installation was unchanged. No emulator runs. Physical swipes, reduced motion, the custom target dialog, dark delete dialog, live history and launcher feedback still need end-to-end checks.
+
+### 1.0.14 (44) · Phone upgrade
+
+Signed compact APK at `app/build/verified/1.0.14/MSRITian-v1.0.14.apk` with SHA-256 `83def266dce0ff8fe48a02ab9d0bf78212159543e9b6d11226141cc0461324d6`. Alignment and signature verified against the previous local signing certificate.
+
+### 1.0.14 (44) · Attendance and capture update
+
+Signed compact APK at `app/build/verified/1.0.14/MSRITian-v1.0.14-update.apk` with SHA-256 `5b2fe6958b226380563f9c9e3f19f6802729a5529e24cc17a52bfc34e8142851`. Verified alignment and signing certificate. 134 JVM tests and 32 JavaScript tests passed. Android test APK assembled. Emulator tests skipped at owner request.

@@ -468,3 +468,23 @@ Participant follow-up · Reset attendance and batch on sign-out and fresh accoun
 Settings uses the dashboard page transition, with separate Profile and Settings scroll positions.
 
 Participant report · The updated v1.0.12 phone build works and was approved for main. Retire the local parallel sync experiment.
+
+### Planner archive and widget feedback · 18 December 2026
+
+Source review · Both Planner lists can share the swipe exit. The To-do widget uses a launcher-hosted RemoteViews collection, so it requests discrete checked, faded and collapsed states after the validated completion write. Hypothesis · Launchers may coalesce intermediate states. Verify timing separately on each launcher.
+
+### Course targets, widget feedback and Planner springs
+
+Source review · History previously discarded labeled earned credits. Keep them when present and withhold estimated CGPA for incomplete history. Actual portal label placement still needs verification. Widget collection refreshes now use a native checked state and one removal notification. Cold caches and failed writes still need authoritative data.
+
+Device observation · A temporary app on the Galaxy A52s rendered the Planner with synthetic rows and invoked the button semantics at 120 Hz. Across two ten-action samples all tasks changed lists correctly. Android FrameMetrics reported 17 of 1,121 and 12 of 1,138 frames exceeding their deadlines. This measures Planner content with an in-memory callback. It excludes live storage, the launcher and physical swipe input.
+
+### 1.0.14 in-place attendance and privacy update
+
+Source review · Academics passed the configured threshold to each course but its subtitle chose a fixed benchmark by attendance band. Use the course threshold for both the count and the label. Older targets below 50% now resolve to 50%. Dashboard uses the page transition state to avoid exposing Profile while opening Credits & GPA.
+
+### 1.0.14 semester sync integration
+
+Prior phone observations from the experimental handoff · One sequential refresh took 32.919 s and one paired refresh took 26.714 s for the same 25 academic document reads. Network variability limits the comparison. The three-request trial failed on adjacent weeks for an unconfirmed reason and remains retired.
+
+Source review · Adopt the two-request ceiling for attendance and CIE, schedule landing pages and adjacent weeks. Keep pacing, verification, cooldown and sequential Exam History. The bridge differs from the verified paired APK only by allowing the three pairing flags without profiling. Room batches course snapshots and reloads changed courses within the import transaction. The merged build has no new device timing evidence.

@@ -1,0 +1,11 @@
+<resources>
+    <color name="todo_widget_surface">#FFFFFF</color>
+    <color name="todo_widget_border">#E4E4E7</color>
+    <color name="todo_widget_text">#27272A</color>
+    <color name="todo_widget_muted">#71717B</color>
+    <color name="todo_widget_accent">#1B4ED8</color>
+    <color name="todo_widget_overdue">#DC2626</color>
+    <color name="todo_widget_success">#15803D</color>
+    <color name="todo_widget_on_success">#FFFFFF</color>
+    <color name="todo_widget_dim">#66FFFFFF</color>
+</resources>

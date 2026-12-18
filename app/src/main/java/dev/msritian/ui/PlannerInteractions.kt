@@ -23,8 +23,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Job
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -42,7 +45,9 @@ internal fun SwipeablePlan(
     enabled: Boolean,
     onToggle: () -> Unit,
     onOpen: () -> Unit,
-    content: @Composable () -> Unit,
+    restoring: Boolean = false,
+    swipeEnabled: Boolean = true,
+    content: @Composable (PlanTransition) -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val haptics = rememberActionHaptics()
@@ -51,83 +56,112 @@ internal fun SwipeablePlan(
     val open by rememberUpdatedState(onOpen)
     val animated = ValueAnimator.areAnimatorsEnabled()
     var width by remember { mutableIntStateOf(0) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    var heightFraction by remember { mutableFloatStateOf(1f) }
-    var settling by remember { mutableStateOf<Job?>(null) }
+    var drag by remember { mutableFloatStateOf(0f) }
+    val slide = remember { Animatable(0f) }
+    val height = remember { Animatable(1f) }
+    val fill = remember { Animatable(0f) }
+    val pop = remember { Animatable(1f) }
+    var settling by remember { mutableStateOf(false) }
     val threshold = minOf(width * .32f, with(LocalDensity.current) { 112.dp.toPx() })
-    fun action() = planSwipe(offset, threshold)
-    fun settle(commit: Boolean) {
-        val result = if (commit) action() else PlanSwipe.RESET
-        settling?.cancel()
-        settling = scope.launch {
+    fun action() = planSwipe(if (restoring) -drag else drag, threshold)
+    fun settle(commit: Boolean, button: Boolean = false) {
+        if (settling) return
+        settling = true
+        if (button) haptics.trigger(ActionHapticKind.SECONDARY_CTA)
+        val result = if (button) PlanSwipe.COMPLETE else if (commit) action() else PlanSwipe.RESET
+        scope.launch {
             if (result == PlanSwipe.COMPLETE) {
-                if (animated) {
-                    val start = offset
-                    animate(0f, 1f, animationSpec = tween(235, easing = FastOutSlowInEasing)) { t, _ ->
-                        offset = start + (width - start) * (t / .8f).coerceAtMost(1f)
-                        heightFraction = 1f - ((t - .55f) / .45f).coerceIn(0f, 1f)
+                if (animated) coroutineScope {
+                    if (button) {
+                        launch { fill.animateTo(1f, spring(.55f, 300f)) }
+                        launch { pop.animateTo(.86f, spring(.55f, 300f)) }
+                        delay(100)
+                        launch { pop.animateTo(1f, spring(.55f, 300f)) }
+                        delay(80)
                     }
+                    launch { slide.animateTo(1f, spring(.85f, 200f)) }
+                    delay(120)
+                    height.animateTo(0f, spring(.85f, 200f))
                 }
                 toggle()
-                // Return the row if the write failed and it remains in this list.
-                delay(450)
-            }
-            if (animated) {
-                val start = offset
-                val initialHeight = heightFraction
-                animate(0f, 1f, animationSpec = spring(.9f, 550f)) { t, _ ->
-                    offset = start * (1f - t)
-                    heightFraction = initialHeight + (1f - initialHeight) * t.coerceIn(0f, 1f)
+                if (animated) delay(450)
+                fill.snapTo(0f)
+                pop.snapTo(1f)
+                if (animated) coroutineScope {
+                    drag = 0f
+                    launch { slide.animateTo(0f, spring(.85f, 200f)) }
+                    height.animateTo(1f, spring(.85f, 200f))
                 }
+            } else if (animated) {
+                animate(drag, 0f, animationSpec = spring(.85f, 200f)) { t, _ -> drag = t }
             }
-            heightFraction = 1f
-            offset = 0f
+            drag = 0f
+            settling = false
             if (result == PlanSwipe.EDIT) open()
         }
     }
+    val direction = if (restoring) -1 else 1
+    fun translation() = drag + (direction * width - drag) * slide.value.coerceIn(0f, 1f)
+    val reveal by remember(restoring) { derivedStateOf {
+        when {
+            drag == 0f && slide.value <= 0f -> 0
+            restoring || drag < 0f -> -1
+            else -> 1
+        }
+    } }
     Box(
         Modifier.fillMaxWidth().onSizeChanged { width = it.width }
-            .clip(MsritianTheme.shapes.card)
+            .graphicsLayer { clip = true }
             .layout { measurable, constraints ->
                 val row = measurable.measure(constraints)
-                layout(row.width, (row.height * heightFraction).roundToInt()) { row.place(0, 0) }
+                // Include list spacing in the shrinking footprint, outside the revealed background.
+                val gap = if (row.height == 0) 0 else 16.dp.roundToPx()
+                val fraction = height.value.coerceIn(0f, 1f)
+                layout(row.width, ((row.height + gap) * fraction).roundToInt()) {
+                    row.place(0, 0)
+                }
             }
-            .pointerInput(enabled, threshold) {
-                if (!enabled || threshold <= 0) return@pointerInput
+            .clip(MsritianTheme.shapes.card)
+            .pointerInput(enabled, threshold, settling, swipeEnabled, restoring) {
+                if (!swipeEnabled || settling || !enabled || threshold <= 0) return@pointerInput
                 detectHorizontalDragGestures(
-                    onDragStart = { settling?.cancel(); heightFraction = 1f },
                     onDragCancel = { settle(false) },
                     onDragEnd = { settle(true) },
                 ) { change, delta ->
                     change.consume()
                     val previous = action()
-                    val resistance = if (abs(offset) > threshold && offset * delta > 0) .32f else 1f
-                    offset = (offset + delta * resistance).coerceIn(-width.toFloat(), width.toFloat())
+                    val resistance = if (abs(drag) > threshold && drag * delta > 0) .32f else 1f
+                    drag = (drag + delta * resistance).coerceIn(-width.toFloat(), if (restoring) 0f else width.toFloat())
                     if (previous == PlanSwipe.RESET && action() != PlanSwipe.RESET) {
                         haptics.trigger(ActionHapticKind.SECONDARY_CTA)
                     }
                 }
             },
     ) {
-        if (offset != 0f) {
-            val right = offset > 0
-            val progress = (abs(offset) / threshold.coerceAtLeast(1f)).coerceIn(0f, 1f)
-            val label = if (right) "Complete" else "Edit"
+        if (reveal != 0) {
+            val right = reveal > 0
+            val label = if (right) "Complete" else if (restoring) "To-do" else "Edit"
             Box(
-                Modifier.matchParentSize().background(if (right) colors.successContainer else colors.accentContainer)
+                Modifier.matchParentSize().graphicsLayer { alpha = (1f - slide.value).coerceIn(0f, 1f) }.background(if (right) colors.successContainer else colors.accentContainer)
                     .padding(horizontal = 16.dp),
                 contentAlignment = if (right) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
                 Text(label, color = if (right) colors.onSuccessContainer else colors.onAccentContainer,
                     style = MsritianTheme.typography.action,
                     modifier = Modifier.graphicsLayer {
+                        val progress = (abs(translation()) / threshold.coerceAtLeast(1f)).coerceIn(0f, 1f)
                         alpha = progress
                         scaleX = .8f + progress * .2f
                         scaleY = scaleX
                     })
             }
         }
-        Box(Modifier.graphicsLayer { translationX = offset }) { content() }
+        Box(Modifier.graphicsLayer {
+            translationX = translation()
+            alpha = ((1f - slide.value) / .4f).coerceIn(0f, 1f)
+        }) {
+            content(PlanTransition(enabled && !settling, fill.asState(), pop.asState()) { if (enabled) settle(true, button = true) })
+        }
     }
 }
 
@@ -200,5 +234,57 @@ internal fun PlannerEmptyState(view: PlannerView, selectedWeekEmpty: Boolean = f
         Text(title, style = MsritianTheme.typography.headline, color = colors.text, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
         Text(hint, style = MsritianTheme.typography.bodySecondary, color = colors.muted, textAlign = TextAlign.Center)
+    }
+}
+
+internal class PlanTransition(
+    val enabled: Boolean,
+    private val progress: State<Float>,
+    private val pop: State<Float>,
+    val complete: () -> Unit,
+) {
+    val fill get() = progress.value.coerceIn(0f, 1f)
+    val strike get() = ((fill - .35f) / .65f).coerceIn(0f, 1f)
+    val scale get() = pop.value
+}
+
+@Composable
+internal fun PlanRing(transition: PlanTransition, archived: Boolean = false, selection: Float? = null) {
+    val colors = MsritianTheme.colors
+    val selecting = selection != null
+    val ink = if (selecting) colors.accent else colors.success
+    Spacer(Modifier.size(23.dp).graphicsLayer { scaleX = transition.scale; scaleY = scaleX }.drawWithCache {
+        val w = size.width
+        val path = Path().apply {
+            moveTo(.24f*w, .51f*w)
+            lineTo(.43f*w, .7f*w)
+            lineTo(.77f*w, .32f*w)
+        }
+        val measure = PathMeasure().apply { setPath(path, false) }
+        val trimmed = Path()
+        val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        onDrawBehind {
+            val fill = selection ?: if (archived) 1f - transition.fill else transition.fill
+            val check = ((fill - .4f) / .6f).coerceIn(0f, 1f)
+            drawCircle(lerp(colors.muted, ink, fill), w / 2 - stroke.width / 2, style = stroke)
+            if (fill > 0) drawCircle(ink, w / 2 * fill)
+            if (check > 0) {
+                trimmed.reset()
+                measure.getSegment(0f, measure.length * check, trimmed)
+                drawPath(trimmed, if (selecting) colors.onAccent else colors.onSuccess, style = stroke)
+            }
+        }
+    })
+}
+
+internal fun Modifier.planStrike(amount: () -> Float, color: Color, layout: () -> TextLayoutResult?) = drawWithContent {
+    drawContent()
+    val progress = amount()
+    if (progress > 0) layout()?.let { text ->
+        repeat(text.lineCount) { line ->
+            val y = (text.getLineTop(line) + text.getLineBottom(line)) / 2
+            val x = text.getLineLeft(line)
+            drawLine(color, Offset(x, y), Offset(x + progress * (text.getLineRight(line) - x), y), 1.5.dp.toPx())
+        }
     }
 }

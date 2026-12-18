@@ -1,5 +1,16 @@
 # Changes
 
+## 1.0.14 · Planner and predictions
+
+- Academics attendance advice follows the Profile target, with custom percentages from 50 to 100. The glass slider thumb is transparent.
+- Screenshots and screen sharing are available on Credits & GPA. Profile remains protected.
+
+- Saved SEE targets and manual grades per course. Each subject has an expanded card. The predictor uses synced earned credits when prior history is complete.
+- Added shared glass sliders for SEE marks and attendance goals. Fixed custom attendance submission and the dark Archive confirmation.
+
+- Completing a to-do checks it off before it moves to Archive. Swipe left in Archive to restore a task. The widget checks and dims a completed row before removing it.
+- Restore a completed item and choose View to find it in To-do. Long-press completed items to select them for permanent deletion after confirmation.
+
 ## Repository cleanup
 
 - Moved the portal reader and fixture checks into the Android app module. Retired standalone browser prototypes and the Profile preview. Android version remains 1.0.12.
@@ -225,3 +236,10 @@ Merged the sign-in overlay into `PortalStageScreen` (`SyncStage.SIGNING_IN`) so 
 - Renamed Agenda to To-do, updated notification labels and glass controls, and increased contrast in the credit picker.
 - Added shared sliding navigation for course details, Marks details, Settings and Credits & GPA.
 - Signing out clears the attendance target and all semester batch choices. New logins start at 85% and All batches. Sync retains selections.
+
+## v1.0.13 (43)
+
+- Home shows the timetable in its own card with previous and next day arrows. Start and end times sit on the left of each class, and the class in progress gets an accent bar.
+- Removed the Needs attention card from Home. The Below target figure still opens the filtered course list.
+- Redesigned the home screen widget (`MsritianHomeWidgetProvider`) as a minimal, scrollable daily timetable widget (`4×2+` list with day chevrons and `"Now"` / faded past states, plus a `2×2` `NOW` / `NEXT` compact card) with zero attendance figures, marks, or pills, per-widget `-1..+6` day stepping that resets at midnight, row taps opening Home on the selected date, and inexact class-boundary/midnight refresh alarms.
+- Added the `To-do` home screen widget (`TodoWidgetProvider`) with a scrollable `4×2+` list (`30`-item cap, fading bottom edge, inset hairlines, red `Overdue` status + ring on past-due deadlines/study tasks) and `2×2` compact mode, one-tap ring completion with account/profile/non-portal verification, row/header/`+`/empty-button Planner navigation (`PlannerTapRequest`), midnight rollover refresh, and a `Timetable | To-do` selector in Profile's widget sheet.

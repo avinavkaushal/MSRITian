@@ -65,8 +65,7 @@ private fun HomeFixture(dark: Boolean, scheduled: Boolean) {
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HomeScreen(state, busy = !scheduled, error = null,
                 today = today, onSyncClick = {}, onEditClass = {},
-                attendanceTarget = 75, labBatch = null, onOpenBelowTargetCourses = {},
-                onOpenCourse = {})
+                attendanceTarget = 75, labBatch = null, onOpenBelowTargetCourses = {})
         }
     }
 }

@@ -14,6 +14,8 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -115,6 +117,49 @@ class PortalImportTest {
             rows.remove(1)
             assertTrue(runCatching { preview() }.isFailure)
         } finally { db.close() }
+    }
+
+    @Test fun portalImportBatchesCourseReadsAndKeepsCommitSnapshots() = runBlocking {
+        val snapshotReads = AtomicInteger()
+        val db = Room.inMemoryDatabaseBuilder(context, AcademicDatabase::class.java)
+            .setQueryCallback(Dispatchers.Unconfined) { sql, _ ->
+                if (sql.startsWith("SELECT * FROM courses WHERE id ", ignoreCase = true)) {
+                    snapshotReads.incrementAndGet()
+                }
+            }
+            .build()
+        try {
+            val payload = JSONObject().put("expected", 10).put("semester", 4).put("courses", JSONArray().apply {
+                repeat(10) { index -> put(fixture().put("code", "LAB${index + 101}")) }
+            })
+            fun preview() = parsePreview(payload.put("readAt", System.currentTimeMillis()))
+            val commits = mutableListOf<AcademicRepository.PortalImportCommitEvent>()
+            val repo = AcademicRepository(db, importCommitHook = AcademicRepository.PortalImportCommitHook { commits.add(it) })
+            val first = preview()
+            repo.savePortalBatch(first.batch(4), first.readAt)
+            // Room scans the parent SELECT once for relation keys and again to build snapshots.
+            assertEquals("First import uses two snapshot batches", 4, snapshotReads.getAndSet(0))
+            assertTrue(commits.single().beforeCourses.isEmpty())
+            assertEquals(10, commits.single().committedCourses.size)
+            assertEquals(0.0, commits.single().committedCourses.first().assessments.single { it.key == "quiz" }.marks!!, 0.0)
+
+            repo.savePortalBatch(first.batch(4), first.readAt)
+            assertEquals("Replay uses one snapshot batch", 2, snapshotReads.getAndSet(0))
+            val original = commits[1].beforeCourses
+            assertEquals(commits[0].committedCourses, original)
+            assertEquals(original, commits[1].committedCourses)
+
+            payload.getJSONArray("courses").getJSONObject(0).getJSONArray("marks").getJSONArray(0).put(2, 7.5)
+            val corrected = preview()
+            repo.savePortalBatch(corrected.batch(4), corrected.readAt)
+            assertEquals("Correction uses two snapshot batches", 4, snapshotReads.getAndSet(0))
+            assertEquals(original, commits[2].beforeCourses)
+            assertEquals(original.drop(1), commits[2].committedCourses.drop(1))
+            assertEquals(7.5, commits[2].committedCourses.first().assessments.single { it.key == "quiz" }.marks!!, 0.0)
+            assertEquals(commits[2].committedCourses, repo.courses("portal-4").first())
+        } finally {
+            db.close()
+        }
     }
 
     @Test fun futureEntriesRequireReviewAndNeverBecomeAbsences() {

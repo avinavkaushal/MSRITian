@@ -56,11 +56,26 @@ class Phase11CreditsGpaTest {
     }
 
     @Test
+    fun targetsSurviveCreditEditsAndReopening() {
+        val file = File(tempFolder.root, "targets.json")
+        val store = CreditsGpaFileStore.forDirectoryFile(file)
+        store.saveTarget(profileA4, "CS101", 0.0, "A")
+        store.saveCourseScenario(profileA4, "CS101", 3.0, null)
+        store.saveTarget(profileA4, "CS102", 39.5, null)
+        val reopened = CreditsGpaFileStore.forDirectoryFile(file)
+        val inputs = reopened.getAccountState(resolveCreditAccountKey(profileA4)).semesterInputs
+        assertEquals(CourseScenarioInput("CS101", 3.0, null, 0.0, "A"), inputs[profileA4]?.get("CS101"))
+        assertEquals(39.5, inputs[profileA4]?.get("CS102")?.seeTarget)
+        assertNull(inputs[profileA3])
+        assertNull(reopened.getAccountState(resolveCreditAccountKey(profileB4)).semesterInputs[profileA4])
+    }
+
+    @Test
     fun examHistoryReopensByAccountAndAcceptsCorrections() {
         val file = File(tempFolder.root, "exam-history.json")
         val store = CreditsGpaFileStore.forDirectoryFile(file)
         val history = dev.msritian.portal.ExamHistory(7.5, listOf(
-            dev.msritian.portal.ExamPeriod("Odd Feb 2024", 0.0, null),
+            dev.msritian.portal.ExamPeriod("Odd Feb 2024", 0.0, null, 18.0),
         ), 100L)
         store.saveExamHistory(profileA4, history)
         val correction = history.copy(overall = 7.8, readAt = 200L)

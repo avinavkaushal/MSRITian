@@ -17,6 +17,8 @@ class SemesterConflictException(
     message: String = "Conflicting semester or section details detected across portal pages.",
 ) : IllegalStateException(message)
 
+// Bound the IN clause even for semesters accumulated by older partial imports.
+private const val COURSE_SNAPSHOT_BATCH_SIZE = 900
 private val ACCOUNT_ID_REGEX = Regex("^[a-f0-9]{32}$")
 private val SCOPED_PORTAL_PROFILE_REGEX = Regex("^portal-([a-f0-9]{32})-([1-9]|1[0-2])$")
 private val SLOT_DATE_REGEX = Regex("\\d{4}-\\d{2}-\\d{2}")
@@ -119,6 +121,12 @@ class AcademicRepository(
         val existing = requireNotNull(dao.findPlan(profileId, id)) { "Planner item not found." }
         if (existing.completed != completed) {
             dao.savePlan(existing.copy(completed = completed))
+        }
+    }
+
+    suspend fun deletePlans(profileId: String, ids: Set<String>) = database.withTransaction {
+        deleteManualPlans(profileId, ids, dao.findPlansForProfile(profileId)) { batch ->
+            batch.chunked(900).forEach { dao.deletePlansByIds(profileId, it) }
         }
     }
 
@@ -227,7 +235,7 @@ class AcademicRepository(
         allowFutureSlots: Boolean = false,
     ) {
         val commitEvent = database.withTransaction {
-            savePortalBatchLocked(
+            savePortalLocked(
                 batch = batch,
                 readAt = readAt,
                 requireCompleteRoster = requireCompleteRoster,
@@ -361,7 +369,7 @@ class AcademicRepository(
                 ),
             )
             validateBatch(effective, allowFutureSlots)
-            val commitEvent = savePortalBatchLocked(
+            val commitEvent = savePortalLocked(
                 batch = effective,
                 readAt = readAt,
                 requireCompleteRoster = true,
@@ -620,34 +628,11 @@ class AcademicRepository(
         notifyPortalImportCommitted(commitEvent)
     }
 
-    private suspend fun savePortalBatchLocked(
-        batch: AcademicBatch,
-        readAt: Long,
-        requireCompleteRoster: Boolean,
-        allowFutureSlots: Boolean,
-    ): PortalImportCommitEvent {
-        require(batch.profile.isPortal && !batch.profile.demo)
-        if (allowFutureSlots) {
-            require(SCOPED_PORTAL_PROFILE_REGEX.matches(batch.profile.id)) {
-                "Future attendance slots require a verified portal account profile."
-            }
-        }
-        if (requireCompleteRoster) {
-            val incomingCodes = batch.courses.map { it.course.code }.toSet()
-            val missingCodes = dao.findCourseCodes(batch.profile.id)
-                .filterNot { it in incomingCodes }
-                .sorted()
-            require(missingCodes.isEmpty()) {
-                "Previously saved course(s) missing from semester read (${missingCodes.joinToString()}). No courses changed."
-            }
-        }
-        return savePortalLocked(batch, readAt, allowFutureSlots)
-    }
-
     private suspend fun savePortalLocked(
         batch: AcademicBatch,
         readAt: Long,
         allowFutureSlots: Boolean,
+        requireCompleteRoster: Boolean = false,
     ): PortalImportCommitEvent {
         require(batch.profile.isPortal && !batch.profile.demo)
         if (allowFutureSlots) {
@@ -655,10 +640,21 @@ class AcademicRepository(
                 "Future attendance slots require a verified portal account profile."
             }
         }
+        val existingCodes = dao.findCourseCodes(batch.profile.id)
+        if (requireCompleteRoster) {
+            val incomingCodes = batch.courses.map { it.course.code }.toSet()
+            val missingCodes = existingCodes.filterNot { it in incomingCodes }.sorted()
+            require(missingCodes.isEmpty()) {
+                "Previously saved course(s) missing from semester read (${missingCodes.joinToString()}). No courses changed."
+            }
+        }
         require(readAt in (clock.millis() - 900_000)..(clock.millis() + 10_000)) { "Preview expired. Read again before saving." }
         require(batch.courses.size in 1..24)
+        val trackedCourseIds = (existingCodes.map { courseKey(batch.profile.id, it) } +
+            batch.courses.map { it.course.id }).distinct()
+        val beforeById = readCourseSnapshots(trackedCourseIds)
         for (row in batch.courses) {
-            val before = dao.findCourse(row.course.id)
+            val before = beforeById[row.course.id]
             if (before != null) {
                 val complete = before.course.name == row.course.name &&
                     (before.course.finalCie == null || row.course.finalCie != null) &&
@@ -689,13 +685,19 @@ class AcademicRepository(
             )
         }
         validateBatch(effective, allowFutureSlots)
-        val existingCodes = dao.findCourseCodes(effective.profile.id)
-        val trackedCourseIds = (existingCodes.map { courseKey(effective.profile.id, it) } +
-            effective.courses.map { it.course.id }).distinct()
-        val beforeCourses = trackedCourseIds.mapNotNull { dao.findCourse(it) }
+        val beforeCourses = trackedCourseIds.mapNotNull(beforeById::get)
         val hadAnyPortalProfilesBefore = dao.findAllProfiles().any { !it.demo && it.isPortal }
-        upsertBatchLocked(effective)
-        val committedCourses = trackedCourseIds.mapNotNull { dao.findCourse(it) }
+        if (previous != effective.profile) dao.upsertProfile(effective.profile)
+        val changedCourseIds = buildSet {
+            for (snapshot in effective.courses) {
+                val id = snapshot.course.id
+                if (upsertCourseLocked(snapshot, beforeById[id])) add(id)
+            }
+        }
+        val changedCourses = readCourseSnapshots(changedCourseIds.toList())
+        val committedCourses = trackedCourseIds.mapNotNull { id ->
+            if (id in changedCourseIds) changedCourses[id] else beforeById[id]
+        }
         val dbPath = runCatching { database.openHelper.writableDatabase.path }.getOrNull()
         val dbName = runCatching { database.openHelper.databaseName }.getOrNull()
         return PortalImportCommitEvent(
@@ -746,28 +748,38 @@ class AcademicRepository(
         batch.courses.forEach { validateCourse(profile.id, it, LocalDate.now(clock), allowFutureSlots) }
     }
 
+    private suspend fun readCourseSnapshots(ids: List<String>): Map<String, CourseSnapshot> =
+        ids.chunked(COURSE_SNAPSHOT_BATCH_SIZE)
+            .flatMap { dao.findCourseSnapshots(it) }
+            .associateBy { it.course.id }
+
     private suspend fun upsertBatchLocked(batch: AcademicBatch) {
         val profile = batch.profile
         if (dao.findProfile(profile.id) != profile) dao.upsertProfile(profile)
         for (snapshot in batch.courses) {
-            val course = snapshot.course
-            val previous = dao.findCourse(course.id)
-            val newMarks = snapshot.assessments.filter { item ->
-                previous?.assessments?.firstOrNull { it.key == item.key } != item
-            }
-            val newSlots = snapshot.slots.filter { item ->
-                previous?.slots?.firstOrNull {
-                    it.date == item.date && it.startMinute == item.startMinute && it.endMinute == item.endMinute
-                } != item
-            }
-            if (previous?.course?.copy(savedAt = 0) != course.copy(savedAt = 0) ||
-                newMarks.isNotEmpty() || newSlots.isNotEmpty()
-            ) {
-                dao.upsertCourse(course.copy(savedAt = clock.millis()))
-                if (newMarks.isNotEmpty()) dao.upsertAssessments(newMarks)
-                if (newSlots.isNotEmpty()) dao.upsertSlots(newSlots)
-            }
+            upsertCourseLocked(snapshot, dao.findCourse(snapshot.course.id))
         }
+    }
+
+    private suspend fun upsertCourseLocked(snapshot: CourseSnapshot, previous: CourseSnapshot?): Boolean {
+        val course = snapshot.course
+        val newMarks = snapshot.assessments.filter { item ->
+            previous?.assessments?.firstOrNull { it.key == item.key } != item
+        }
+        val newSlots = snapshot.slots.filter { item ->
+            previous?.slots?.firstOrNull {
+                it.date == item.date && it.startMinute == item.startMinute && it.endMinute == item.endMinute
+            } != item
+        }
+        if (previous?.course?.copy(savedAt = 0) == course.copy(savedAt = 0) &&
+            newMarks.isEmpty() && newSlots.isEmpty()
+        ) {
+            return false
+        }
+        dao.upsertCourse(course.copy(savedAt = clock.millis()))
+        if (newMarks.isNotEmpty()) dao.upsertAssessments(newMarks)
+        if (newSlots.isNotEmpty()) dao.upsertSlots(newSlots)
+        return true
     }
 }
 
@@ -831,4 +843,22 @@ private fun validateScore(score: Double?, maximum: Double?) {
     require(score == null || score.isFinite() && score >= 0 && (maximum == null || score <= maximum)) {
         "Marks must be zero or greater and within the entered maximum."
     }
+}
+
+internal suspend fun deleteManualPlans(
+    profileId: String,
+    ids: Set<String>,
+    plans: List<PlanItem>,
+    delete: suspend (List<String>) -> Unit,
+) {
+    val batch = ids.toList()
+    require(batch.isNotEmpty())
+    val byId = plans.associateBy { it.id }
+    batch.forEach { id ->
+        val item = byId[id]
+        require(item != null && item.profileId == profileId && item.source == EntrySource.MANUAL) {
+            "Only your own manual to-dos can be deleted."
+        }
+    }
+    delete(batch)
 }

@@ -378,6 +378,7 @@ internal object PlannerReminderManager {
 
     private val widgetRefreshActions = setOf(
         Intent.ACTION_BOOT_COMPLETED,
+        Intent.ACTION_DATE_CHANGED,
         Intent.ACTION_TIME_CHANGED,
         Intent.ACTION_TIMEZONE_CHANGED,
         Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -607,6 +608,7 @@ class PlannerReminderReceiver : BroadcastReceiver() {
             PlannerReminderIntents.ACTION_FIRE_REMINDER,
             PlannerReminderIntents.ACTION_COMPLETE_REMINDER,
             Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED,
             Intent.ACTION_MY_PACKAGE_REPLACED,

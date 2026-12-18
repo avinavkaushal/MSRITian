@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -46,6 +47,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -56,11 +61,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.msritian.R
 import dev.msritian.data.Course
 import dev.msritian.data.EntrySource
@@ -143,9 +150,7 @@ internal fun SmartTimelineEntryRow(
     val entry = item.entry
     val course = item.course
     val isPast = item.status == TimelineStatus.PAST
-    val timeRange = remember(entry.startMinute, entry.endMinute) {
-        "${formatTimeMinute(entry.startMinute)} – ${formatTimeMinute(entry.endMinute)}"
-    }
+    val isLive = item.status == TimelineStatus.IN_PROGRESS
     val room = entry.room?.takeIf { it.isNotBlank() }
     val batch = entry.batch?.takeIf { it.isNotBlank() }
     val metaLine = remember(batch, room) { listOfNotNull(batch, room).joinToString(" · ") }
@@ -158,50 +163,107 @@ internal fun SmartTimelineEntryRow(
             null
         }
     }
+    val accent = colors.accent
 
-    @Composable
-    fun DetailsBlock(modifier: Modifier = Modifier) {
-        Column(
-            modifier = modifier
+    // Start and end time sit in a left column; a thin accent bar marks the class in progress.
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (isLive) {
+                    Modifier.drawBehind {
+                        val barWidth = 3.dp.toPx()
+                        val inset = 12.dp.toPx()
+                        drawRoundRect(
+                            color = accent,
+                            topLeft = Offset(7.dp.toPx(), inset),
+                            size = Size(barWidth, size.height - inset * 2),
+                            cornerRadius = CornerRadius(barWidth / 2, barWidth / 2),
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(start = 16.dp, end = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
                 .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.smart_override_sheet_title), onClick = onAdjustDate)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.smart_override_sheet_title),
+                    onClick = onAdjustDate,
+                )
                 .testTag("timeline_item_${course.code}_${entry.startMinute}")
-                .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.widthIn(min = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(timeRange, style = MsritianTheme.typography.captionMedium.tabularFigures(), color = colors.muted)
-                if (item.status == TimelineStatus.IN_PROGRESS) {
-                    Text("In progress", style = MsritianTheme.typography.captionMedium, color = colors.accent)
+                Text(
+                    text = formatTimeMinute(entry.startMinute),
+                    style = MsritianTheme.typography.numericBody.copy(
+                        fontSize = 15.sp,
+                        lineHeight = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = when {
+                        isLive -> accent
+                        isPast -> colors.muted
+                        else -> colors.text
+                    },
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = formatTimeMinute(entry.endMinute),
+                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                    color = colors.muted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = course.name,
+                    style = MsritianTheme.typography.headline,
+                    color = if (isPast) colors.muted else colors.text,
+                )
+                if (metaLine.isNotEmpty()) {
+                    Text(
+                        text = metaLine,
+                        style = MsritianTheme.typography.caption,
+                        color = colors.muted,
+                    )
+                }
+                if (originNote != null) {
+                    Text(
+                        text = originNote,
+                        style = MsritianTheme.typography.caption,
+                        color = colors.muted,
+                    )
                 }
             }
+        }
+        if (isLive) {
             Text(
-                text = course.name,
-                style = MsritianTheme.typography.headline,
-                color = if (isPast) colors.muted else colors.text,
+                text = "In progress",
+                style = MsritianTheme.typography.captionMedium,
+                color = accent,
+                modifier = Modifier
+                    .clickable(role = Role.Button, onClick = onAdjustDate)
+                    .padding(horizontal = 6.dp, vertical = 12.dp),
             )
-            if (metaLine.isNotEmpty()) {
-                Text(
-                    text = metaLine,
-                    style = MsritianTheme.typography.caption,
-                    color = colors.muted,
-                )
-            }
-            if (originNote != null) {
-                Text(
-                    text = originNote,
-                    style = MsritianTheme.typography.caption,
-                    color = colors.muted,
-                )
-            }
         }
     }
-
-    DetailsBlock(Modifier.fillMaxWidth())
 }
 
 @Composable

@@ -43,9 +43,10 @@ private inline fun <T> guarded(reason: String, action: () -> T): T = try {
 
 private val COURSE_CODE_REGEX = Regex("[A-Z0-9][A-Z0-9./_-]{0,23}")
 
-data class ExamPeriod(val period: String, val sgpa: Double?, val cgpa: Double?) {
+data class ExamPeriod(val period: String, val sgpa: Double?, val cgpa: Double?, val earnedCredits: Double? = null) {
     init {
         require(Regex("(Odd|Even) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) 20[0-9]{2}", RegexOption.IGNORE_CASE).matches(period))
+        require(earnedCredits == null || earnedCredits in 0.0..100.0)
         require(sgpa != null || cgpa != null)
         require(listOfNotNull(sgpa, cgpa).all { it in 0.0..10.0 })
     }
@@ -66,7 +67,7 @@ private fun parseExamHistory(obj: JSONObject, time: Long): ExamHistory? = runCat
     require(terms.length() <= 36)
     ExamHistory(history.score("overall"), List(terms.length()) { i ->
         val row = terms.getJSONObject(i)
-        ExamPeriod(row.getString("period"), row.score("sgpa"), row.score("cgpa"))
+        ExamPeriod(row.getString("period"), row.score("sgpa"), row.score("cgpa"), row.score("earnedCredits"))
     }, time)
 }.getOrNull()
 

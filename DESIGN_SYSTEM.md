@@ -36,3 +36,19 @@ Keep the page behind the dock live. Draw the page layer into the bar's local bou
 ### Dashboard hierarchy · 0.14.1
 
 Lead Home with Welcome back and the synced first name when available. Keep semester information in Profile. Use one percentage and one short next step per course. Leave chart details hidden until selection. Pair the Planner bell with Add item and give the bell a distinct off state, an accessible name and a touch target of at least 48 dp.
+
+### Home timetable card · 1.0.13
+
+Keep the timetable in its own grouped card below the calendar. The header holds the title, the selected date and previous and next day arrows with 48 dp touch targets. Each class shows its start time above its end time on the left, then the course name and a muted batch and room line. Mark the class in progress with a thin accent bar, an accent start time and the text In progress. Dim finished classes. Use hairline dividers that start at the course text. Home does not repeat course attendance warnings, because Academics owns them.
+
+## To-do and Archive motion
+
+Keep a 48 dp touch target around the visible ring. Use one secondary haptic. The ring pops and fills with a spring (damping ratio 0.55, stiffness 300). Begin the exit after 180 ms while the title strike is visible. Swipe right to complete or left in Archive to restore. Use a 0.85 damping ratio and 200 stiffness for the slide and collapse. Start collapsing the row and its gap 120 ms into the exit. Fade over the last 40% of travel. A widget checkbox checks and dims its row locally until removal.
+
+Long-press or use Select to enter Archive selection. Announce the count and checkbox states. Use a 2 dp accent border, light accent-container tint and filled selection circle. Transition selection over 150 ms and bring in the glass controls over 220 ms. Stagger confirmed removals by 40 ms through the sixth row. When system animation is disabled, snap directly to the result and preserve haptics, confirmations and announcements.
+
+## Forecast and attendance controls
+
+Use the shared glass slider with a 48 dp touch area, a transparent pill thumb with a contrasting glass rim and a continuous rounded track. Show the current value outside the track. Give every course its own expanded card and retain its SEE target or manual grade. Show an unavailable CGPA when prior credits are incomplete.
+
+Use the Profile target (50–100%, default 85%) for both attendance recovery and absence allowances. The separate 75% benchmark filter retains its fixed meaning.

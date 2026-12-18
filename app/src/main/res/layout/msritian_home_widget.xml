@@ -3,142 +3,120 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_card_background"
-    android:orientation="vertical"
-    android:paddingHorizontal="14dp"
-    android:paddingTop="0dp"
-    android:paddingBottom="8dp">
+    android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/widget_header_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/widget_header"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/app_name"
-            android:textColor="@color/widget_text"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/widget_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/widget_badge_background"
-            android:maxLines="1"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="3dp"
-            android:text="@string/widget_default_badge"
-            android:textColor="@color/widget_badge_text"
-            android:textSize="11sp"
-            android:textStyle="bold" />
-
-        <ImageView
-            android:id="@+id/widget_refresh_button"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:layout_marginEnd="-10dp"
-            android:contentDescription="@string/widget_refresh_desc"
-            android:padding="14dp"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_widget_refresh" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:minHeight="48dp"
         android:orientation="horizontal"
-        android:gravity="center_vertical">
-
-        <FrameLayout
-            android:id="@+id/widget_meter"
-            android:layout_width="80dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="10dp"
-            android:visibility="gone">
-            <ImageView
-                android:id="@+id/widget_ring"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="fitCenter"
-                android:importantForAccessibility="no" />
-            <TextView
-                android:id="@+id/widget_percent"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:paddingHorizontal="6dp"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="8sp"
-                android:autoSizeMaxTextSize="25sp"
-                android:autoSizeStepGranularity="1sp"
-                android:maxLines="1"
-                android:textStyle="bold"
-                android:textColor="@color/widget_text" />
-        </FrameLayout>
+        android:paddingStart="18dp"
+        android:paddingTop="4dp"
+        android:paddingEnd="6dp">
 
         <LinearLayout
+            android:id="@+id/widget_header_tap"
             android:layout_width="0dp"
+            android:layout_height="match_parent"
             android:layout_weight="1"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
             <TextView
-                android:id="@+id/widget_primary"
-                android:layout_width="match_parent"
+                android:id="@+id/widget_header_day"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/widget_default_primary"
-                android:autoSizeTextType="uniform"
-                android:autoSizeMinTextSize="12sp"
-                android:autoSizeMaxTextSize="20sp"
-                android:autoSizeStepGranularity="1sp"
-                android:textStyle="bold"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/widget_text" />
+                android:text="@string/widget_default_day"
+                android:textColor="@color/widget_text"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
             <TextView
-                android:id="@+id/widget_secondary"
-                android:layout_width="match_parent"
+                android:id="@+id/widget_header_date"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:text="@string/widget_default_secondary"
-                android:textSize="14sp"
-                android:maxLines="1"
+                android:layout_marginStart="8dp"
                 android:ellipsize="end"
-                android:textColor="@color/widget_muted" />
-            <TextView
-                android:id="@+id/widget_footer"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:text="@string/widget_default_footer"
-                android:textSize="14sp"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="1"
-                android:ellipsize="end"
-                android:textColor="@color/widget_badge_text" />
+                android:text="@string/widget_default_date"
+                android:textColor="@color/widget_muted"
+                android:textSize="12sp" />
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_prev_day"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/home_timetable_previous_day"
+            android:padding="15dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_chevron_prev" />
+
+        <ImageView
+            android:id="@+id/widget_next_day"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/home_timetable_next_day"
+            android:padding="15dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_widget_chevron_next" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/widget_schedule"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="5dp"
-        android:background="@drawable/widget_badge_background"
-        android:ellipsize="end"
-        android:gravity="center_vertical"
-        android:maxLines="1"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="9dp"
-        android:textColor="@color/widget_badge_text"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/widget_timetable_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:listSelector="@android:color/transparent"
+            android:paddingStart="10dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="10dp"
+            android:scrollbars="none" />
+
+        <LinearLayout
+            android:id="@+id/widget_empty_container"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingHorizontal="20dp"
+            android:paddingBottom="12dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/widget_empty_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="sans-serif-medium"
+                android:gravity="center"
+                android:maxLines="2"
+                android:text="@string/widget_default_empty_title"
+                android:textColor="@color/widget_text"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/widget_empty_subtitle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxLines="2"
+                android:text="@string/widget_default_empty_subtitle"
+                android:textColor="@color/widget_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </FrameLayout>
 </LinearLayout>

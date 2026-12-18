@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -1038,23 +1036,12 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            val sliderColors = SliderDefaults.colors(
-                thumbColor = colors.accent,
-                activeTrackColor = colors.accent,
-                inactiveTrackColor = colors.border,
-                activeTickColor = Color.Transparent,
-                inactiveTickColor = Color.Transparent,
-            )
-            Slider(
+            GlassSlider(
                 value = personalGoal.toFloat().coerceIn(sliderMin.toFloat(), 100f),
                 onValueChange = { raw ->
                     personalGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
                 },
                 valueRange = sliderMin.toFloat()..100f,
-                colors = sliderColors,
-                track = { slider ->
-                    SliderDefaults.Track(sliderState = slider, colors = sliderColors, drawStopIndicator = null)
-                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("goal_slider")

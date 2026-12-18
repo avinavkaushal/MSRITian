@@ -31,14 +31,11 @@ import androidx.compose.ui.unit.dp
 import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.AttendanceEligibilityReason
-import dev.msritian.data.BENCHMARK_75
-import dev.msritian.data.BENCHMARK_85
 import dev.msritian.data.Course
 import dev.msritian.data.CourseAttendancePartition
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.CourseType
 import dev.msritian.data.attendanceBenchmarkBand
-import dev.msritian.data.attendanceBenchmarkBandForCounts
 import dev.msritian.data.attendanceEligibilityReason
 import dev.msritian.data.computeAttendanceTargetStats
 import dev.msritian.data.hasConsistentPositiveCounts
@@ -127,10 +124,10 @@ private fun formatCourseInsightText(
     advanceCount: Int,
 ): String {
     val insight = when (eligibility) {
-        AttendanceEligibilityReason.COMPATIBLE -> countBenchmarkInsight(course, estimate = false)
+        AttendanceEligibilityReason.COMPATIBLE -> countTargetInsight(course, estimate = false)
         AttendanceEligibilityReason.REPORTED_COUNT_MISMATCH,
         AttendanceEligibilityReason.UNKNOWN_WEIGHTS,
-        -> countBenchmarkInsight(course, estimate = true)
+        -> countTargetInsight(course, estimate = true)
         AttendanceEligibilityReason.ZERO_CONDUCTED -> zeroConductedInsight(advanceCount)
         AttendanceEligibilityReason.MISSING_COUNTS,
         AttendanceEligibilityReason.CONTRADICTORY_COUNTS,
@@ -139,32 +136,19 @@ private fun formatCourseInsightText(
     return insight ?: fallbackInsight(course, advanceCount)
 }
 
-private fun countBenchmarkInsight(course: Course, estimate: Boolean): String? {
+private fun countTargetInsight(course: Course, estimate: Boolean): String? {
     if (!course.hasConsistentPositiveCounts()) return null
     val present = course.present ?: return null
     val conducted = course.conducted ?: return null
     val suffix = if (estimate) " (est.)" else ""
-    return when (attendanceBenchmarkBandForCounts(present, conducted)) {
-        AttendanceBenchmarkBand.BELOW_75 -> {
-            val stats = computeAttendanceTargetStats(present, conducted, BENCHMARK_75) ?: return null
-            val needed = stats.consecutiveAttendNeeded ?: return null
-            "Attend $needed to reach 75%$suffix"
-        }
-        AttendanceBenchmarkBand.BETWEEN_75_85 -> {
-            val stats = computeAttendanceTargetStats(present, conducted, BENCHMARK_85) ?: return null
-            val needed = stats.consecutiveAttendNeeded ?: return null
-            "Attend $needed to reach 85%$suffix"
-        }
-        AttendanceBenchmarkBand.AT_OR_ABOVE_85 -> {
-            val stats = computeAttendanceTargetStats(present, conducted, BENCHMARK_85) ?: return null
-            // A reported shortfall takes precedence over a count-based absence allowance.
-            if (estimate && (course.reportedPercent ?: BENCHMARK_85) < BENCHMARK_85) {
-                "Check attendance counts"
-            } else {
-                "Can miss ${stats.consecutiveCanMiss} for 85%$suffix"
-            }
-        }
-        null -> null
+    val target = course.threshold
+    val stats = computeAttendanceTargetStats(present, conducted, target) ?: return null
+    val label = number(target)
+    return when {
+        !stats.meetsTarget -> stats.consecutiveAttendNeeded?.let { "Attend $it to reach $label%$suffix" }
+            ?: "Cannot reach $label% with existing absences$suffix"
+        estimate && (course.reportedPercent ?: target) < target -> "Check attendance counts"
+        else -> "Can miss ${stats.consecutiveCanMiss} for $label%$suffix"
     }
 }
 

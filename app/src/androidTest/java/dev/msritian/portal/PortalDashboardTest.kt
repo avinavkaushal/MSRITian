@@ -204,6 +204,13 @@ class PortalDashboardTest {
         clickNode("desc:$prefix") { it.contentDescription?.toString()?.startsWith(prefix) == true }
     }
 
+    private fun clickLabelContaining(substring: String) {
+        clickNode("contains:$substring") {
+            it.text?.toString()?.contains(substring) == true ||
+                it.contentDescription?.toString()?.contains(substring) == true
+        }
+    }
+
     private fun setEditableField(index: Int, value: String) {
         val deadline = SystemClock.elapsedRealtime() + 25000
         while (SystemClock.elapsedRealtime() < deadline) {
@@ -551,8 +558,8 @@ class PortalDashboardTest {
             target.assertFrameBlocked()
             assertEquals(saved, runBlocking { repo.courses(profile.id).first() })
 
-            awaitLabelContaining("Fictional Systems Lab")
-            click(app.getString(R.string.home_open_academics_action))
+            awaitLabelContaining("Below target")
+            clickLabelContaining("Below target")
             awaitLabel("Fictional Systems Lab")
             assertNoLabel("Fictional Systems")
             assertNoLabel("Edit course")
@@ -577,8 +584,6 @@ class PortalDashboardTest {
             click(app.getString(R.string.academics_segment_courses))
             awaitLabel("Attendance by subject")
 
-            click("Home")
-            awaitLabelContaining("Fictional Systems Lab")
             clickByContentDescriptionPrefix("Fictional Systems Lab")
             awaitLabel("Fictional Systems Lab")
             assertNoLabel("75% & 85% benchmarks")
@@ -1127,7 +1132,7 @@ class PortalDashboardTest {
             assertEquals(primaryAccount.id, reentered.id)
             activity = launch()
             awaitLabel("Welcome back")
-            awaitLabelContaining("Fictional Systems Lab")
+            awaitLabel("Overall attendance")
             click("Academics")
             awaitLabel("Fictional Systems")
             click("Home")
@@ -1380,6 +1385,8 @@ class PortalDashboardTest {
         val mondayStr = mondayThisWeek.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US))
         val nextMonday = mondayThisWeek.plusWeeks(1)
         val nextMondayStr = nextMonday.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US))
+        val previousMonday = mondayThisWeek.minusWeeks(1)
+        val previousMondayStr = previousMonday.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US))
         val targetMonthHeading = DateTimeFormatter.ofPattern("MMMM-yyyy", Locale.US).format(mondayThisWeek).uppercase(Locale.US)
         val eventDay = mondayThisWeek
         val eventMonthShort = DateTimeFormatter.ofPattern("MMM", Locale.US).format(eventDay)
@@ -1486,6 +1493,7 @@ class PortalDashboardTest {
                 <!doctype html><html><body>
                 <h2>$ttHeader</h2>
                 <a href="/timetable?w=next">Next Week</a>
+                <a href="/timetable?w=previous">Previous Week</a>
                 <h3>Timetable MONDAY $mondayStr</h3>
                 <div>
                   <div>09:00 - 10:50</div>
@@ -1520,6 +1528,18 @@ class PortalDashboardTest {
                 </div>
                 </body></html>
             """.trimIndent()
+            val ttW0 = """
+                <!doctype html><html><body>
+                <h2>$ttHeader</h2>
+                <h3>Timetable MONDAY $previousMondayStr</h3>
+                <div>
+                  <div>10:00 - 10:55</div>
+                  <div>24CS31 - Sample Course</div>
+                  <div>Dr. Faculty One</div>
+                  <div>LHC 201</div>
+                </div>
+                </body></html>
+            """.trimIndent()
             val eventsHtml = """
                 <!doctype html><html><body>
                 <h2>COE For B.E. CS 3rd SEMESTER 2026-2027</h2>
@@ -1540,6 +1560,7 @@ class PortalDashboardTest {
                 "/cie-2" to cie,
                 "/timetable" to ttW1,
                 "/timetable?w=next" to ttW2,
+                "/timetable?w=previous" to ttW0,
                 "/events" to eventsHtml,
                 "/history" to """<html><body><h2>Cumulative History</h2>
                     <div>CGPA</div><div>7.65</div>
@@ -1576,6 +1597,9 @@ class PortalDashboardTest {
             assertNoLabel("Semester 3") // Home never displays Semester N banner
             val results = requireNotNull(dev.msritian.credits.CreditsGpaStore.getAccountState(app, profileId).examHistory)
             assertEquals(7.65, results.overall)
+            val importedTimetable = runBlocking { repo.timetable(profileId).first() }
+            assertTrue(importedTimetable.any { it.date == previousMonday.toString() && it.room == "LHC 201" })
+            assertTrue(importedTimetable.any { it.date == nextMonday.toString() && it.room == "LHC 305" })
             assertEquals(listOf(7.2, 8.1), results.terms.map { it.sgpa })
             assertNull(results.terms.first().cgpa)
 

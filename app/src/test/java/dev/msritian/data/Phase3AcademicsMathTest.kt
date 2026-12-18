@@ -44,10 +44,10 @@ class Phase3AcademicsMathTest {
 
     @Test
     fun customTargetAcceptsOnlyWholePercentagesInRange() {
-        for (input in listOf("", "0", "101", "81.5", "-1", "999999999999")) {
+        for (input in listOf("", "0", "1", "49", "101", "81.5", "-1", "999999999999")) {
             assertNull(parseCustomAttendanceTarget(input))
         }
-        for (value in listOf(1, 82, 100)) {
+        for (value in listOf(50, 82, 100)) {
             assertEquals(value, parseCustomAttendanceTarget(" $value "))
         }
     }
@@ -407,7 +407,7 @@ class Phase3AcademicsMathTest {
         assertEquals(listOf("L1"), filterCourses(typed, CoursesFilter.LAB).map { it.course.code })
 
         val insightBelow75 = courseRowInsightText(typed[0].course)
-        assertEquals("Attend 4 to reach 75%", insightBelow75)
+        assertEquals("Attend 20 to reach 85%", insightBelow75)
         val insightUnknownLab = courseRowInsightText(typed[1].course)
         assertEquals("Attend 4 to reach 85% (est.)", insightUnknownLab)
         assertFalse(insightUnknownLab.contains("weights unknown"))
@@ -415,9 +415,19 @@ class Phase3AcademicsMathTest {
     }
 
     @Test
+    fun insightUsesSelectedTargetForBothAllowanceAndRecovery() {
+        val row = course("CS", present = 16, absent = 4, conducted = 20)
+        assertEquals("Can miss 12 for 50%", courseRowInsightText(row.copy(threshold = 50.0)))
+        assertEquals("Can miss 1 for 75%", courseRowInsightText(row.copy(threshold = 75.0)))
+        assertEquals("Attend 20 to reach 90%", courseRowInsightText(row.copy(threshold = 90.0)))
+        assertEquals("Cannot reach 100% with existing absences", courseRowInsightText(row.copy(threshold = 100.0)))
+        assertEquals("Can miss 0 for 100%", courseRowInsightText(row.copy(present = 20, absent = 0, threshold = 100.0)))
+    }
+
+    @Test
     fun attendanceInsightUsesOneActionAtExactBenchmarkBoundaries() {
         assertEquals(
-            "Attend 4 to reach 75%",
+            "Attend 20 to reach 85%",
             courseRowInsightText(course("B70", present = 14, absent = 6, conducted = 20)),
         )
         assertEquals(
@@ -445,7 +455,7 @@ class Phase3AcademicsMathTest {
             courseRowInsightText(course("B100", present = 20, absent = 0, conducted = 20)),
         )
         assertEquals(
-            "Attend 30 to reach 75%",
+            "Attend 57 to reach 85%",
             courseRowInsightText(course("ZERO", present = 0, absent = 10, conducted = 10)),
         )
     }
@@ -487,7 +497,7 @@ class Phase3AcademicsMathTest {
             reportedPercent = null,
             equalWeight = false,
         )
-        assertEquals("Attend 10 to reach 75% (est.)", courseRowInsightText(unknownWeightsBelow))
+        assertEquals("Attend 24 to reach 85% (est.)", courseRowInsightText(unknownWeightsBelow))
 
         val unknownWeightsAt85 = course(
             "UNK85",

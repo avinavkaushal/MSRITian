@@ -117,11 +117,14 @@
     <string name="home_calendar_today">Today</string>
     <string name="home_calendar_month_toggle">Month</string>
     <string name="home_calendar_week_toggle">Week</string>
+    <string name="home_timetable_title">Timetable</string>
+    <string name="home_timetable_tomorrow">Tomorrow</string>
+    <string name="home_timetable_yesterday">Yesterday</string>
+    <string name="home_timetable_previous_day">Previous day</string>
+    <string name="home_timetable_next_day">Next day</string>
     <string name="home_add_class_action">Add class</string>
     <string name="home_open_planner_action">Open planner</string>
     <string name="home_plan_overdue">Overdue</string>
-    <string name="home_below_target_insight_title">Needs attention</string>
-    <string name="home_open_academics_action">View all</string>
 
     <string name="academics_segment_courses">Courses</string>
     <string name="academics_segment_marks">Marks</string>

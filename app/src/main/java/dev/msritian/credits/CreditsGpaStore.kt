@@ -3,6 +3,7 @@ package dev.msritian.credits
 import dev.msritian.portal.ExamHistory
 import dev.msritian.portal.ExamPeriod
 
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.util.AtomicFile
 import dev.msritian.data.Course
@@ -76,6 +77,8 @@ internal object CreditsGpaJsonCodec {
                 writeJsonNullableDouble(sb, term.sgpa)
                 sb.append(",\"cgpa\":")
                 writeJsonNullableDouble(sb, term.cgpa)
+                sb.append(",\"earnedCredits\":")
+                writeJsonNullableDouble(sb, term.earnedCredits)
                 sb.append('}')
             }
             sb.append("]}")
@@ -95,6 +98,12 @@ internal object CreditsGpaJsonCodec {
                 writeJsonNullableDouble(sb, input.credits)
                 sb.append(",\"gradePoint\":")
                 writeJsonNullableDouble(sb, input.gradePoint)
+                sb.append(",\"seeTarget\":")
+                writeJsonNullableDouble(sb, input.seeTarget)
+                input.manualGrade?.let {
+                    sb.append(",\"manualGrade\":")
+                    writeJsonString(sb, it)
+                }
                 sb.append('}')
             }
             sb.append('}')
@@ -219,8 +228,10 @@ internal object CreditsGpaJsonCodec {
                 val gradePoint = (itemMap["gradePoint"] as? Number)?.toDouble()
                     ?.takeIf { it.isFinite() && it in 0.0..MAX_GRADE_POINT_SCALE }
                     ?.let { if (it == 0.0) 0.0 else it }
-                if (credits != null || gradePoint != null) {
-                    decoded[normCode] = CourseScenarioInput(normCode, credits, gradePoint)
+                val see = (itemMap["seeTarget"] as? Number)?.toDouble()?.takeIf { it in 0.0..50.0 }
+                val manual = itemMap["manualGrade"] as? String
+                if (credits != null || gradePoint != null || see != null || manual != null) {
+                    decoded[normCode] = CourseScenarioInput(normCode, credits, gradePoint, see, manual)
                 }
             }
             if (decoded.isNotEmpty()) {
@@ -346,7 +357,7 @@ internal object CreditsGpaJsonCodec {
                     val terms = (history["terms"] as List<*>).map {
                         val row = it as Map<*, *>
                         ExamPeriod(row["period"] as String, (row["sgpa"] as? Number)?.toDouble(),
-                            (row["cgpa"] as? Number)?.toDouble())
+                            (row["cgpa"] as? Number)?.toDouble(), (row["earnedCredits"] as? Number)?.toDouble())
                     }
                     ExamHistory((history["overall"] as? Number)?.toDouble(), terms,
                         (history["readAt"] as Number).toLong())
@@ -633,13 +644,16 @@ internal class CreditsGpaFileStore(
                 if (clamped == 0.0) 0.0 else clamped
             }
             val currentSemMap = current.semesterInputs[profileId].orEmpty().toMutableMap()
-            if (cleanCredits == null && cleanGradePoint == null) {
+            val existing = currentSemMap[normCode]
+            if (cleanCredits == null && cleanGradePoint == null && existing?.seeTarget == null && existing?.manualGrade == null) {
                 currentSemMap.remove(normCode)
             } else {
                 currentSemMap[normCode] = CourseScenarioInput(
                     courseCode = normCode,
                     credits = cleanCredits,
                     gradePoint = cleanGradePoint,
+                    seeTarget = existing?.seeTarget,
+                    manualGrade = existing?.manualGrade,
                 )
             }
             val updatedInputs = current.semesterInputs.toMutableMap()
@@ -668,6 +682,16 @@ internal class CreditsGpaFileStore(
             )
         }
     }
+
+    fun saveTarget(profileId: String, code: String, see: Double?, manual: String?) =
+        mutateAccount(profileId) { state ->
+            val key = normalizeCourseCode(code)
+            require(key.isNotEmpty() && (see == null || see in 0.0..50.0))
+            val inputs = state.semesterInputs[profileId].orEmpty()
+            val old = inputs[key] ?: CourseScenarioInput(key)
+            val next = old.copy(seeTarget = see, manualGrade = manual)
+            state.copy(semesterInputs = state.semesterInputs + (profileId to (inputs + (key to next))))
+        }
 
     fun setScaleMax(profileId: String, scaleMax: Double): AccountCreditsState {
         require(profileId.isNotBlank()) { "Invalid profile ID." }
@@ -920,6 +944,23 @@ internal object CreditsGpaStore {
                     },
                     clockMillis = { PortalSyncEnvironment.clock().millis() },
                 )
+            }
+        }
+    }
+
+    private val targetWrites = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+    )
+
+    fun saveTarget(context: Context, profileId: String, code: String, see: Double?, manual: String?) {
+        val store = storeFor(context)
+        targetWrites.launch {
+            try {
+                store.saveTarget(profileId, code, see, manual)
+            } catch (_: java.io.IOException) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, "Couldn’t save target", android.widget.Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }

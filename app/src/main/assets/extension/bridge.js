@@ -541,7 +541,21 @@
     return url;
   }
 
+  function recordTiming(run, stage, step, started) {
+    if (run.timing) {
+      run.timing.push([stage, step, Math.round(performance.now() - started)]);
+    }
+  }
+
+  function timingStart(run) {
+    return run.timing ? performance.now() : 0;
+  }
+
   async function fetchDetailDoc(url, stage, run) {
+    if (run.inFlight >= (run.paired ? 2 : 1)) {
+      throw new ReadFailure("INCOMPLETE_DATA", stage);
+    }
+    const started = timingStart(run);
     const fetchController = new AbortController();
     const onRunAbort = () => fetchController.abort();
     if (run.controller.signal.aborted) {
@@ -555,6 +569,8 @@
       fetchController.abort();
     }, FETCH_TIMEOUT_MS);
 
+    run.inFlight++;
+    run.peakFetches = Math.max(run.peakFetches, run.inFlight);
     try {
       const response = await fetch(url.href, {
         method: "GET",
@@ -563,6 +579,7 @@
         cache: "no-store",
         signal: fetchController.signal,
       });
+      recordTiming(run, stage, "headers", started);
       // Keep timeout and cancellation active until the full response body arrives.
       return await readDetailDoc(response, url, stage, run);
     } catch (err) {
@@ -575,13 +592,23 @@
       }
       throw new ReadFailure("REDIRECT_OR_NETWORK", stage);
     } finally {
+      run.inFlight--;
+      recordTiming(run, stage, "request", started);
       clearTimeout(timer);
       run.controller.signal.removeEventListener("abort", onRunAbort);
     }
   }
 
-  async function fetchDetailTables(url, stage, run) {
-    return tables(await fetchDetailDoc(url, stage, run));
+  async function fetchParsedDetail(url, stage, run, parse) {
+    const detailTables = tables(await fetchDetailDoc(url, stage, run));
+    const started = timingStart(run);
+    try {
+      const parsed = parse(detailTables);
+      recordTiming(run, stage, "parse", started);
+      return parsed;
+    } catch {
+      throw new ReadFailure("INCOMPLETE_DATA", stage);
+    }
   }
 
   async function readDetailDoc(response, url, stage, run) {
@@ -621,7 +648,9 @@
     if (!contentType.toLowerCase().includes("text/html")) {
       throw new ReadFailure("INCOMPLETE_DATA", stage);
     }
+    const bodyStarted = timingStart(run);
     const html = await response.text();
+    recordTiming(run, stage, "body", bodyStarted);
     if (run.cancelled) {
       throw new ReadFailure("CANCELLED", stage);
     }
@@ -631,7 +660,9 @@
     if (html.length > MAX_HTML_BYTES) {
       throw new ReadFailure("INCOMPLETE_DATA", stage);
     }
+    const domStarted = timingStart(run);
     const doc = new DOMParser().parseFromString(html, "text/html");
+    recordTiming(run, stage, "dom", domStarted);
     if (doc.querySelector("meta[http-equiv='refresh' i]")) {
       throw new ReadFailure("REDIRECT_OR_NETWORK", stage);
     }
@@ -787,6 +818,7 @@
   }
 
   async function paceScheduleFetch(stageName, run) {
+    const started = timingStart(run);
     if (location.protocol === "https:") {
       try {
         await sleepWithSignal(LIVE_INTER_COURSE_DELAY_MS, run.controller.signal);
@@ -799,6 +831,7 @@
       }
       if (run.timedOut) throw new ReadFailure("TIMEOUT", stageName);
     }
+    recordTiming(run, stageName, "pace", started);
   }
 
   function emitScheduleProgress(stageName, run, includeScheduleProgress) {
@@ -815,8 +848,8 @@
     });
   }
 
-  async function fetchScheduleDocSafely(url, stageName, run) {
-    await paceScheduleFetch(stageName, run);
+  async function fetchScheduleDocSafely(url, stageName, run, alreadyPaced = false) {
+    if (!alreadyPaced) await paceScheduleFetch(stageName, run);
     try {
       const doc = await fetchDetailDoc(url, stageName, run);
       if (!active || run.cancelled || currentRun !== run) {
@@ -826,7 +859,8 @@
     } catch (err) {
       if (
         err instanceof ReadFailure &&
-        (err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA" || err.code === "REDIRECT_OR_NETWORK")
+        (err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA" ||
+          (err.code === "REDIRECT_OR_NETWORK" && !run.paired))
       ) {
         return { ok: false, doc: null };
       }
@@ -834,7 +868,27 @@
     }
   }
 
-  async function readTimetableSection(inlineResult, candidateUrls, run, includeScheduleProgress) {
+  function needsTimetableLanding(inlineResult) {
+    return !inlineResult.conflict && (inlineResult.status === "UNAVAILABLE" || !inlineResult.entries.length);
+  }
+
+  function needsEventsLanding(inlineResult) {
+    return !inlineResult.conflict && inlineResult.events.length === 0;
+  }
+
+  async function awaitReadPair(run, first, second) {
+    const pair = [first, second];
+    try {
+      return await Promise.all(pair);
+    } catch (failure) {
+      // Stop the peer immediately and keep the original failure.
+      run.controller.abort();
+      await Promise.allSettled(pair);
+      throw failure;
+    }
+  }
+
+  async function readTimetableSection(inlineResult, candidateUrls, run, includeScheduleProgress, preloaded = null) {
     emitScheduleProgress("Timetable", run, includeScheduleProgress);
     const unavailable = {
       status: "UNAVAILABLE",
@@ -860,20 +914,22 @@
     let rootUrl = currentLocation;
     let firstParsed = inlineResult;
 
-    if (firstParsed.status === "UNAVAILABLE" || !firstParsed.entries.length) {
+    if (needsTimetableLanding(firstParsed)) {
       if (candidateUrls.length === 0) return inlineResult;
       if (candidateUrls.length > 1) {
         return { ...unavailable, status: "PARTIAL" };
       }
       const targetUrl = candidateUrls[0];
       visited.add(targetUrl.origin + targetUrl.pathname + targetUrl.search);
-      const firstFetch = await fetchScheduleDocSafely(targetUrl, "Timetable", run);
+      const firstFetch = preloaded ?? await fetchScheduleDocSafely(targetUrl, "Timetable", run);
       if (!firstFetch.ok) {
         return unavailable;
       }
       rootDoc = firstFetch.doc;
       rootUrl = targetUrl;
+      const parseStarted = timingStart(run);
       firstParsed = CourseParser.timetable(rootDoc, uniqueCourseCodes);
+      recordTiming(run, "Timetable", "parse", parseStarted);
       if (firstParsed.conflict || firstParsed.status === "UNAVAILABLE") {
         return firstParsed;
       }
@@ -887,19 +943,37 @@
       hadPartialFailure = true;
     }
 
-    // Bounded depth-1 navigation: at most Next Week + Previous Week from the landing timetable page.
+    // Bounded depth-1 navigation: at most two distinct links from the landing timetable page.
+    const weekUrls = [];
     for (const weekUrl of [weekLinks.nextUrl, weekLinks.previousUrl]) {
       if (!weekUrl) continue;
       const key = weekUrl.origin + weekUrl.pathname + weekUrl.search;
       if (visited.has(key)) continue;
       visited.add(key);
+      weekUrls.push(weekUrl);
+    }
 
-      const weekFetch = await fetchScheduleDocSafely(weekUrl, "Timetable", run);
+    let pairedWeeks = null;
+    if (run.pairTimetableWeeks && !weekLinks.ambiguous && weekUrls.length === 2) {
+      await paceScheduleFetch("Timetable", run);
+      run.weekPairs = 1;
+      pairedWeeks = await awaitReadPair(
+        run,
+        fetchScheduleDocSafely(weekUrls[0], "Timetable", run, true),
+        fetchScheduleDocSafely(weekUrls[1], "Timetable", run, true),
+      );
+    }
+
+    // Parse in the original order and merge through the same validation path.
+    for (const [index, weekUrl] of weekUrls.entries()) {
+      const weekFetch = pairedWeeks === null ? await fetchScheduleDocSafely(weekUrl, "Timetable", run) : pairedWeeks[index];
       if (!weekFetch.ok) {
         hadPartialFailure = true;
         continue;
       }
+      const parseStarted = timingStart(run);
       const weekParsed = CourseParser.timetable(weekFetch.doc, uniqueCourseCodes);
+      recordTiming(run, "Timetable", "parse", parseStarted);
       if (weekParsed.conflict) {
         return weekParsed;
       }
@@ -913,7 +987,7 @@
     return CourseParser.mergeTimetableResults(pageResults, hadPartialFailure);
   }
 
-  async function readEventsSection(inlineResult, candidateUrls, run, includeScheduleProgress) {
+  async function readEventsSection(inlineResult, candidateUrls, run, includeScheduleProgress, preloaded = null) {
     emitScheduleProgress("Events", run, includeScheduleProgress);
     const unavailable = {
       status: "UNAVAILABLE",
@@ -925,7 +999,7 @@
       conflictMessage: null,
     };
 
-    if (inlineResult.conflict || inlineResult.events.length > 0) {
+    if (!needsEventsLanding(inlineResult)) {
       return inlineResult;
     }
     if (candidateUrls.length === 0) {
@@ -935,11 +1009,13 @@
       return { ...unavailable, status: "PARTIAL" };
     }
     const targetUrl = candidateUrls[0];
-    const fetched = await fetchScheduleDocSafely(targetUrl, "Events", run);
+    const fetched = preloaded ?? await fetchScheduleDocSafely(targetUrl, "Events", run);
     if (!fetched.ok) {
       return unavailable;
     }
+    const parseStarted = timingStart(run);
     const parsed = CourseParser.events(fetched.doc, uniqueCourseCodes);
+    recordTiming(run, "Events", "parse", parseStarted);
     return parsed.status === "UNAVAILABLE" && !parsed.conflict ? unavailable : parsed;
   }
 
@@ -947,15 +1023,24 @@
     return run.totalCourses ?? 1;
   }
 
-  async function runCourseRead(mode, requestedCodes, readId, includeSchedule = false) {
+  async function runCourseRead(mode, requestedCodes, readId, includeSchedule = false, profile = false, pairCourseReads = false, pairScheduleReads = false, pairTimetableWeeks = false) {
     if (!active || currentRun || stoppedFatally) return;
     const run = {
       readId: readId ?? null,
       mode,
+      paired: mode === "semester" && pairCourseReads,
+      pairScheduleReads: mode === "semester" && pairCourseReads && pairScheduleReads,
+      pairTimetableWeeks: mode === "semester" && pairCourseReads && pairScheduleReads && pairTimetableWeeks,
+      schedulePairs: 0,
+      weekPairs: 0,
       controller: new AbortController(),
       cancelled: false,
       timedOut: false,
+      timing: profile ? [] : null,
+      inFlight: 0,
+      peakFetches: 0,
     };
+    const readerStarted = timingStart(run);
     currentRun = run;
 
     let stage = "Dashboard";
@@ -1013,6 +1098,7 @@
         }
 
         const { course, attUrl, marksUrl } = resolvedCourses[i];
+        const paceStarted = timingStart(run);
         if (mode === "semester" && i > 0 && location.protocol === "https:") {
           try {
             await sleepWithSignal(LIVE_INTER_COURSE_DELAY_MS, run.controller.signal);
@@ -1024,49 +1110,43 @@
           if (run.timedOut) throw new ReadFailure("TIMEOUT", stage);
         }
 
-        stage = "Attendance";
-        if (mode === "semester") {
-          postToApp({
-            type: "readProgress",
-            ...(run.readId != null ? { readId: run.readId } : {}),
-            inIncognitoContext: true,
-            isTopWindow: true,
-            current: i + 1,
-            total: resolvedCourses.length,
-            code: course.code,
-            stage,
-          });
-        }
+        recordTiming(run, "Attendance", "pace", paceStarted);
+        const progress = nextStage => {
+          stage = nextStage;
+          if (mode === "semester") {
+            postToApp({
+              type: "readProgress",
+              ...(run.readId != null ? { readId: run.readId } : {}),
+              inIncognitoContext: true,
+              isTopWindow: true,
+              current: i + 1,
+              total: resolvedCourses.length,
+              code: course.code,
+              stage,
+            });
+          }
+        };
 
-        const attTables = await fetchDetailTables(attUrl, stage, run);
+        progress("Attendance");
+        const attendance = fetchParsedDetail(attUrl, "Attendance", run, CourseParser.attendance);
         let slots;
-        try {
-          slots = CourseParser.attendance(attTables);
-        } catch {
-          throw new ReadFailure("INCOMPLETE_DATA", stage);
-        }
-        if (!active || run.cancelled || currentRun !== run) return;
-
-        stage = "CIE";
-        if (mode === "semester") {
-          postToApp({
-            type: "readProgress",
-            ...(run.readId != null ? { readId: run.readId } : {}),
-            inIncognitoContext: true,
-            isTopWindow: true,
-            current: i + 1,
-            total: resolvedCourses.length,
-            code: course.code,
-            stage,
-          });
-        }
-
-        const marksTables = await fetchDetailTables(marksUrl, stage, run);
         let parsedMarks;
-        try {
-          parsedMarks = CourseParser.marks(marksTables);
-        } catch {
-          throw new ReadFailure("INCOMPLETE_DATA", stage);
+        if (run.paired) {
+          // The next course and the optional schedule reads wait for both
+          // detail reads for the current course to complete.
+          const attendanceWithProgress = attendance.then(result => {
+            if (active && !run.cancelled && currentRun === run && !run.controller.signal.aborted) {
+              progress("CIE");
+            }
+            return result;
+          });
+          const marks = fetchParsedDetail(marksUrl, "CIE", run, CourseParser.marks);
+          [slots, parsedMarks] = await awaitReadPair(run, attendanceWithProgress, marks);
+        } else {
+          slots = await attendance;
+          if (!active || run.cancelled || currentRun !== run) return;
+          progress("CIE");
+          parsedMarks = await fetchParsedDetail(marksUrl, "CIE", run, CourseParser.marks);
         }
         if (!active || run.cancelled || currentRun !== run) return;
 
@@ -1115,16 +1195,39 @@
       let conflictMessage = dashMeta.conflictMessage ?? null;
 
       if (mode === "semester") {
+        const inlineStarted = timingStart(run);
         const inlineTimetable = CourseParser.timetable(document, uniqueCourseCodes);
         const inlineEvents = CourseParser.events(document, uniqueCourseCodes);
         const { timetableUrls, eventsUrls, examUrls } = discoverScheduleLinks();
+        recordTiming(run, "Dashboard", "parse", inlineStarted);
 
+        // Pair only two unambiguous landing pages that the ordinary reader
+        // would actually fetch. The linked timetable weeks still wait.
+        const pairLandings = run.pairScheduleReads &&
+          needsTimetableLanding(inlineTimetable) && timetableUrls.length === 1 &&
+          needsEventsLanding(inlineEvents) && eventsUrls.length === 1 &&
+          timetableUrls[0].href !== eventsUrls[0].href;
+        let timetableLanding = null;
+        let eventsLanding = null;
         stage = "Timetable";
+        if (pairLandings) {
+          emitScheduleProgress("Timetable", run, includeSchedule);
+          await paceScheduleFetch("Timetable", run);
+          run.schedulePairs = 1;
+          [timetableLanding, eventsLanding] = await awaitReadPair(
+            run,
+            fetchScheduleDocSafely(timetableUrls[0], "Timetable", run, true),
+            fetchScheduleDocSafely(eventsUrls[0], "Events", run, true),
+          );
+          if (!active || run.cancelled || currentRun !== run) return;
+        }
+
         timetable = await readTimetableSection(
           inlineTimetable,
           timetableUrls,
           run,
-          includeSchedule,
+          includeSchedule && !pairLandings,
+          timetableLanding,
         );
         if (!active || run.cancelled || currentRun !== run) return;
 
@@ -1134,12 +1237,17 @@
           eventsUrls,
           run,
           includeSchedule,
+          eventsLanding,
         );
         if (!active || run.cancelled || currentRun !== run) return;
 
         if (examUrls.length === 1) {
           const history = await fetchScheduleDocSafely(examUrls[0], "Exam History", run);
-          if (history.ok) examHistory = CourseParser.examHistory(history.doc);
+          if (history.ok) {
+            const parseStarted = timingStart(run);
+            examHistory = CourseParser.examHistory(history.doc);
+            recordTiming(run, "Exam History", "parse", parseStarted);
+          }
           if (!active || run.cancelled || currentRun !== run) return;
         }
         const conflictMessages = [];
@@ -1212,13 +1320,18 @@
             }
           : {}),
       };
+      const serializeStarted = timingStart(run);
+      const encodedPayload = JSON.stringify(payload);
+      recordTiming(run, "Dashboard", "serialize", serializeStarted);
+      recordTiming(run, "Dashboard", "total", readerStarted);
       postToApp({
         type: mode === "semester" ? "semesterPayload" : "coursePayload",
         ...(run.readId != null ? { readId: run.readId } : {}),
         inIncognitoContext: true,
         isTopWindow: true,
         // GeckoView cannot marshal mixed-type slot and mark arrays directly.
-        payload: JSON.stringify(payload),
+        payload: encodedPayload,
+        ...(run.timing ? { timing: JSON.stringify(run.timing), peakFetches: run.peakFetches, schedulePairs: run.schedulePairs, weekPairs: run.weekPairs } : {}),
       });
     } catch (err) {
       if (!active || run.cancelled) return;
@@ -1230,6 +1343,7 @@
           : "INCOMPLETE_DATA";
       const errStage = err instanceof ReadFailure ? err.stage : stage;
       stoppedFatally = true;
+      recordTiming(run, "Dashboard", "total", readerStarted);
       postToApp({
         type: "readError",
         ...(run.readId != null ? { readId: run.readId } : {}),
@@ -1237,6 +1351,7 @@
         isTopWindow: true,
         stage: errStage,
         code,
+        ...(run.timing ? { timing: JSON.stringify(run.timing), peakFetches: run.peakFetches, schedulePairs: run.schedulePairs, weekPairs: run.weekPairs } : {}),
       });
     } finally {
       if (totalTimer !== null) clearTimeout(totalTimer);
@@ -1298,7 +1413,14 @@
       return;
     }
     if (msg.type === "readSemester" && Array.isArray(msg.codes)) {
-      void runCourseRead("semester", msg.codes, readId, msg.includeSchedule === true);
+      void runCourseRead(
+        "semester", msg.codes, readId,
+        msg.includeSchedule === true,
+        msg.profile === true,
+        msg.pairCourseReads === true,
+        msg.pairScheduleReads === true,
+        msg.pairTimetableWeeks === true,
+      );
     }
   });
   port.onDisconnect?.addListener?.(() => {

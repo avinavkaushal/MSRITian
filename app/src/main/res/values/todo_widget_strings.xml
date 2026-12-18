@@ -1,0 +1,18 @@
+<resources>
+    <string name="todo_widget_name">MSRITian To-do</string>
+    <string name="todo_widget_description">Scrollable planner tasks with quick completion and add shortcuts.</string>
+    <string name="todo_widget_title">To-do</string>
+    <string name="todo_widget_all_clear">All clear</string>
+    <string name="todo_widget_add_desc">Add to-do</string>
+    <string name="todo_widget_complete_desc">Complete %1$s</string>
+    <string name="todo_widget_empty_title">All caught up</string>
+    <string name="todo_widget_empty_subtitle">No open deadlines, exams or study tasks.</string>
+    <string name="todo_widget_empty_add_action">Add to-do</string>
+    <string name="todo_widget_signed_out_title">Not signed in</string>
+    <string name="todo_widget_signed_out_subtitle">Open MSRITian to connect your portal account.</string>
+    <string name="todo_widget_locked_title">Details hidden</string>
+    <string name="todo_widget_locked_subtitle">Unlock your device and open MSRITian.</string>
+    <string name="widget_sheet_tab_timetable">Timetable</string>
+    <string name="widget_sheet_tab_todo">To-do</string>
+    <string name="todo_widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian To-do.</string>
+</resources>

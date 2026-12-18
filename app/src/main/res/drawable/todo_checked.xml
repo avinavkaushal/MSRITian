@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M12,1A11,11 0,1 0,12 23A11,11 0,1 0,12 1"
+        android:fillColor="@color/todo_widget_success" />
+    <path android:pathData="M6,12L10,16L18,8" android:strokeWidth="2"
+        android:strokeColor="@color/todo_widget_on_success" android:strokeLineJoin="round" android:strokeLineCap="round"/>
+</vector>

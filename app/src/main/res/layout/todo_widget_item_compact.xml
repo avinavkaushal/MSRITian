@@ -1,0 +1,55 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:addStatesFromChildren="true"
+    android:foreground="@drawable/todo_row_dim"
+    android:id="@+id/todo_row_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:minHeight="48dp"
+    android:orientation="horizontal">
+
+    <CheckBox
+        android:id="@+id/todo_row_ring"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:button="@null"
+        android:background="@drawable/todo_check_normal"
+        android:backgroundTint="@null" />
+
+    <LinearLayout
+        android:id="@+id/todo_row_right"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/todo_row_body"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp">
+
+            <TextView
+                android:id="@+id/todo_row_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:textColor="@color/todo_widget_text"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/todo_row_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/todo_widget_border"
+            android:importantForAccessibility="no" />
+    </LinearLayout>
+</LinearLayout>

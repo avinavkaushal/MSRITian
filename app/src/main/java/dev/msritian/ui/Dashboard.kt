@@ -1,6 +1,8 @@
 package dev.msritian.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Transition
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -130,6 +132,12 @@ data class PlannerTapRequest(
     val token: Long,
     val profileId: String?,
     val itemId: String?,
+    val openAddForm: Boolean = false,
+)
+
+data class HomeTapRequest(
+    val token: Long,
+    val date: LocalDate?,
 )
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -146,6 +154,8 @@ fun Dashboard(
     onSecureWindowChanged: (Boolean) -> Unit = {},
     plannerTapRequest: PlannerTapRequest? = null,
     onConsumePlannerTap: () -> Unit = {},
+    homeTapRequest: HomeTapRequest? = null,
+    onConsumeHomeTap: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val earlyAppearance by model.appearance.collectAsStateWithLifecycle()
@@ -179,7 +189,7 @@ fun Dashboard(
         context.getSharedPreferences("home_display", Context.MODE_PRIVATE)
     }
     var attendanceTarget by remember(attendancePrefs, state.account?.id) {
-        mutableIntStateOf(attendancePrefs.getInt("attendance_target", 85).takeIf { it in 1..100 } ?: 85)
+        mutableIntStateOf(attendancePrefs.getInt("attendance_target", 85).coerceIn(attendanceTargetRange))
     }
     var coursesFilter by rememberSaveable { mutableStateOf(CoursesFilter.ALL) }
     var selectedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -189,6 +199,7 @@ fun Dashboard(
     var editingPortalAccount by rememberSaveable { mutableStateOf(false) }
     var showSemesterSwitcher by rememberSaveable { mutableStateOf(false) }
     var pullRefreshing by remember { mutableStateOf(false) }
+    var requestedHomeDate by remember { mutableStateOf<Pair<Long, LocalDate>?>(null) }
 
     val active = state.profile
     val batchKey = "lab_batch_${active?.id}"
@@ -200,6 +211,33 @@ fun Dashboard(
     val profileScroll = key(active?.id, state.account?.id) { rememberScrollState() }
     val settingsScroll = key(state.account?.id) { rememberScrollState() }
     var plannerView by rememberSaveable(active?.id) { mutableStateOf(PlannerView.AGENDA) }
+    val planSaving by model.planSaving.collectAsStateWithLifecycle()
+    val inArchive = tab == Tab.PLANNER && plannerView == PlannerView.ARCHIVE
+    val archiveIds = remember(state.plans, inArchive) {
+        if (inArchive) state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }.map { it.id }.reversed()
+        else emptyList()
+    }
+    var selected by rememberSaveable(active?.id, inArchive) { mutableStateOf(emptyList<String>()) }
+    val selection = remember(selected, active?.id, inArchive) { ArchiveSelection(selected) { selected = it } }
+    var confirming by remember(selection) { mutableStateOf(false) }
+    var restored by remember(active?.id, inArchive) { mutableStateOf<String?>(null) }
+    LaunchedEffect(archiveIds, state.loaded) {
+        if (state.loaded) selected = selected.intersect(archiveIds.toSet()).toList()
+    }
+    LaunchedEffect(restored) {
+        if (restored != null) {
+            delay(2500)
+            restored = null
+        }
+    }
+    val archiveScope = rememberCoroutineScope()
+    val archiveBusy = busy || planSaving || selection.deleting
+    LaunchedEffect(planSaving, error, selection) {
+        if (!planSaving && error != null && selection.deleting) {
+            selection.exitTime = 0f
+            selection.deleting = false
+        }
+    }
     var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
     LaunchedEffect(tab) {
         if (tab != Tab.PROFILE) { settingsOpen = false; predictorOpen = false }
@@ -241,10 +279,37 @@ fun Dashboard(
         editingPortalAccount = false
         timetableEditorRequest = null
         selectedCourseId = null
+        showSemesterSwitcher = false
+        settingsOpen = false
+        predictorOpen = false
         model.clearError()
         model.clearTimetableError()
+        if (request.openAddForm || request.itemId == null) {
+            plannerView = PlannerView.AGENDA
+        }
         focusedPlanId = request.itemId
+        addingPlan = request.openAddForm
         tab = Tab.PLANNER
+    }
+
+    LaunchedEffect(homeTapRequest, state.loaded, state.accountLoaded, state.account?.id, state.accountLoadError) {
+        val request = homeTapRequest ?: return@LaunchedEffect
+        if (!state.loaded || !state.accountLoaded) return@LaunchedEffect
+        onConsumeHomeTap()
+        showAccountSetup = false
+        editingPortalAccount = false
+        timetableEditorRequest = null
+        selectedCourseId = null
+        focusedPlanId = null
+        showSemesterSwitcher = false
+        settingsOpen = false
+        predictorOpen = false
+        model.clearError()
+        model.clearTimetableError()
+        tab = Tab.HOME
+        if (request.date != null && state.account != null && !state.accountLoadError) {
+            requestedHomeDate = request.token to request.date
+        }
     }
 
     LaunchedEffect(state.account?.id, active?.id) {
@@ -270,8 +335,25 @@ fun Dashboard(
         else -> null
     }
 
-    LaunchedEffect(accountScreenMode, tab) {
-        onSecureWindowChanged(accountScreenMode != null || tab == Tab.PROFILE)
+    val destination = when (tab) {
+        Tab.ACADEMICS -> state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
+        Tab.PROFILE -> when {
+            settingsOpen -> "settings"
+            predictorOpen && state.courses.isNotEmpty() -> "predictor"
+            else -> null
+        }
+        else -> null
+    }
+    val pageTransition = key(tab, active?.id, state.account?.id) {
+        updateTransition(destination, label = "Dashboard page")
+    }
+    // Both pages are drawn during navigation. Protect every frame containing Profile.
+    val predictorOnly = destination == "predictor" && pageTransition.currentState == destination &&
+        !pageTransition.isRunning && !state.loadError
+    val secureWindow = accountScreenMode != null || (tab == Tab.PROFILE && !predictorOnly)
+    DisposableEffect(secureWindow) {
+        onSecureWindowChanged(secureWindow)
+        onDispose { }
     }
     DisposableEffect(Unit) {
         onDispose { onSecureWindowChanged(false) }
@@ -397,6 +479,24 @@ fun Dashboard(
     }
 
     DashboardTheme(dark) {
+        if (confirming && inArchive && active != null && !archiveBusy) {
+            ArchiveConfirmation(selected.size, { confirming = false }) {
+                confirming = false
+                selection.deleting = true
+                val ids = selection.ids.toSet()
+                archiveScope.launch {
+                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        val duration = 180 + 40 * (ids.size - 1).coerceIn(0, 5)
+                        androidx.compose.animation.core.animate(0f, duration.toFloat(),
+                            animationSpec = androidx.compose.animation.core.tween(duration,
+                                easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f))) { time, _ ->
+                            selection.exitTime = time
+                        }
+                    }
+                    model.deletePlans(active.id, ids) { selection.update(emptyList()) }
+                }
+            }
+        }
         if (!state.loaded || !state.accountLoaded) {
             HomeSkeleton()
             return@DashboardTheme
@@ -498,6 +598,13 @@ fun Dashboard(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
+                if (inArchive && selected.isEmpty()) restored?.let { id ->
+                    RestoredNotice(backdrop) {
+                        restored = null
+                        plannerView = PlannerView.AGENDA
+                        focusedPlanId = id
+                    }
+                }
                 if (tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
                     PlannerGlassAddButton(backdrop, plannerView) {
                         if (plannerView == PlannerView.WEEK) {
@@ -511,7 +618,9 @@ fun Dashboard(
                 }
             },
             bottomBar = {
-                TabBar(tab, backdrop) { nextTab ->
+                if (inArchive && selected.isNotEmpty()) {
+                    ArchiveBar(backdrop, selection, archiveIds, archiveBusy) { confirming = true }
+                } else TabBar(tab, backdrop) { nextTab ->
                     model.clearError()
                     if (nextTab == Tab.ACADEMICS && tab == Tab.ACADEMICS && selectedCourseId != null) {
                         selectedCourseId = null
@@ -525,12 +634,6 @@ fun Dashboard(
             val pullEnabled = !state.loadError &&
                 state.account != null &&
                 tab == Tab.ACADEMICS
-            val selectedCourseSnapshot = if (tab == Tab.ACADEMICS && selectedCourseId != null) {
-                state.courses.firstOrNull { it.course.id == selectedCourseId }
-            } else {
-                null
-            }
-
             @Composable
             fun PageScrollBody(detail: CourseSnapshot?, showingPredictor: Boolean, showingSettings: Boolean) {
                 key(tab, detail?.course?.id, active?.id, state.account?.id, showingSettings, showingPredictor) {
@@ -617,6 +720,8 @@ fun Dashboard(
                                             busy = busy,
                                             error = error,
                                             today = currentDate,
+                                            requestedDate = requestedHomeDate,
+                                            onConsumeRequestedDate = { requestedHomeDate = null },
                                             onSyncClick = { requestSync(fromPull = false) },
                                             onEditClass = { entry ->
                                                 model.clearTimetableError()
@@ -629,13 +734,6 @@ fun Dashboard(
                                                 academicsSection = AcademicsSection.COURSES
                                                 coursesFilter = CoursesFilter.BELOW_TARGET
                                                 selectedCourseId = null
-                                                tab = Tab.ACADEMICS
-                                            },
-                                            onOpenCourse = { courseId ->
-                                                model.clearError()
-                                                academicsSection = AcademicsSection.COURSES
-                                                coursesFilter = CoursesFilter.ALL
-                                                selectedCourseId = courseId
                                                 tab = Tab.ACADEMICS
                                             },
                                         )
@@ -691,8 +789,8 @@ fun Dashboard(
                                             onOpenAllSemesters = { showSemesterSwitcher = true },
                                         )
                                     }
-                                    val planSaving by model.planSaving.collectAsStateWithLifecycle()
                                     PlannerScreen(
+                                        selection = selection,
                                         planSaving = planSaving,
                                         view = plannerView,
                                         onViewChange = { plannerView = it },
@@ -703,7 +801,11 @@ fun Dashboard(
                                         busy = busy,
                                         error = error,
                                         onChange = model::changePlan,
-                                        onToggleCompleted = { item -> model.togglePlanCompleted(item) },
+                                        onToggleCompleted = { item ->
+                                            model.togglePlanCompleted(item) {
+                                                if (item.completed) restored = item.id
+                                            }
+                                        },
                                         clearError = model::clearError,
                                         editClass = {
                                             model.clearTimetableError()
@@ -726,7 +828,6 @@ fun Dashboard(
                                         onTarget = {
                                             attendanceTarget = it
                                             attendancePrefs.edit { putInt("attendance_target", it) }
-                                            dev.msritian.widget.HomeWidgetManager.refresh(context)
                                         },
                                         onBatch = {
                                             labBatch = it
@@ -764,22 +865,13 @@ fun Dashboard(
             }
 
             key(tab, active?.id, state.account?.id) {
-                val destination = when (tab) {
-                    Tab.ACADEMICS -> selectedCourseSnapshot?.course?.id
-                    Tab.PROFILE -> when {
-                        settingsOpen -> "settings"
-                        predictorOpen && state.courses.isNotEmpty() -> "predictor"
-                        else -> null
-                    }
-                    else -> null
-                }
                 Box(
                     modifier = Modifier.fillMaxSize().drawWithContent {
                         backdrop.record { this@drawWithContent.drawContent() }
                         drawLayer(backdrop)
                     },
                 ) {
-                    DashboardPageTransition(destination) { page ->
+                    DashboardPageTransition(pageTransition) { page ->
                         val showingPredictor = tab == Tab.PROFILE && page == "predictor"
                         val showingSettings = tab == Tab.PROFILE && page == "settings"
                         val detail = if (tab == Tab.ACADEMICS && page != null) {
@@ -830,9 +922,8 @@ fun Dashboard(
 // Keep the incoming and outgoing pages alive at their own scroll offsets.
 // The detail remains above the parent on both push and pop.
 @Composable
-internal fun DashboardPageTransition(destination: String?, content: @Composable (String?) -> Unit) {
-    AnimatedContent(
-        targetState = destination,
+private fun DashboardPageTransition(transition: Transition<String?>, content: @Composable (String?) -> Unit) {
+    transition.AnimatedContent(
         modifier = Modifier.fillMaxSize().clipToBounds(),
         transitionSpec = {
             val push = targetState != null
@@ -845,7 +936,6 @@ internal fun DashboardPageTransition(destination: String?, content: @Composable 
             (enter togetherWith exit).apply { targetContentZIndex = if (push) 1f else 0f }
                 .using(null)
         },
-        label = "Dashboard page",
     ) { page ->
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .testTag(if (page == null) "dashboard_parent" else "dashboard_detail")) {

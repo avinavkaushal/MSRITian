@@ -3,7 +3,6 @@ package dev.msritian.credits
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.rotate
@@ -15,7 +14,6 @@ import dev.msritian.ui.GroupedCard
 import dev.msritian.ui.Title
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,13 +22,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.msritian.R
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.portal.PortalSyncEnvironment
-import dev.msritian.ui.AppTextField
 import dev.msritian.ui.GroupedListCard
 import dev.msritian.ui.GroupedRow
 import dev.msritian.ui.HairlineDivider
@@ -123,27 +119,35 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
     val account = rememberAccountCreditsState(profileId)
     val colors = MsritianTheme.colors
     val type = MsritianTheme.typography
-    val published = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa
-    // What-if inputs live only for the lifetime of this page. Credits persist per course.
-    val roster = courses.map { it.course.id }
-    var manual by rememberSaveable(roster) { mutableStateOf(IntArray(roster.size) { -1 }) }
-    val scores = rememberSaveable(roster) { mutableStateOf(FloatArray(courses.size) { 35f }) }
+    val context = LocalContext.current.applicationContext
     val rows = resolveSemesterCourses(courses, account, profileId)
-    var priorOverride by rememberSaveable { mutableStateOf<String?>(null) }
-    val previous = priorOverride ?: published?.let(::formatGpaValue).orEmpty()
-    var carried by rememberSaveable { mutableStateOf(if (extractSemesterFromProfileId(profileId) == 1) "0" else "") }
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    val semester = extractSemesterFromProfileId(profileId)
+    val history = account.examHistory
+    val previous = history?.overall
+    val carried = when {
+        semester == 1 -> 0.0
+        semester != null && history != null && history.terms.size == semester - 1 &&
+            history.terms.all { it.earnedCredits != null } -> history.terms.sumOf { requireNotNull(it.earnedCredits) }
+        else -> null
+    }
+    val roster = rows.map { it.course.id }
+    val manual = remember(profileId, roster) {
+        rows.map { row -> mutableStateOf(AbsoluteGrade.entries.find { it.name == row.studentScenario?.manualGrade }) }
+    }
+    val scores = remember(profileId, roster) {
+        rows.map { mutableFloatStateOf(it.studentScenario?.seeTarget?.toFloat() ?: 35f) }
+    }
     val codes = remember(courses) { courses.map { it.course.code }.toSet() }
     val blocks = rows.map { it.course.predictionBlock(it.examEligibility) }
     val predictions = rows.mapIndexed { i, row ->
         val grade = when {
-            blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), scores.value[i].toDouble())
-            blocks[i]?.manual == true -> AbsoluteGrade.entries.getOrNull(manual[i])
+            blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), scores[i].floatValue.toDouble())
+            blocks[i]?.manual == true -> manual[i].value
             else -> null
         }
         ForecastCourse(row.effectiveCredits, grade)
     }
-    val result = forecast(predictions, parseFiniteInputNumber(carried), parseFiniteInputNumber(previous))
+    val result = forecast(predictions, carried, previous)
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to Profile" }) {
             BackChevronGlyph(colors.accent, Modifier.size(20.dp))
@@ -160,55 +164,59 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
         style = type.bodySecondary, color = colors.muted)
     if (result.incomplete > 0) Text("Complete ${result.incomplete} of ${rows.size} courses for a forecast. Enter 0 for non-credit courses.",
         style = type.caption, color = colors.muted)
-    GroupedListCard {
-        rows.forEachIndexed { i, row ->
+    if (carried == null || (carried > 0 && previous == null)) {
+        Text("CGPA needs prior results and earned credits from sync.", style = type.caption, color = colors.muted)
+    }
+    rows.forEachIndexed { i, row ->
+        key(row.course.id) {
             val course = row.course
-            val open = expanded == course.id
-            val see = scores.value[i].toDouble()
+            val dirty = remember { mutableStateOf(false) }
+            fun save() {
+                if (!dirty.value) return
+                dirty.value = false
+                CreditsGpaStore.saveTarget(context, profileId, course.code, scores[i].floatValue.toDouble(), manual[i].value?.name)
+            }
+            DisposableEffect(roster) { onDispose { save() } }
+            val see = scores[i].floatValue.toDouble()
             val cie = course.finalCie?.let(::formatCreditValue) ?: "—"
             val label = predictions[i].grade?.let {
                 if (blocks[i] != null) "Manual · ${it.letter}" else "SEE ${formatCreditValue(see)} · ${it.letter}"
             }
-            if (i > 0) HairlineDivider()
-            GroupedRow(
-                title = course.name,
-                subtitle = "${course.code} · CIE $cie" + (label?.let { " · $it" } ?: ""),
-                onClick = { expanded = if (open) null else course.id },
-                trailing = { key(course.id) { CreditPicker(row, codes) } },
-            )
-            if (open || blocks[i] != null) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            GroupedListCard {
+                GroupedRow(
+                    title = course.name,
+                    subtitle = "${course.code} · CIE $cie" + (label?.let { " · $it" } ?: ""),
+                    trailing = { key(course.id) { CreditPicker(row, codes) } },
+                )
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     val block = blocks[i]
                     if (block != null) {
                         Text(block.message, color = colors.muted, style = type.caption)
                         if (block.manual && row.effectiveCredits != 0.0) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AbsoluteGrade.entries.forEach { option ->
-                                    val selected = manual[i] == option.ordinal
+                                    val selected = manual[i].value == option
                                     FilterChip(
                                         selected = selected,
                                         onClick = {
-                                            manual = manual.copyOf().also { it[i] = if (selected) -1 else option.ordinal }
+                                            manual[i].value = if (selected) null else option
+                                            dirty.value = true
+                                            save()
                                         },
                                         label = { Text(option.letter) },
                                     )
                                 }
                             }
                         }
-                    } else ExamSlider(requireNotNull(course.finalCie), see) { new ->
-                        scores.value = scores.value.copyOf().also { it[i] = new }
+                    } else ExamSlider(requireNotNull(course.finalCie), see, { save() }) { new ->
+                        scores[i].floatValue = new
+                        dirty.value = true
                     }
                 }
             }
         }
     }
-    Text("Before this semester", style = type.headline)
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        NumberField("Prior CGPA", previous, { priorOverride = it }, 10.0, Modifier.weight(1f))
-        NumberField("Passed credits", carried, { carried = it }, 2000.0, Modifier.weight(1f))
-    }
-    Text("Check that prior CGPA excludes this semester. Failed credits affect SGPA only. SEE starts at 35/50. Predictions reset when you leave.",
-        style = type.caption, color = colors.muted)
+
 }
 
 @Composable
@@ -230,17 +238,17 @@ private fun Metric(label: String, value: Double?, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun ExamSlider(cie: Double, see: Double, onChange: (Float) -> Unit) {
+private fun ExamSlider(cie: Double, see: Double, finish: () -> Unit, onChange: (Float) -> Unit) {
     val type = MsritianTheme.typography
     val colors = MsritianTheme.colors
     val grade = requireNotNull(predictGrade(cie, see))
     val summary = "${formatCreditValue(see)} / 50 · Total ${formatCreditValue(cie + see)} · ${grade.letter}"
     Text("SEE $summary", style = type.headline, color = colors.accent)
-    Slider(
+    dev.msritian.ui.GlassSlider(
         value = see.toFloat(),
         onValueChange = { onChange(round(it * 2f) / 2f) },
         valueRange = 0f..50f,
-        colors = SliderDefaults.colors(thumbColor = colors.accent, activeTrackColor = colors.accent),
+        onValueChangeFinished = finish,
         modifier = Modifier.semantics { contentDescription = "Semester end marks"; stateDescription = summary },
     )
     Text("Minimum SEE for each grade · pass mark 17.5", style = type.caption, color = colors.muted)
@@ -250,23 +258,11 @@ private fun ExamSlider(cie: Double, see: Double, onChange: (Float) -> Unit) {
             FilterChip(
                 selected = grade == target,
                 enabled = need != null,
-                onClick = { need?.let { onChange(it.toFloat()) } },
+                onClick = { need?.let { onChange(it.toFloat()); finish() } },
                 label = { Text("${target.letter}  ${need?.let(::formatCreditValue) ?: "—"}") },
             )
         }
     }
-}
-
-@Composable
-private fun NumberField(label: String, raw: String, change: (String) -> Unit, max: Double, modifier: Modifier = Modifier) {
-    AppTextField(
-        value = raw,
-        onValueChange = change,
-        label = { Text(label) },
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        isError = raw.isNotBlank() && parseFiniteInputNumber(raw)?.let { it in 0.0..max } != true,
-        modifier = modifier,
-    )
 }
 
 @Composable

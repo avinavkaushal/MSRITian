@@ -1,11 +1,10 @@
 <resources>
-    <string name="widget_name">MSRITian summary</string>
-    <string name="widget_description">Shows your attendance, today\'s schedule, and open plans.</string>
-    <string name="widget_default_badge">Summary</string>
-    <string name="widget_default_primary">Attendance</string>
-    <string name="widget_default_secondary">Attendance &amp; schedule</string>
-    <string name="widget_default_footer">Open MSRITian</string>
-    <string name="widget_refresh_desc">Refresh widget display</string>
+    <string name="widget_name">MSRITian timetable</string>
+    <string name="widget_description">Shows your daily timetable, current class, and upcoming classes.</string>
+    <string name="widget_default_day">Timetable</string>
+    <string name="widget_default_date">Today</string>
+    <string name="widget_default_empty_title">Open MSRITian</string>
+    <string name="widget_default_empty_subtitle">Your daily schedule appears here.</string>
 
     <string name="semester_history_title">Semester history</string>
     <string name="semester_history_active_badge">Active</string>
@@ -18,7 +17,7 @@
 
     <string name="profile_tools_title">Widget, backup &amp; export</string>
     <string name="profile_widget_row_title">Home widget</string>
-    <string name="profile_widget_state_visible">Attendance &amp; schedule visible</string>
+    <string name="profile_widget_state_visible">Timetable &amp; to-do widgets</string>
     <string name="profile_backup_row_title">Local backup &amp; restore</string>
     <string name="profile_backup_row_subtitle">Encrypted file · passphrase protected</string>
     <string name="profile_pdf_row_title">Export PDF report</string>
@@ -27,7 +26,7 @@
     <string name="widget_sheet_title">Home screen widget</string>
     <string name="widget_sheet_preview_label">Widget preview</string>
     <string name="widget_sheet_pin_action">Add widget to home screen</string>
-    <string name="widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian summary.</string>
+    <string name="widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian timetable.</string>
     <string name="widget_sheet_pin_requested">Widget request sent to your launcher.</string>
 
     <string name="backup_sheet_title">Local backup &amp; restore</string>

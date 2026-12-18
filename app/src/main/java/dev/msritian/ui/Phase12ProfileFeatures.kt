@@ -41,6 +41,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,6 +72,7 @@ import dev.msritian.export.PdfExportSummary
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.widget.HomeWidgetManager
 import dev.msritian.widget.buildHomeWidgetSnapshot
+import dev.msritian.widget.buildTodoWidgetSnapshot
 import dev.msritian.widget.formatHomeWidgetDisplayModel
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -371,6 +373,8 @@ internal fun Phase12ToolsSection(
     }
 }
 
+private enum class HomeWidgetPreviewKind { TIMETABLE, TODO }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeWidgetConfigSheet(
@@ -381,28 +385,44 @@ private fun HomeWidgetConfigSheet(
     val context = LocalContext.current
     val colors = MsritianTheme.colors
     val clock = PortalSyncEnvironment.clock()
+    var selectedKind by rememberSaveable { mutableStateOf(HomeWidgetPreviewKind.TIMETABLE) }
     val smartOverrides = rememberSmartTimetableOverrides(state.profile?.id)
     val previewSnapshot = remember(state, smartOverrides) {
+        val labBatch = context.getSharedPreferences("home_display", android.content.Context.MODE_PRIVATE)
+            .getString("lab_batch_${state.profile?.id}", null)
         buildHomeWidgetSnapshot(
             accountId = state.account?.id,
             accountLockedOrError = state.accountLoadError,
             profiles = state.profiles,
             selectedProfileId = state.profile?.id,
             courses = state.courses,
-            timetable = dev.msritian.data.homeBatchEntries(state.timetable,
-                context.getSharedPreferences("home_display", android.content.Context.MODE_PRIVATE).getString("lab_batch_${state.profile?.id}", null)),
-            attendanceTarget = context.getSharedPreferences("home_display", android.content.Context.MODE_PRIVATE).getInt("attendance_target", 85),
+            timetable = dev.msritian.data.homeBatchEntries(state.timetable, labBatch),
             plans = state.plans,
             today = LocalDate.now(clock),
             now = LocalDateTime.now(clock),
             overrides = smartOverrides,
+            zoneId = clock.zone,
         )
     }
     val previewDisplay = remember(previewSnapshot) {
         formatHomeWidgetDisplayModel(previewSnapshot)
     }
+    val todoPreviewSnapshot = remember(state) {
+        buildTodoWidgetSnapshot(
+            accountId = state.account?.id,
+            accountLockedOrError = state.accountLoadError,
+            profiles = state.profiles,
+            selectedProfileId = state.profile?.id,
+            courses = state.courses,
+            plans = state.plans,
+            today = LocalDate.now(clock),
+        )
+    }
     var pinFeedback by remember { mutableStateOf<String?>(null) }
+    val timetableTabLabel = stringResource(R.string.widget_sheet_tab_timetable)
+    val todoTabLabel = stringResource(R.string.widget_sheet_tab_todo)
     val pinUnsupportedMsg = stringResource(R.string.widget_sheet_pin_unsupported)
+    val todoPinUnsupportedMsg = stringResource(R.string.todo_widget_sheet_pin_unsupported)
     val pinRequestedMsg = stringResource(R.string.widget_sheet_pin_requested)
 
     ModalBottomSheet(
@@ -436,20 +456,41 @@ private fun HomeWidgetConfigSheet(
                 }
             }
 
+            SegmentedControl(
+                items = HomeWidgetPreviewKind.entries,
+                selected = selectedKind,
+                onSelect = {
+                    selectedKind = it
+                    pinFeedback = null
+                },
+                label = { kind ->
+                    when (kind) {
+                        HomeWidgetPreviewKind.TIMETABLE -> timetableTabLabel
+                        HomeWidgetPreviewKind.TODO -> todoTabLabel
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.testTag("widget_kind_selector"),
+                role = Role.Tab,
+            )
+
             Text(
                 text = stringResource(R.string.widget_sheet_preview_label),
                 style = MsritianTheme.typography.captionMedium,
                 color = colors.muted,
             )
-            androidx.compose.ui.viewinterop.AndroidView(
-                modifier = Modifier.fillMaxWidth().height(156.dp).testTag("widget_preview_card"),
-                factory = { android.widget.FrameLayout(it) },
-                update = { parent ->
-                    val views = HomeWidgetManager.summaryViews(parent.context, previewDisplay)
-                    if (parent.childCount == 0) parent.addView(views.apply(parent.context, parent))
-                    else views.reapply(parent.context, parent.getChildAt(0))
-                },
-            )
+            key(selectedKind) {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    modifier = Modifier.fillMaxWidth().height(204.dp).testTag("widget_preview_card"),
+                    factory = { android.widget.FrameLayout(it) },
+                    update = { parent ->
+                        when (selectedKind) {
+                            HomeWidgetPreviewKind.TIMETABLE -> HomeWidgetManager.applyPreview(parent, previewDisplay)
+                            HomeWidgetPreviewKind.TODO -> HomeWidgetManager.applyTodoPreview(parent, todoPreviewSnapshot)
+                        }
+                    },
+                )
+            }
 
             pinFeedback?.let { msg ->
                 NoticeBanner(tone = NoticeTone.INFO) { Text(msg) }
@@ -457,9 +498,15 @@ private fun HomeWidgetConfigSheet(
 
             PrimaryButton(
                 onClick = {
-                    val requested = HomeWidgetManager.canRequestPin(context) &&
-                        HomeWidgetManager.requestPinWidget(context)
-                    pinFeedback = if (requested) pinRequestedMsg else pinUnsupportedMsg
+                    val requested = HomeWidgetManager.canRequestPin(context) && when (selectedKind) {
+                        HomeWidgetPreviewKind.TIMETABLE -> HomeWidgetManager.requestPinWidget(context)
+                        HomeWidgetPreviewKind.TODO -> HomeWidgetManager.requestPinTodoWidget(context)
+                    }
+                    pinFeedback = when {
+                        requested -> pinRequestedMsg
+                        selectedKind == HomeWidgetPreviewKind.TODO -> todoPinUnsupportedMsg
+                        else -> pinUnsupportedMsg
+                    }
                 },
                 enabled = !busy,
                 modifier = Modifier

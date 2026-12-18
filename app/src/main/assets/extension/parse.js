@@ -1172,7 +1172,9 @@ const CourseParser = (() => {
       const sgpa = score(header, /\bSGPA\s*:?\s*([\d.]+)/i);
       const cgpa = score(header, cgpaPattern);
       if (sgpa === null && cgpa === null) continue;
-      terms.push({ period: match[1] + " " + match[2] + " " + match[3], sgpa, cgpa });
+      const earned = header.match(/\b(?:credits?\s+earned|earned\s+credits?)\s*:?\s*(\d+(?:\.\d+)?)\b/i);
+      const credits = earned && Number(earned[1]) <= 100 ? { earnedCredits: Number(earned[1]) } : {};
+      terms.push({ ...credits, period: match[1] + " " + match[2] + " " + match[3], sgpa, cgpa });
     }
     if (terms.length > 36 || new Set(terms.map(t => t.period.toLowerCase())).size !== terms.length) return null;
     return overall !== null || terms.length ? { overall, terms } : null;

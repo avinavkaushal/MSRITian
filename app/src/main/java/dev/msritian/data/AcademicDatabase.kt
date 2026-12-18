@@ -211,6 +211,10 @@ interface AcademicDao {
     @Query("SELECT * FROM courses WHERE id = :id")
     suspend fun findCourse(id: String): CourseSnapshot?
 
+    @Transaction
+    @Query("SELECT * FROM courses WHERE id IN (:ids)")
+    suspend fun findCourseSnapshots(ids: List<String>): List<CourseSnapshot>
+
     @Query("SELECT * FROM profiles WHERE id = :id")
     suspend fun findProfile(id: String): Profile?
 

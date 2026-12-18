@@ -75,6 +75,8 @@ data class CourseScenarioInput(
     val courseCode: String,
     val credits: Double? = null,
     val gradePoint: Double? = null,
+    val seeTarget: Double? = null,
+    val manualGrade: String? = null,
 )
 
 /**

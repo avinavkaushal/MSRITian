@@ -1,9 +1,7 @@
 <resources>
-    <color name="widget_surface">#11141C</color>
-    <color name="widget_border">#293248</color>
-    <color name="widget_text">#FAFBFF</color>
-    <color name="widget_muted">#C2C9D7</color>
-    <color name="widget_accent">#729FFF</color>
-    <color name="widget_badge_bg">#1C2C49</color>
-    <color name="widget_badge_text">#C4DBFF</color>
+    <color name="widget_surface">#111111</color>
+    <color name="widget_border">#232323</color>
+    <color name="widget_text">#F5F5F5</color>
+    <color name="widget_muted">#9A9AA2</color>
+    <color name="widget_accent">#5B8CFF</color>
 </resources>

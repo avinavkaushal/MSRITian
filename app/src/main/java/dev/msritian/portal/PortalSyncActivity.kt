@@ -1690,6 +1690,9 @@ class PortalSyncActivity : ComponentActivity() {
                 .put("type", "readSemester")
                 .put("readId", readId)
                 .put("includeSchedule", true)
+                .put("pairCourseReads", true)
+                .put("pairScheduleReads", true)
+                .put("pairTimetableWeeks", true)
                 .put("codes", JSONArray(rosterSnapshot.map { it.code })),
         )
     }

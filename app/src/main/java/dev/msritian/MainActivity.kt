@@ -19,19 +19,25 @@ import dev.msritian.reminders.PlannerReminderIntents
 import dev.msritian.ui.Appearance
 import dev.msritian.ui.Dashboard
 import dev.msritian.ui.DashboardModel
+import dev.msritian.ui.HomeTapRequest
 import dev.msritian.ui.PlannerTapRequest
 import dev.msritian.ui.msritianDarkColors
 import dev.msritian.ui.msritianLightColors
 import dev.msritian.ui.resolveDarkTheme
+import dev.msritian.widget.TimetableWidgetIntents
+import dev.msritian.widget.TodoWidgetIntents
+import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
     private var plannerTapRequest by mutableStateOf<PlannerTapRequest?>(null)
+    private var homeTapRequest by mutableStateOf<HomeTapRequest?>(null)
     private var nextTapToken = 1L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) {
             plannerTapRequest = extractPlannerTapRequest(intent)
+            homeTapRequest = extractHomeTapRequest(intent)
         }
         val systemDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -53,6 +59,8 @@ class MainActivity : ComponentActivity() {
                 },
                 plannerTapRequest = plannerTapRequest,
                 onConsumePlannerTap = { plannerTapRequest = null },
+                homeTapRequest = homeTapRequest,
+                onConsumeHomeTap = { homeTapRequest = null },
             )
         }
     }
@@ -68,20 +76,67 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         plannerTapRequest = extractPlannerTapRequest(intent)
+        homeTapRequest = extractHomeTapRequest(intent)
     }
 
     private fun extractPlannerTapRequest(intent: Intent?): PlannerTapRequest? {
         if (intent == null) return null
         if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
-        if (intent.action != PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER) return null
-        val profileId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID)
-            ?.takeIf { it.isNotBlank() }
-        val itemId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID)
-            ?.takeIf { it.isNotBlank() }
-        return PlannerTapRequest(
-            token = nextTapToken++,
-            profileId = profileId,
-            itemId = itemId,
-        )
+        return when (intent.action) {
+            PlannerReminderIntents.ACTION_OPEN_PLANNER_REMINDER -> {
+                val profileId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID)
+                    ?.takeIf { it.isNotBlank() }
+                val itemId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID)
+                    ?.takeIf { it.isNotBlank() }
+                PlannerTapRequest(
+                    token = nextTapToken++,
+                    profileId = profileId,
+                    itemId = itemId,
+                )
+            }
+            TodoWidgetIntents.ACTION_OPEN_PLANNER -> PlannerTapRequest(
+                token = nextTapToken++,
+                profileId = null,
+                itemId = null,
+            )
+            TodoWidgetIntents.ACTION_ADD_TODO -> PlannerTapRequest(
+                token = nextTapToken++,
+                profileId = null,
+                itemId = null,
+                openAddForm = true,
+            )
+            TodoWidgetIntents.ACTION_OPEN_TODO_ITEM -> {
+                val profileId = intent.getStringExtra(TodoWidgetIntents.EXTRA_PLANNER_PROFILE_ID)
+                    ?.takeIf { it.isNotBlank() }
+                val itemId = intent.getStringExtra(TodoWidgetIntents.EXTRA_PLANNER_ITEM_ID)
+                    ?.takeIf { it.isNotBlank() }
+                PlannerTapRequest(
+                    token = nextTapToken++,
+                    profileId = profileId,
+                    itemId = itemId,
+                )
+            }
+            else -> null
+        }
+    }
+
+    private fun extractHomeTapRequest(intent: Intent?): HomeTapRequest? {
+        if (intent == null) return null
+        if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+        return when (intent.action) {
+            TimetableWidgetIntents.ACTION_OPEN_HOME -> HomeTapRequest(
+                token = nextTapToken++,
+                date = null,
+            )
+            TimetableWidgetIntents.ACTION_OPEN_HOME_TIMETABLE -> {
+                val rawDate = intent.getStringExtra(TimetableWidgetIntents.EXTRA_HOME_DATE)
+                val parsed = rawDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                HomeTapRequest(
+                    token = nextTapToken++,
+                    date = parsed,
+                )
+            }
+            else -> null
+        }
     }
 }

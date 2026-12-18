@@ -464,6 +464,15 @@ class AcademicRepositoryTest {
                     val portalPlan = plans.single { it.source == EntrySource.PORTAL }
                     assertTrue(runCatching { repo.savePlan(profileId, portalPlan.copy(title = "Edited")) }.isFailure)
                     assertTrue(runCatching { repo.deletePlan(profileId, portalPlan.id) }.isFailure)
+                    val manual = plans.single { it.source == EntrySource.MANUAL }
+                    val second = manual.copy(id = "second-manual")
+                    repo.savePlan(profileId, second)
+                    for (invalid in listOf(portalPlan.id, "missing")) {
+                        assertTrue(runCatching { repo.deletePlans(profileId, setOf(manual.id, invalid)) }.isFailure)
+                        assertEquals(3, repo.plans(profileId).first().size)
+                    }
+                    repo.deletePlans(profileId, setOf(manual.id, second.id))
+                    assertEquals(portalPlan, repo.plans(profileId).first().single())
                     repo.setPlanCompleted(profileId, portalPlan.id, true)
                     assertTrue(repo.plans(profileId).first().single { it.id == portalPlan.id }.completed)
                 }

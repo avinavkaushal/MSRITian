@@ -1,6 +1,11 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import android.app.TimePickerDialog
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -116,7 +121,9 @@ private fun PlanSummary(
     today: LocalDate,
     course: String?,
     modifier: Modifier = Modifier,
+    strike: () -> Float = { 0f },
 ) {
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
     val colors = MsritianTheme.colors
     val date = runCatching { LocalDate.parse(item.date) }.getOrElse { today }
     val days = ChronoUnit.DAYS.between(today, date)
@@ -139,22 +146,24 @@ private fun PlanSummary(
         },
     ).joinToString(" · ")
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(
+        androidx.compose.foundation.text.BasicText(
             text = item.title,
             style = MsritianTheme.typography.headline,
-            color = colors.text,
+            color = { lerp(colors.text, colors.muted, strike()) },
+            modifier = Modifier.planStrike(strike, colors.muted) { layout },
+            onTextLayout = { layout = it },
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(
+        androidx.compose.foundation.text.BasicText(
             text = details,
             style = MsritianTheme.typography.captionMedium,
-            color = when {
+            color = { lerp(when {
                 item.completed -> colors.muted
                 days < 0 && item.kind in setOf(PlanKind.DEADLINE, PlanKind.STUDY) -> colors.error
                 days in 0L..1L -> colors.accent
                 else -> colors.muted
-            },
+            }, colors.muted, strike()) },
         )
     }
 }
@@ -240,7 +249,7 @@ private fun ReminderBellToggle(
     val glyph = reminderBellGlyph(reminders.optedIn)
     val progress by animateFloatAsState(
         targetValue = if (glyph == ReminderBellGlyph.ON) 1f else 0f,
-        animationSpec = if (animatorsEnabled) tween(220) else snap(),
+        animationSpec = if (animatorsEnabled) tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
         label = "reminderBellGlyph",
     )
     val contentColor by animateColorAsState(
@@ -249,7 +258,7 @@ private fun ReminderBellToggle(
             glyph == ReminderBellGlyph.ON -> colors.onAccentContainer
             else -> colors.muted
         },
-        animationSpec = if (animatorsEnabled) tween(180) else snap(),
+        animationSpec = if (animatorsEnabled) tween(180, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
         label = "reminderBellContent",
     )
     val title = stringResource(R.string.planner_reminders_title)
@@ -416,6 +425,7 @@ internal fun PlannerScreen(
     onViewChange: (PlannerView) -> Unit,
     addingPlan: Boolean,
     onAddHandled: () -> Unit,
+    selection: ArchiveSelection,
     planSaving: Boolean,
     state: DashboardState,
     today: LocalDate,
@@ -463,26 +473,48 @@ internal fun PlannerScreen(
         }
     }
 
+    val archived = state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }
+    val pulse = remember(profile?.id, view) { Animatable(0f) }
+    var previous by remember(profile?.id, view) { mutableStateOf<Int?>(null) }
+    var announced by remember(profile?.id, view) { mutableStateOf(false) }
+    LaunchedEffect(archived.size, state.loaded, view, profile?.id) {
+        val before = previous
+        previous = if (state.loaded) archived.size else null
+        announced = false
+        pulse.snapTo(0f)
+        if (view == PlannerView.AGENDA && state.loaded && before != null && archived.size > before) {
+            announced = true
+            if (animatorsEnabled) pulse.animateTo(0f, keyframes {
+                durationMillis = 420
+                1f at 170
+            })
+            delay(1200)
+            announced = false
+        }
+    }
     if (view == PlannerView.ARCHIVE) {
-        androidx.activity.compose.BackHandler { onViewChange(PlannerView.AGENDA) }
+        val selecting = selection.ids.isNotEmpty()
+        fun back() {
+            if (selection.deleting) return
+            if (selecting) selection.update(emptyList()) else onViewChange(PlannerView.AGENDA)
+        }
+        androidx.activity.compose.BackHandler { back() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
-            Title("Archive")
-            TertiaryButton(onClick = { onViewChange(PlannerView.AGENDA) }) { Text("Back") }
+            if (selecting) Text("${selection.ids.size} selected", style = MaterialTheme.typography.headlineLarge,
+                modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite })
+            else Title("Archive")
+            TertiaryButton(onClick = ::back, enabled = !selection.deleting) {
+                Text(if (selecting) "Cancel" else "Back")
+            }
         }
         if (error != null) NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
-        val archived = state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }
         if (archived.isEmpty()) PlannerEmptyState(view)
-        archived.asReversed().forEach { item ->
-            key(item.id) {
-                GroupedCard {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(painterResource(R.drawable.ic_task_complete), "Completed",
-                            modifier = Modifier.padding(end = 12.dp).size(23.dp), tint = colors.success)
+        Column {
+            archived.asReversed().forEach { item ->
+                key(item.id) {
+                    ArchiveRow(item, selection, busy || planSaving, { onToggleCompleted(item) }) {
                         PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
-                        IconButton(enabled = !busy, onClick = { onToggleCompleted(item) }) {
-                            Icon(painterResource(R.drawable.ic_plan_unarchive), "Unarchive ${item.title}", tint = colors.accent)
-                        }
                     }
                 }
             }
@@ -510,11 +542,15 @@ internal fun PlannerScreen(
                 IconButton(
                     onClick = { onViewChange(PlannerView.ARCHIVE) },
                     modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight)
+                        .graphicsLayer { scaleX = 1f + .18f * pulse.value; scaleY = scaleX }
+                        .semantics { liveRegion = LiveRegionMode.Polite }
                         .glassActionShape(),
                 ) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         GlassActionFill()
-                        Icon(painterResource(R.drawable.ic_plan_archive), "Archive", tint = colors.onAccentContainer)
+                        Box(Modifier.matchParentSize().padding(3.dp).graphicsLayer { alpha = .56f * pulse.value }
+                            .background(colors.accent, CircleShape))
+                        Icon(painterResource(R.drawable.ic_plan_archive), if (announced) "Archive, item archived" else "Archive", tint = colors.onAccentContainer)
                     }
                 }
                 ReminderBellToggle(
@@ -553,64 +589,65 @@ internal fun PlannerScreen(
         )
         return
     }
-    val haptics = rememberActionHaptics()
     val items = state.plans.filter { planDestination(it) == PlannerView.AGENDA }
     if (items.isEmpty()) {
         PlannerEmptyState(view)
     }
-    items.forEach { item ->
-        key(item.id) {
-            val isHighlighted = item.id == highlightedPlanId
-            val bringIntoViewRequester = remember { BringIntoViewRequester() }
-            LaunchedEffect(isHighlighted, view) {
-                if (isHighlighted) {
-                    runCatching { bringIntoViewRequester.bringIntoView() }
+    Column {
+        items.forEach { item ->
+            key(item.id) {
+                val isHighlighted = item.id == highlightedPlanId
+                val bringIntoViewRequester = remember { BringIntoViewRequester() }
+                LaunchedEffect(isHighlighted, view) {
+                    if (isHighlighted) {
+                        runCatching { bringIntoViewRequester.bringIntoView() }
+                    }
                 }
-            }
-            val borderColor by animateColorAsState(
-                targetValue = if (isHighlighted) colors.accent else colors.border,
-                animationSpec = if (animatorsEnabled) tween(220) else snap(),
-                label = "planHighlightBorder",
-            )
-            val openItem: () -> Unit = {
-                clearError()
-                editing = item.id
-            }
-            SwipeablePlan(
-                enabled = !busy,
-                onToggle = { onToggleCompleted(item) },
-                onOpen = openItem,
-            ) {
-                GroupedCard(
-                    onClick = openItem,
+                val borderColor by animateColorAsState(
+                    targetValue = if (isHighlighted) colors.accent else colors.border,
+                    animationSpec = if (animatorsEnabled) tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
+                    label = "planHighlightBorder",
+                )
+                val openItem: () -> Unit = {
+                    clearError()
+                    editing = item.id
+                }
+                SwipeablePlan(
                     enabled = !busy,
-                    border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
-                    modifier = Modifier
-                        .bringIntoViewRequester(bringIntoViewRequester)
-                        .testTag("planner_item_${item.id}"),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    onToggle = { onToggleCompleted(item) },
+                    onOpen = openItem,
+                ) { transition ->
+                    GroupedCard(
+                        onClick = openItem,
+                        enabled = transition.enabled,
+                        border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
+                        modifier = Modifier
+                            .bringIntoViewRequester(bringIntoViewRequester)
+                            .testTag("planner_item_${item.id}"),
                     ) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape)
-                                .semantics { contentDescription = "Complete ${item.title}" }
-                                .toggleable(false, enabled = !busy, role = Role.Checkbox) {
-                                    haptics.trigger(ActionHapticKind.SECONDARY_CTA)
-                                    onToggleCompleted(item)
-                                },
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(Modifier.size(23.dp).border(2.dp, colors.muted, CircleShape))
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape)
+                                    .semantics { contentDescription = "Complete ${item.title}" }
+                                    .toggleable(false, enabled = transition.enabled, role = Role.Checkbox) {
+                                        transition.complete()
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                PlanRing(transition)
+                            }
+                            PlanSummary(
+                                item = item,
+                                strike = { transition.strike },
+                                today = today,
+                                course = courses[item.courseId]?.code,
+                                modifier = Modifier.weight(1f),
+                            )
                         }
-                        PlanSummary(
-                            item = item,
-                            today = today,
-                            course = courses[item.courseId]?.code,
-                            modifier = Modifier.weight(1f),
-                        )
                     }
                 }
             }

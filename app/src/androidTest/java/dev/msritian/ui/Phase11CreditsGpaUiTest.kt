@@ -232,11 +232,24 @@ class Phase11CreditsGpaUiTest {
         val initialSaved = runBlocking { repo.courses(profileId).first() }
 
         var activity = launch()
+        fun awaitSecureWindow(expected: Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + 5000L
+            while (SystemClock.elapsedRealtime() < deadline) {
+                var secure = false
+                runner.runOnMainSync {
+                    secure = activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+                }
+                if (secure == expected) return
+                SystemClock.sleep(50)
+            }
+            fail("Expected FLAG_SECURE=$expected")
+        }
         try {
             awaitLabel("Welcome back")
 
             click("Profile")
             awaitLabel("Published records")
+            awaitSecureWindow(true)
             assertNoLabel("Overall CGPA")
             click("Show GPA records")
             awaitLabel("Overall CGPA")
@@ -245,13 +258,16 @@ class Phase11CreditsGpaUiTest {
             click(app.getString(R.string.phase11_card_title))
             assertNoLabel("Published records")
             awaitLabelContaining("Below the 20/50 CIE cutoff")
+            awaitSecureWindow(false)
             click("Set credits")
             click("4 credits")
             awaitLabel("4 cr")
-            clickNode("Expand Operating Systems") { it.text?.contains("Synthetic Operating Systems") == true }
             awaitLabelContaining("SEE 35 / 50")
+            click("O  41")
+            awaitLabelContaining("SEE 41 / 50")
             click("Back to Profile")
             awaitLabel("Published records")
+            awaitSecureWindow(true)
             assertNoLabel("Overall CGPA")
 
             // 4. Verify zero Room mutation & offline reopening.
@@ -265,6 +281,7 @@ class Phase11CreditsGpaUiTest {
             click("Profile")
             click(app.getString(R.string.phase11_card_title))
             awaitLabel("4 cr")
+            awaitLabelContaining("SEE 41 / 50")
 
             // 5. Verify account isolation when switching to a different USN.
             runner.runOnMainSync { activity.finish() }

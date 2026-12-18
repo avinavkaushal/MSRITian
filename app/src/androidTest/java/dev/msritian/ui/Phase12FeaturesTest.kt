@@ -1,6 +1,7 @@
 package dev.msritian.ui
 
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.room.Room
@@ -23,6 +24,7 @@ import dev.msritian.data.PlanKind
 import dev.msritian.data.Profile
 import dev.msritian.data.Publication
 import dev.msritian.data.TimetableEntry
+import dev.msritian.data.TimelineStatus
 import dev.msritian.data.courseKey
 import dev.msritian.data.observeAccountSemesterHistory
 import dev.msritian.data.portalPlanItemId
@@ -31,11 +33,23 @@ import dev.msritian.export.PdfReportOptions
 import dev.msritian.widget.HomeWidgetManager
 import dev.msritian.widget.HomeWidgetSnapshot
 import dev.msritian.widget.MsritianHomeWidgetProvider
+import dev.msritian.widget.TIMETABLE_WIDGET_MIN_DAY_OFFSET
+import dev.msritian.widget.TimetableWidgetActionReceiver
+import dev.msritian.widget.TimetableWidgetClass
+import dev.msritian.widget.TimetableWidgetOffsetStore
+import dev.msritian.widget.TimetableWidgetService
+import dev.msritian.widget.TodoWidgetActionActivity
+import dev.msritian.widget.TodoWidgetActionReceiver
+import dev.msritian.widget.TodoWidgetItem
+import dev.msritian.widget.TodoWidgetProvider
+import dev.msritian.widget.TodoWidgetService
+import dev.msritian.widget.TodoWidgetSnapshot
 import dev.msritian.widget.formatHomeWidgetDisplayModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +58,7 @@ import java.io.ByteArrayInputStream
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Locale
 
@@ -144,25 +159,61 @@ class Phase12FeaturesTest {
     }
 
     @Test
-    fun widgetShowsAttendanceAndClearsItWhenHidden() {
+    fun widgetRendersTimetableRowsCompactAndClearsOnSignOut() {
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val parent = android.widget.FrameLayout(context)
-            val summary = HomeWidgetSnapshot.AcademicSummary(4, 87.25, 6, 6, 2, 3, "Next 09:00 · CS401", 2, true)
-            val views = HomeWidgetManager.summaryViews(context, formatHomeWidgetDisplayModel(summary))
-            val view = views.apply(context, parent)
+            val friday = LocalDate.of(2026, 12, 18)
+            val snap = HomeWidgetSnapshot.TimetableDay(
+                hasSyncedSemester = true,
+                today = friday,
+                selectedDate = friday,
+                dayOffset = 0,
+                classes = listOf(
+                    TimetableWidgetClass("1", "CS301", "Operating Systems", 510, 570, null, "Room 304", TimelineStatus.PAST),
+                    TimetableWidgetClass("2", "CSL302", "DBMS Lab", 660, 780, "Batch 1", "Lab 2", TimelineStatus.IN_PROGRESS),
+                    TimetableWidgetClass("3", "MA301", "Linear Algebra", 840, 900, null, "Room 210", TimelineStatus.NEXT),
+                ),
+                isHoliday = false,
+                holidayTitle = null,
+            )
+            val display = formatHomeWidgetDisplayModel(snap, Locale.US)
+            HomeWidgetManager.applyPreview(parent, display)
+            val view = parent.getChildAt(0)
             val density = context.resources.displayMetrics.density
             fun exact(dp: Int) = android.view.View.MeasureSpec.makeMeasureSpec(
                 (dp * density).toInt(), android.view.View.MeasureSpec.EXACTLY,
             )
-            view.measure(exact(320), exact(156))
+            view.measure(exact(320), exact(204))
             view.layout(0, 0, view.measuredWidth, view.measuredHeight)
-            val percent = view.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_percent)
-            assertEquals(dev.msritian.ui.number(87.25) + "%", percent.text.toString())
-            assertTrue(percent.layout.getEllipsisCount(0) == 0)
-            HomeWidgetManager.summaryViews(context, formatHomeWidgetDisplayModel(HomeWidgetSnapshot.SignedOut))
-                .reapply(context, view)
-            assertEquals("", percent.text.toString())
-            assertEquals(android.view.View.GONE, view.findViewById<android.view.View>(dev.msritian.R.id.widget_meter).visibility)
+
+            assertEquals("Today", view.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_header_day).text.toString())
+            assertEquals("Fri, 18 Dec", view.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_header_date).text.toString())
+            val list = view.findViewById<android.widget.ListView>(dev.msritian.R.id.widget_timetable_list)
+            assertEquals(android.view.View.VISIBLE, list.visibility)
+            assertEquals(3, list.adapter.count)
+
+            // Disabled chevron path (offset -1) and dimmed row binding must apply cleanly in RemoteViews.
+            val prevMinDisplay = formatHomeWidgetDisplayModel(
+                snap.copy(dayOffset = TIMETABLE_WIDGET_MIN_DAY_OFFSET),
+                Locale.US,
+            )
+            HomeWidgetManager.applyPreview(parent, prevMinDisplay)
+            assertFalse(view.findViewById<android.view.View>(dev.msritian.R.id.widget_prev_day).isEnabled)
+            assertTrue(view.findViewById<android.view.View>(dev.msritian.R.id.widget_next_day).isEnabled)
+            HomeWidgetManager.buildRemoteViewsForWidget(context, 1, prevMinDisplay)
+
+            val compactParent = android.widget.FrameLayout(context)
+            val compactView = HomeWidgetManager.renderCompact(context, display).apply(context, compactParent)
+            compactView.measure(exact(160), exact(160))
+            compactView.layout(0, 0, compactView.measuredWidth, compactView.measuredHeight)
+            assertEquals("NOW", compactView.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_compact_kicker).text.toString())
+            assertEquals("DBMS Lab", compactView.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_compact_course).text.toString())
+            assertEquals("+1 more today", compactView.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_compact_footer).text.toString())
+
+            HomeWidgetManager.applyPreview(parent, formatHomeWidgetDisplayModel(HomeWidgetSnapshot.SignedOut, Locale.US))
+            assertEquals(android.view.View.GONE, list.visibility)
+            assertEquals(android.view.View.VISIBLE, view.findViewById<android.view.View>(dev.msritian.R.id.widget_empty_container).visibility)
+            assertEquals("Not signed in", view.findViewById<android.widget.TextView>(dev.msritian.R.id.widget_empty_title).text.toString())
         }
     }
 
@@ -279,7 +330,7 @@ class Phase12FeaturesTest {
     }
 
     @Test
-    fun widgetProviderDeclaredInManifestAndPrivacyDefaultsHold() = runBlocking {
+    fun widgetComponentsOffsetResetAndPrivacyDefaultsHold() = runBlocking {
         val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(context.packageName)
         val receivers = context.packageManager.queryBroadcastReceivers(
             intent,
@@ -291,9 +342,96 @@ class Phase12FeaturesTest {
         assertNotNull(widgetReceiver)
         assertTrue(widgetReceiver!!.activityInfo.exported)
 
+        val actionReceiverInfo = context.packageManager.getReceiverInfo(
+            ComponentName(context, TimetableWidgetActionReceiver::class.java),
+            PackageManager.ComponentInfoFlags.of(0L),
+        )
+        assertFalse(actionReceiverInfo.exported)
+
+        val serviceInfo = context.packageManager.getServiceInfo(
+            ComponentName(context, TimetableWidgetService::class.java),
+            PackageManager.ComponentInfoFlags.of(0L),
+        )
+        assertFalse(serviceInfo.exported)
+        assertEquals(android.Manifest.permission.BIND_REMOTEVIEWS, serviceInfo.permission)
+
+        val todoProvider = receivers.firstOrNull {
+            it.activityInfo.name == TodoWidgetProvider::class.java.name
+        }
+        assertNotNull(todoProvider)
+        assertTrue(todoProvider!!.activityInfo.exported)
+
+        val todoActionReceiverInfo = context.packageManager.getReceiverInfo(
+            ComponentName(context, TodoWidgetActionReceiver::class.java),
+            PackageManager.ComponentInfoFlags.of(0L),
+        )
+        assertFalse(todoActionReceiverInfo.exported)
+
+        val todoActionActivityInfo = context.packageManager.getActivityInfo(
+            ComponentName(context, TodoWidgetActionActivity::class.java),
+            PackageManager.ComponentInfoFlags.of(0L),
+        )
+        assertFalse(todoActionActivityInfo.exported)
+
+        val todoServiceInfo = context.packageManager.getServiceInfo(
+            ComponentName(context, TodoWidgetService::class.java),
+            PackageManager.ComponentInfoFlags.of(0L),
+        )
+        assertFalse(todoServiceInfo.exported)
+        assertEquals(android.Manifest.permission.BIND_REMOTEVIEWS, todoServiceInfo.permission)
+
+        val packageInfo = context.packageManager.getPackageInfo(
+            context.packageName,
+            PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+        )
+        val perms = packageInfo.requestedPermissions?.toList().orEmpty()
+        assertFalse("android.permission.SCHEDULE_EXACT_ALARM" in perms)
+        assertFalse("android.permission.USE_EXACT_ALARM" in perms)
+
+        val day1 = LocalDate.of(2026, 12, 18)
+        val day2 = day1.plusDays(1)
+        TimetableWidgetOffsetStore.clearAllOffsets(context)
+        assertEquals(0, TimetableWidgetOffsetStore.readDayOffset(context, 77, day1))
+        assertEquals(2, TimetableWidgetOffsetStore.stepDayOffset(context, 77, 2, day1))
+        assertEquals(6, TimetableWidgetOffsetStore.stepDayOffset(context, 77, 10, day1))
+        assertEquals(0, TimetableWidgetOffsetStore.readDayOffset(context, 77, day2))
+        TimetableWidgetOffsetStore.clearAllOffsets(context)
+
         val display = formatHomeWidgetDisplayModel(HomeWidgetSnapshot.DeviceLocked)
         val views = HomeWidgetManager.buildRemoteViews(context, intArrayOf(1), display)
         assertEquals(context.packageName, views.`package`)
+
+        val todoViews = HomeWidgetManager.buildTodoRemoteViewsForWidget(context, 1, TodoWidgetSnapshot.DeviceLocked)
+        assertEquals(context.packageName, todoViews.`package`)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val todoParent = android.widget.FrameLayout(context)
+            val todoSnap = TodoWidgetSnapshot.Todo(
+                items = listOf(
+                    TodoWidgetItem("t1", "p1", "OS Lab Record", "CS301", "Yesterday", isOverdue = true),
+                    TodoWidgetItem("t2", "p1", "ER Quiz Prep", "CSL302", "Today, 5:00 PM", isOverdue = false),
+                ),
+                openCount = 2,
+                profileId = "p1",
+            )
+            HomeWidgetManager.applyTodoPreview(todoParent, todoSnap)
+            val todoView = todoParent.getChildAt(0)
+            val density = context.resources.displayMetrics.density
+            fun exact(dp: Int) = android.view.View.MeasureSpec.makeMeasureSpec(
+                (dp * density).toInt(), android.view.View.MeasureSpec.EXACTLY,
+            )
+            todoView.measure(exact(320), exact(204))
+            todoView.layout(0, 0, todoView.measuredWidth, todoView.measuredHeight)
+            assertEquals("2 open", todoView.findViewById<android.widget.TextView>(dev.msritian.R.id.todo_widget_count).text.toString())
+            val list = todoView.findViewById<android.widget.ListView>(dev.msritian.R.id.todo_widget_list)
+            assertEquals(android.view.View.VISIBLE, list.visibility)
+            assertEquals(2, list.adapter.count)
+
+            HomeWidgetManager.applyTodoPreview(todoParent, TodoWidgetSnapshot.SignedOut)
+            assertEquals(android.view.View.GONE, list.visibility)
+            assertEquals(android.view.View.VISIBLE, todoView.findViewById<android.view.View>(dev.msritian.R.id.todo_widget_empty).visibility)
+            assertEquals("Not signed in", todoView.findViewById<android.widget.TextView>(dev.msritian.R.id.todo_widget_empty_title).text.toString())
+        }
 
         // Observe semester history through Room for account A only.
         val db = Room.inMemoryDatabaseBuilder(context, AcademicDatabase::class.java).build()

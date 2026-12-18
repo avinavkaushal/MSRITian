@@ -19,11 +19,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import dev.msritian.data.homeBatchEntries
-import dev.msritian.data.targetStats
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -43,7 +41,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -87,7 +84,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -105,7 +101,6 @@ import androidx.compose.ui.unit.sp
 import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.Course
-import dev.msritian.data.CourseAttendancePartition
 import dev.msritian.data.EntrySource
 import dev.msritian.data.OverallAttendanceSummary
 import dev.msritian.data.PlanItem
@@ -114,9 +109,7 @@ import dev.msritian.data.SmartTimetableIndex
 import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.SmartTimetableStore
 import dev.msritian.data.TimetableEntry
-import dev.msritian.data.attendanceBenchmarkBand
 import dev.msritian.data.buildSmartTimetableIndex
-import dev.msritian.data.classesNeededToReachTarget
 import dev.msritian.data.computeOverallAttendanceSummary
 import dev.msritian.data.dayOfWeekShortName
 import dev.msritian.data.formatTimeMinute
@@ -160,6 +153,9 @@ private const val INITIAL_WEEK_PAGE = 100
 private const val MONTH_PAGE_COUNT = 49
 private const val INITIAL_MONTH_PAGE = 24
 
+// Time column (min 48dp) + gaps; keeps timetable dividers aligned with the course text.
+private val TIMETABLE_DIVIDER_INDENT = 80.dp
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeScreen(
@@ -167,12 +163,13 @@ internal fun HomeScreen(
     busy: Boolean,
     error: String?,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
+    requestedDate: Pair<Long, LocalDate>? = null,
+    onConsumeRequestedDate: () -> Unit = {},
     onSyncClick: () -> Unit,
     onEditClass: (TimetableEntry) -> Unit,
     attendanceTarget: Int,
     labBatch: String?,
     onOpenBelowTargetCourses: () -> Unit,
-    onOpenCourse: (courseId: String) -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val active = state.profile
@@ -194,6 +191,11 @@ internal fun HomeScreen(
     }
     var lastDefaultTodayIso by rememberSaveable { mutableStateOf(today.toString()) }
     var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
+    LaunchedEffect(requestedDate) {
+        val req = requestedDate ?: return@LaunchedEffect
+        selectedDateIso = req.second.toString()
+        onConsumeRequestedDate()
+    }
     LaunchedEffect(today) {
         val newIso = today.toString()
         if (selectedDateIso == lastDefaultTodayIso) {
@@ -235,9 +237,6 @@ internal fun HomeScreen(
     val partitions = remember(state.courses, today) {
         state.courses.map { it.partitionAttendance(today) }
     }
-    val partitionsById = remember(partitions) {
-        partitions.associateBy { it.throughTodayCourse.id }
-    }
     val courses = remember(partitions) { partitions.map { it.throughTodayCourse } }
     val coursesById = remember(courses) { courses.associateBy { it.id } }
     val summary = remember(state.courses, today) {
@@ -277,28 +276,23 @@ internal fun HomeScreen(
         monthExpanded = monthExpanded,
         smartIndex = smartIndex,
         selectedSmartDay = selectedSmartDay,
-        courses = courses,
         plans = selectedPlans,
         animatorsEnabled = animatorsEnabled,
         onSelectDate = { date -> selectedDateIso = date.toString() },
         onToggleMonth = { monthExpanded = !monthExpanded },
+    )
+
+    TimetableCard(
+        today = today,
+        selectedDate = selectedDate,
+        selectedSmartDay = selectedSmartDay,
+        courses = courses,
+        onSelectDate = { date -> selectedDateIso = date.toString() },
         onAdjustClass = { smartOverrideRequest = it },
         onRestoreOverride = { override ->
             homeScope.launch { SmartTimetableStore.removeOverride(context, active.id, override.id) }
         },
     )
-
-    val belowTarget = remember(courses, attendanceTarget) {
-        courses.filter { it.isBelowHomeTarget(attendanceTarget) }.map { it.copy(threshold = attendanceTarget.toDouble()) }
-    }
-    if (belowTarget.isNotEmpty()) {
-        NeedsAttentionCard(
-            belowTargetCourses = belowTarget,
-            partitionsById = partitionsById,
-            onOpenBelowTargetCourses = onOpenBelowTargetCourses,
-            onOpenCourse = onOpenCourse,
-        )
-    }
 
     smartOverrideRequest?.let { request ->
         SmartTimetableOverrideSheet(
@@ -665,9 +659,7 @@ internal fun AttendanceTargetDialog(
 
     fun submitCustom() {
         attemptedSubmit = true
-        if (parsedCustom != null) {
-            onSelectTarget(parsedCustom)
-        }
+        parseCustomAttendanceTarget(customInput)?.let(onSelectTarget)
     }
 
     AlertDialog(
@@ -750,7 +742,7 @@ internal fun AttendanceTargetDialog(
         },
         confirmButton = {
             TertiaryButton(
-                onClick = ::submitCustom,
+                onClick = { submitCustom() },
                 modifier = Modifier.testTag("home_target_apply_button"),
             ) {
                 Text(stringResource(R.string.home_overall_target_apply))
@@ -775,13 +767,10 @@ private fun CalendarScheduleCard(
     monthExpanded: Boolean,
     smartIndex: SmartTimetableIndex,
     selectedSmartDay: SmartDaySchedule,
-    courses: List<Course>,
     plans: List<PlanItem>,
     animatorsEnabled: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onToggleMonth: () -> Unit,
-    onAdjustClass: (SmartOverrideSheetRequest) -> Unit,
-    onRestoreOverride: (SmartTimetableOverride) -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
@@ -1066,53 +1055,24 @@ private fun CalendarScheduleCard(
             }
         }
 
-        HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
-
-        Column(Modifier.fillMaxWidth().padding(horizontal = HomeSpacing.CardInset).padding(top = 8.dp)) {
-            if (plans.isNotEmpty()) {
-                Text("Events", style = MsritianTheme.typography.headline, color = colors.text,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp).semantics { heading() })
-                CollegeEvents(plans, today)
-                HairlineDivider(Modifier.padding(top = 6.dp, bottom = 4.dp))
-            }
-            selectedSmartDay.holidays.filter { it.source != EntrySource.PORTAL }.forEach {
-                Text(it.title, color = colors.warning)
-            }
-        }
-        val insetShape = RoundedCornerShape(18.dp)
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
-                .clip(insetShape)
-                .background(colors.accent.copy(alpha = if (colors.isDark) .11f else .055f))
-                .border(1.dp, colors.accent.copy(alpha = .18f), insetShape)
-                .padding(vertical = 4.dp),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Timetable", style = MsritianTheme.typography.headline, color = colors.text,
-                    modifier = Modifier.weight(1f).semantics { heading() }.testTag("home_schedule_date_label"))
-                if (courses.isNotEmpty()) {
-                    TertiaryButton(
-                        onClick = { onAdjustClass(SmartOverrideSheetRequest.AddExtra(selectedDate)) },
-                        contentPadding = PaddingValues(vertical = 8.dp),
-                        modifier = Modifier.testTag("home_add_date_class_button"),
-                    ) { Text(stringResource(R.string.smart_add_for_date_action), color = homeActionTextColor()) }
+        val extraHolidays = selectedSmartDay.holidays.filter { it.source != EntrySource.PORTAL }
+        if (plans.isNotEmpty() || extraHolidays.isNotEmpty()) {
+            HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = HomeSpacing.CardInset)
+                    .padding(top = 8.dp, bottom = 12.dp),
+            ) {
+                if (plans.isNotEmpty()) {
+                    Text("Events", style = MsritianTheme.typography.headline, color = colors.text,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp).semantics { heading() })
+                    CollegeEvents(plans, today)
+                }
+                extraHolidays.forEach {
+                    Text(it.title, color = colors.warning)
                 }
             }
-            if (selectedSmartDay.activeClasses.isEmpty() && !selectedSmartDay.hasChanges) {
-                Text("No classes scheduled", style = MsritianTheme.typography.bodySecondary,
-                    color = colors.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp).testTag("home_schedule_empty_label"))
-            }
-            selectedSmartDay.activeClasses.forEachIndexed { index, item ->
-                if (index > 0) HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
-                SmartTimelineEntryRow(
-                    item = item, today = today,
-                    onAdjustDate = { onAdjustClass(SmartOverrideSheetRequest.AdjustClass(item)) },
-                )
-            }
-            SmartDayOverridesSection(
-                daySchedule = selectedSmartDay, today = today, onRestoreOverride = onRestoreOverride,
-                onAdjustPausedClass = { onAdjustClass(SmartOverrideSheetRequest.AdjustClass(it, isPausedForHoliday = true)) },
-            )
         }
     }
 }
@@ -1205,193 +1165,145 @@ private fun CalendarDayCell(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NeedsAttentionCard(
-    belowTargetCourses: List<Course>,
-    partitionsById: Map<String, CourseAttendancePartition>,
-    onOpenBelowTargetCourses: () -> Unit,
-    onOpenCourse: (courseId: String) -> Unit,
+private fun TimetableCard(
+    today: LocalDate,
+    selectedDate: LocalDate,
+    selectedSmartDay: SmartDaySchedule,
+    courses: List<Course>,
+    onSelectDate: (LocalDate) -> Unit,
+    onAdjustClass: (SmartOverrideSheetRequest) -> Unit,
+    onRestoreOverride: (SmartTimetableOverride) -> Unit,
 ) {
-    if (belowTargetCourses.isEmpty()) return
     val colors = MsritianTheme.colors
-    val totalCount = belowTargetCourses.size
-    val visibleCourses = remember(belowTargetCourses) {
-        belowTargetCourses
-            .sortedWith(compareBy<Course> { it.shownPercent ?: Double.MAX_VALUE }.thenBy { it.code })
-            .take(3)
+    val locale = LocalLocale.current.platformLocale
+    val relativeDay = when (ChronoUnit.DAYS.between(today, selectedDate)) {
+        0L -> stringResource(R.string.home_calendar_today)
+        1L -> stringResource(R.string.home_timetable_tomorrow)
+        -1L -> stringResource(R.string.home_timetable_yesterday)
+        else -> null
     }
-    val countDescription = if (totalCount == 1) {
-        "1 course below target"
-    } else {
-        "$totalCount courses below target"
+    val dateText = remember(selectedDate, today, locale) {
+        val pattern = if (selectedDate.year == today.year) "EEE, d MMM" else "EEE, d MMM yyyy"
+        DateTimeFormatter.ofPattern(pattern, locale).format(selectedDate)
     }
+    val dateLine = listOfNotNull(relativeDay, dateText).joinToString(" · ")
+    val previousLabel = stringResource(R.string.home_timetable_previous_day)
+    val nextLabel = stringResource(R.string.home_timetable_next_day)
 
-    GroupedListCard {
-        FlowRow(
+    GroupedListCard(modifier = Modifier.testTag("home_timetable_card")) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = HomeSpacing.CardInset, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-            itemVerticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(vertical = 8.dp),
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = stringResource(R.string.home_below_target_insight_title),
+                    text = stringResource(R.string.home_timetable_title),
                     style = MsritianTheme.typography.headline,
                     color = colors.text,
-                    modifier = Modifier.semantics { heading() },
+                    modifier = Modifier
+                        .semantics { heading() }
+                        .testTag("home_schedule_date_label"),
                 )
                 Text(
-                    text = "($totalCount)",
-                    style = MsritianTheme.typography.subheadline.tabularFigures(),
+                    text = dateLine,
+                    style = MsritianTheme.typography.caption,
                     color = colors.muted,
-                    modifier = Modifier.semantics {
-                        contentDescription = countDescription
-                    },
+                    modifier = Modifier.testTag("home_timetable_date_line"),
                 )
             }
-            TertiaryButton(
-                hapticEnabled = true,
-                onClick = onOpenBelowTargetCourses,
-                modifier = Modifier.testTag("home_insights_academics_button"),
-            ) {
-                Text(stringResource(R.string.home_open_academics_action), color = homeActionTextColor())
-            }
-        }
-
-        visibleCourses.forEach { course ->
-            HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
-            CourseAttentionRow(
-                course = course,
-                partition = partitionsById[course.id],
-                onClick = { onOpenCourse(course.id) },
+            DayStepButton(
+                forward = false,
+                label = previousLabel,
+                onClick = { onSelectDate(selectedDate.minusDays(1)) },
+                modifier = Modifier.testTag("home_timetable_prev_day"),
             )
+            DayStepButton(
+                forward = true,
+                label = nextLabel,
+                onClick = { onSelectDate(selectedDate.plusDays(1)) },
+                modifier = Modifier.testTag("home_timetable_next_day"),
+            )
+        }
+        HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
+
+        if (selectedSmartDay.activeClasses.isEmpty() && !selectedSmartDay.hasChanges) {
+            Text(
+                text = "No classes scheduled",
+                style = MsritianTheme.typography.bodySecondary,
+                color = colors.muted,
+                modifier = Modifier
+                    .padding(horizontal = HomeSpacing.CardInset, vertical = 16.dp)
+                    .testTag("home_schedule_empty_label"),
+            )
+        }
+        selectedSmartDay.activeClasses.forEachIndexed { index, item ->
+            if (index > 0) {
+                HairlineDivider(
+                    modifier = Modifier.padding(end = HomeSpacing.CardInset),
+                    startIndent = TIMETABLE_DIVIDER_INDENT,
+                )
+            }
+            SmartTimelineEntryRow(
+                item = item,
+                today = today,
+                onAdjustDate = { onAdjustClass(SmartOverrideSheetRequest.AdjustClass(item)) },
+            )
+        }
+        SmartDayOverridesSection(
+            daySchedule = selectedSmartDay,
+            today = today,
+            onRestoreOverride = onRestoreOverride,
+            onAdjustPausedClass = {
+                onAdjustClass(SmartOverrideSheetRequest.AdjustClass(it, isPausedForHoliday = true))
+            },
+        )
+
+        if (courses.isNotEmpty()) {
+            HairlineDivider(Modifier.padding(horizontal = HomeSpacing.CardInset))
+            TertiaryButton(
+                onClick = { onAdjustClass(SmartOverrideSheetRequest.AddExtra(selectedDate)) },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                    .testTag("home_add_date_class_button"),
+            ) {
+                Text(stringResource(R.string.smart_add_for_date_action), color = homeActionTextColor())
+            }
         }
     }
 }
 
 @Composable
-private fun CourseAttentionRow(
-    course: Course,
-    partition: CourseAttendancePartition?,
+private fun DayStepButton(
+    forward: Boolean,
+    label: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = MsritianTheme.colors
-    val percent = course.shownPercent ?: return
-    val band = remember(percent) { attendanceBenchmarkBand(percent) }
-    val dotColor = band?.let { benchmarkRingColor(it, belowOfficialThreshold = true, colors) } ?: colors.warning
-    val needed = remember(course, partition) {
-        partition?.targetStats(course.threshold)?.consecutiveAttendNeeded ?: classesNeededToReachTarget(course)
-    }
-    val actionLabel = remember(course, partition, needed) {
-        when {
-            needed != null -> "Attend next $needed"
-            partition != null -> courseRowInsightText(partition)
-            else -> courseRowInsightText(course)
-        }
-    }
-    val percentLabel = "${number(percent)}%"
-    val targetLabel = "${course.code} · Target ${number(course.threshold)}%"
-    val mergedDescription = "${course.name}, ${course.code}, $percentLabel, Target ${number(course.threshold)}%, $actionLabel"
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = HomeSpacing.CourseHeight)
-            .testTag("insight_course_${course.code}")
-            .clickable(role = Role.Button, onClick = onClick)
-            .clearAndSetSemantics {
-                contentDescription = mergedDescription
-                role = Role.Button
-                onClick {
-                    onClick()
-                    true
-                }
-            }
-            .padding(horizontal = HomeSpacing.CardInset, vertical = 12.dp),
-        contentAlignment = Alignment.CenterStart,
+    Box(
+        modifier = modifier
+            .size(MsritianButtonDefaults.MinTouchHeight)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        val maxHelperWidth = ((maxWidth - 38.dp) * 0.50f).coerceAtLeast(80.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-            ) {
-                Text(
-                    text = course.name,
-                    style = MsritianTheme.typography.headline.copy(
-                        fontSize = 16.sp,
-                        lineHeight = 21.sp,
-                    ),
-                    color = colors.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = targetLabel,
-                    style = MsritianTheme.typography.caption.tabularFigures(),
-                    color = colors.muted,
-                )
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(HomeSpacing.IndicatorSize)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                        Text(
-                            text = percentLabel,
-                            style = MsritianTheme.typography.numericBody.copy(
-                                fontSize = 18.sp,
-                                lineHeight = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = colors.text,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-                    Text(
-                        text = actionLabel,
-                        style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                        color = colors.muted,
-                        textAlign = TextAlign.End,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = maxHelperWidth),
-                    )
-                }
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    modifier = Modifier.size(HomeSpacing.IconSize),
-                    tint = colors.muted,
-                )
-            }
-        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron),
+            contentDescription = null,
+            tint = homeActionTextColor(),
+            modifier = Modifier
+                .size(HomeSpacing.IconSize)
+                .graphicsLayer { rotationZ = if (forward) 0f else 180f },
+        )
     }
 }
 
@@ -1533,9 +1445,11 @@ private fun ExpandChevronGlyph(expanded: Boolean, tint: Color, modifier: Modifie
     }
 }
 
+internal val attendanceTargetRange = 50..100
+
 internal fun parseCustomAttendanceTarget(raw: String): Int? {
     val trimmed = raw.trim()
     if (trimmed.isEmpty() || !trimmed.all { it.isDigit() }) return null
     val value = trimmed.toIntOrNull() ?: return null
-    return value.takeIf { it in 1..100 }
+    return value.takeIf { it in attendanceTargetRange }
 }

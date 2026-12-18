@@ -972,6 +972,14 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         HomeWidgetManager.refresh(getApplication())
     }
 
+    internal fun deletePlans(profileId: String, ids: Set<String>, done: () -> Unit) =
+        write(done, saving = _planSaving) {
+            require(state.value.profile?.id == profileId)
+            repository.deletePlans(profileId, ids)
+            PlannerReminderManager.reconcile(getApplication())
+            HomeWidgetManager.refresh(getApplication())
+        }
+
     internal fun togglePlanCompleted(item: PlanItem, done: () -> Unit = {}) = write(done, saving = null) {
         val profile = requireNotNull(state.value.profile)
         require(profile.id == item.profileId)
