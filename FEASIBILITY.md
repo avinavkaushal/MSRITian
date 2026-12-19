@@ -544,3 +544,33 @@ Decision · Keep the bundled DdddOCR models and 4-of-4 (`full` + `tight`) dual-m
 ### 1.0.17 · Browser fallback
 
 Source review · The portal maps several HTTPS failures to the same security error. Offer the existing default-browser launcher from that error screen using only the fixed official HTTPS URL. Leave certificate checks enabled and keep browser cookies and credentials separate from in-app sync. No browser activity imports records into Room.
+
+### Academic screen forecast entry
+
+Decision · Move the existing Credits & GPA route to the top of Academics Marks. Use static blue glass styling for the entry and separate neutral cards for the attendance courses. Profile retains the published GPA records and their existing privacy controls.
+
+Participant report · An open subject detail remained selected after switching away from Academics and returning. Source review found the tab switch cleared the selection only during an active Back transition. Clear academic detail selections whenever the user leaves Academics and retain the selected Courses or Marks section.
+
+Participant preference · Place Credits & GPA immediately below the Marks chart and reduce its minimum height to 96 dp, with flexible text wrapping.
+
+### 1.0.18 · Accessibility and Quick Tour
+
+Source review · Home calendar cells exposed duplicate selection text. Academics chart scales exposed bare tick values, and marks estimate fields repeated a generic label. Use the calendar's selected state, expose the chart's named subject values, and label each estimate with its component. Keep the inline Show math control and the course-specific calculation rules.
+
+Product decision · Offer the tour once per fresh onboarding journey, including sign-in after explicit sign-out. Only the fresh onboarding screen arms it. Wait for a successful import, the matching semester and resumed Home. Consume at presentation and keep Settings replay independent. Existing sessions and login edits start no journey.
+
+Source review · Marks previously offered presets and a numeric field. The slider shares that target input. The three demonstrations use fictional course values in the regular screens. Planner uses a temporary row with no commit path. The dialog clips its scrim around measured screen coordinates and places a translucent monochrome card in the larger free space.
+
+Design references · [Apple HIG Motion](https://developer.apple.com/design/human-interface-guidelines/motion) and [WWDC23 Animate with springs](https://developer.apple.com/videos/play/wwdc2023/10158/) informed the brief one-shot examples, static cues and low-bounce Planner return. Motion uses existing Compose APIs.
+
+Device observation · The first dark card blended into black content on the Galaxy A52s. Reusing the dock’s NavigationGlass renderer, 30 dp corners and reflective rim with a 50% monochrome tint made the boundary visible while leaving underlying calendar dates softly visible. The preview row now suppresses the competing empty-agenda message.
+
+### 1.0.18 · Tour navigation follow-up
+
+Participant feedback · A temporary Skip-only pill was visible between steps. Planner should wait for Next after each cue, including after the single swipe example. The first Academics tab now reads Attendance.
+
+Source review · The overlay now measures and places a guide only when its target is ready. The Academics overview shows a press on the example attendance or marks row, or the GPA entry, before opening the demo. Settings retains its scroll position across the two tools and uses the actual modal sheets with the guide above them. The widget preview remains timed when motion is enabled and touch exploration is off.
+
+### 1.0.18 · Credits & GPA light theme
+
+Participant report · Blue light extended below the card. Source review found an explicit 12 dp accent-colored shadow in both themes. Light mode now has zero external elevation on this card. The dark shadow, border and interior highlights remain unchanged.

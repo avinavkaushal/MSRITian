@@ -8,6 +8,20 @@ import androidx.activity.ComponentDialog
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.setContent
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import dev.msritian.data.demoBatch
+import dev.msritian.data.partitionAttendance
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -20,6 +34,7 @@ import android.view.MotionEvent
 import android.view.InputDevice
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -51,6 +66,8 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class Phase3CoursesUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
@@ -655,6 +672,87 @@ class Phase3CoursesUiTest {
         check(!showing) { "Sheet still showing after committed Back" }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun narrowCardsAndDatesFitAtDoubleFontScale() {
+        val db = "test-large-type.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        val activity = launch() as MainActivity
+        try {
+            val lab = demoBatch().courses.single { it.course.code == "CSL302" }
+            val days = listOf(9, 10, 19, 20, 31)
+            val fixturePlaced = CountDownLatch(1)
+            runner.runOnMainSync {
+                activity.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                        DashboardTheme(false) {
+                            // A 320 dp viewport leaves 280 dp after screen margins.
+                            Column(
+                                Modifier.width(280.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .onGloballyPositioned { fixturePlaced.countDown() },
+                            ) {
+                                Row(Modifier.padding(horizontal = 16.dp)) {
+                                    days.forEach { day ->
+                                        CalendarDayCell(
+                                            date = LocalDate.of(2026, 12, day),
+                                            isSelected = day == 19, isToday = day == 19,
+                                            hasClasses = false, hasPlans = false,
+                                            modifier = Modifier.width(32.dp), onClick = {},
+                                        )
+                                    }
+                                }
+                                CourseListRow(lab.partitionAttendance(LocalDate.of(2026, 12, 19))) {}
+                                MarksCompactCard(lab) {}
+                                Box(Modifier.padding(horizontal = 16.dp)) {
+                                    MarksCalculatorHeader(isModified = true, onReset = {})
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Accessibility can already be idle while setContent still shows the launch screen.
+            check(fixturePlaced.await(5, TimeUnit.SECONDS)) { "Large-text fixture was not laid out" }
+            val layouts = mutableListOf<TextLayoutResult>()
+            runner.runOnMainSync {
+                fun visit(node: SemanticsNode) {
+                    node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+                    node.children.forEach(::visit)
+                }
+                visit(checkNotNull(composeRoot(activity.window.decorView)).semanticsOwner.unmergedRootSemanticsNode)
+            }
+            val byText = layouts.groupBy { it.layoutInput.text.text }
+            for (label in days.map { it.toString() } + listOf("CSL302", "Estimate", "31 / 40", "82.5%")) {
+                val results = byText.getValue(label)
+                assertEquals(if (label == "CSL302") 2 else 1, results.size)
+                for (result in results) {
+                    // Non-wrapping Compose text can report overflow with all glyphs in bounds.
+                    check(result.lineCount == 1 && result.getLineEnd(0) == label.length &&
+                        !result.isLineEllipsized(0) && result.getLineBottom(0) <= result.size.height &&
+                        result.getLineRight(0) - result.getLineLeft(0) <= result.size.width + 1
+                    ) {
+                        "$label: ${result.lineCount} lines, ${result.size}, " +
+                            "bounds ${result.getLineLeft(0)}..${result.getLineRight(0)}, bottom ${result.getLineBottom(0)}"
+                    }
+                }
+            }
+            val names = byText.getValue("Digital Systems Lab")
+            assertEquals(2, names.size)
+            for (name in names) {
+                check(!name.hasVisualOverflow)
+                for (line in 1 until name.lineCount) {
+                    check(name.layoutInput.text.text[name.getLineStart(line) - 1] == ' ')
+                }
+            }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun portalEventSheetOwnsBack() {
         val db = "test-event-back.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
@@ -784,21 +882,38 @@ class Phase3CoursesUiTest {
             }
             checkSlide(false) { click("Back to courses") }
             awaitLabel("Motion Sample")
-            click("Profile")
+            click("Motion Sample")
+            awaitLabel("Back to courses")
+            click("Home")
+            awaitLabel("Welcome back")
+            click("Academics")
+            awaitLabel("Attendance by subject")
+            assertNoLabel("Back to courses")
+
             val label = app.getString(R.string.phase11_card_title)
+            click("Marks")
+            awaitLabel("Final CIE by subject")
+            click("Motion Sample")
+            awaitLabel("Published final")
+            click("Profile")
+            awaitLabel("Published records")
+            click("Academics")
+            awaitLabel("Final CIE by subject")
+            assertNoLabel("Published final")
+
             awaitLabel(label)
             checkSlide(true) { click(label) }
-            checkSlide(false) { click("Back to Profile") }
-            awaitLabel("Published records")
+            checkSlide(false) { click("Back to marks") }
+            awaitLabel("Final CIE by subject")
             click(label)
-            awaitLabel("Back to Profile")
+            awaitLabel("Back to marks")
             // Commit during entry and send another Back while the exit is in flight.
             previewBack(dispatcher)
             runner.runOnMainSync {
                 dispatcher.onBackPressed()
                 if (ValueAnimator.areAnimatorsEnabled()) dispatcher.onBackPressed()
             }
-            awaitLabel("Published records")
+            awaitLabel("Final CIE by subject")
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()

@@ -197,6 +197,7 @@ class Phase4MarksUiTest {
         val csl403Id = courseKey(profileId, "CSL403")
         val hs404Id = courseKey(profileId, "HS404")
 
+        val zeroId = courseKey(profileId, "CS405")
         val batch = AcademicBatch(
             profile = profile,
             courses = listOf(
@@ -275,6 +276,18 @@ class Phase4MarksUiTest {
                         Assessment(hs404Id, "rep", "Report", "CIE", Publication.PUBLISHED, 0.0, 20.0),
                     ),
                 ),
+                CourseSnapshot(
+                    course = Course(
+                        id = zeroId, profileId = profileId, code = "CS405", name = "Synthetic Algorithms",
+                        type = CourseType.THEORY, finalCie = 31.0, maxCie = 40.0,
+                    ),
+                    assessments = listOf(
+                        Assessment(zeroId, "t1", "T1", "Test", Publication.PUBLISHED, 22.0, 30.0),
+                        Assessment(zeroId, "t2", "T2", "Test", Publication.PUBLISHED, 24.0, 30.0),
+                        Assessment(zeroId, "a1", "A1", "Assignment", Publication.PUBLISHED, 8.0, 10.0),
+                        Assessment(zeroId, "a2", "A2", "Assignment", Publication.PUBLISHED, 0.0, 10.0),
+                    ),
+                ),
             ),
         )
 
@@ -292,7 +305,7 @@ class Phase4MarksUiTest {
             assertNoLabel("Swipe across subjects · Tap a bar for details")
             assertNoLabel("Tap a bar for details")
 
-            // Compact cards show course + final CIE only (minimal text, no inline components or CGPA)
+            // Compact course cards keep component details in their own page.
             awaitLabel("Synthetic Operating Systems")
             awaitLabel("Synthetic Compilers")
             awaitLabel("Synthetic Networks Lab")
@@ -304,7 +317,35 @@ class Phase4MarksUiTest {
             assertNoLabel("CIE 1")
             assertNoLabel("Assignment 1")
             assertNoLabel("Class avg 21")
-            assertNoLabelContaining("CGPA")
+            awaitLabel(app.getString(R.string.phase11_card_title))
+            awaitLabel(app.getString(R.string.credits_gpa_entry_subtitle))
+
+            click("Synthetic Algorithms")
+            awaitLabel("Portal shows 0/10")
+            awaitLabel("Max 31/50 counting zero.")
+            click("Treat as pending for this estimate")
+            awaitLabel("Need 9/10 if pending.")
+            assertNoLabel("31 earned + 9 needed = 40 target")
+            click("Show math")
+            awaitLabel("31 earned + 9 needed = 40 target")
+            awaitLabel("Maximum 41/50")
+            awaitLabel("Tests = (T1 + T2) ÷ 2")
+            click("Hide math")
+            awaitLabel("Show math")
+            assertNoLabel("31 earned + 9 needed = 40 target")
+            setEditableField(0, "42")
+            awaitLabel("Max 41/50 if pending.")
+            click("Show math")
+            awaitLabel("41/50 maximum < 42 target")
+            click("Hide math")
+            awaitLabel("Show math")
+            click("Treat as pending for this estimate")
+            awaitLabel("Max 31/50 counting zero.")
+            click("Treat as pending for this estimate")
+            click("Reset")
+            awaitLabel("Max 31/50 counting zero.")
+            assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
+            click("Marks")
 
             // Open CS401 detail page: default 2 tests, hides CIE3/CIE4/A3/A4/Extra
             click("Synthetic Operating Systems")
@@ -324,28 +365,27 @@ class Phase4MarksUiTest {
             assertNoLabel("Extra")
             assertNoLabelContaining("CGPA")
 
-            // Calculator defaults to Avg 2 tests and 40/50 target; both CIE 2 & Assignment 2 open -> 84% pace
+            // Calculator defaults to Avg 2 tests and 40/50 target; both CIE 2 & Assignment 2 open -> 21 combined points
             awaitLabel("Target calculator")
             awaitLabel("Avg 2 tests")
-            awaitLabelContaining("84%")
+            awaitLabel("Need 21 points combined.")
 
             // Enter hypothetical 9/10 in Assignment 2 (editable index 2: 0=target, 1=CIE2, 2=Assignment2)
             setEditableField(2, "9")
-            awaitLabel("Need 24 / 30 in CIE 2")
+            awaitLabel("Need 24/30 in CIE 2 with estimates.")
 
             // Enter impossible target 45/50 (max possible is 43/50 with Assignment 2 = 9)
-            setEditableField(0, "45")
-            awaitLabel("Target impossible")
-            awaitLabelContaining("43 / 50")
+            click("45/50")
+            awaitLabel("Max 43/50 with estimates.")
 
             // Switch to Avg 3 tests: CIE 3 now becomes visible and recalculates
             click("Avg 3 tests")
             awaitLabel("CIE 3")
-            awaitLabel("Target impossible")
+            awaitLabel("Max 44.33/50 with estimates.")
 
             // Reset restores defaults and closes cleanly
             click("Reset")
-            awaitLabelContaining("84%")
+            awaitLabel("Need 21 points combined.")
             click("Marks")
             awaitLabel("Final CIE by subject")
 
@@ -356,10 +396,9 @@ class Phase4MarksUiTest {
             awaitLabel("0 / 30")
             awaitLabel("Avg 3 tests")
             // Preserves source final 47 / 50 even though Avg 3 scenario evaluates to (24+26+0)/3 + 19 = 35.67
-            awaitLabel("Target impossible")
-            awaitLabelContaining("35.67 / 50")
+            awaitLabel("Max 35.67/50 counting zero.")
             click("Best 2 of 3")
-            awaitLabel("Target reached")
+            awaitLabel("Target met at 44/50 counting zero.")
             click("Marks")
             awaitLabel("Final CIE by subject")
 

@@ -52,6 +52,61 @@ class Phase4MarksCalculationsTest {
     }
 
     @Test
+    fun importedZeroCanBeOpenedAndRestoredWithoutChangingTheCourse() {
+        val source = snapshot(finalCie = 31.0, maxCie = 40.0, assessments = listOf(
+            assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 22.0, maximum = 30.0),
+            assessment("t2", "T2", publication = Publication.PUBLISHED, marks = 24.0, maximum = 30.0),
+            assessment("a1", "A1", publication = Publication.PUBLISHED, marks = 8.0, maximum = 10.0),
+            assessment("a2", "A2", publication = Publication.PUBLISHED, marks = 0.0, maximum = 10.0),
+        ))
+        val scenario = defaultMarksScenario(source.assessments)
+        assertEquals(MarksScenario.AVG_2_TESTS, scenario)
+        val original = buildMarksCalculatorSlots(source, scenario)
+        val counted = evaluateMarksTarget(original, scenario, 40.0, mapOf("a2" to 10.0))
+        assertEquals(31.0, counted.minPossible, 0.0)
+        assertEquals(31.0, counted.maxPossible, 0.0)
+        assertEquals(50.0, counted.scenarioMax, 0.0)
+        val opened = buildMarksCalculatorSlots(source, scenario, setOf("a1", "a2"))
+        assertEquals("a2", opened.single { !it.isLocked }.id)
+        assertEquals(0.0, opened.single { !it.isLocked }.publishedMarks!!, 0.0)
+        val result = evaluateMarksTarget(opened, scenario, 40.0)
+        assertEquals(9.0, result.singleOpenSlotRequired!!, 1e-6)
+        assertEquals(41.0, result.maxPossible, 0.0)
+        assertEquals(MarksTargetStatus.IMPOSSIBLE, evaluateMarksTarget(opened, scenario, 42.0).status)
+        assertEquals(40.0, evaluateMarksTarget(opened, scenario, 40.0, mapOf("a2" to 9.0)).minPossible, 0.0)
+        assertEquals(original, buildMarksCalculatorSlots(source, scenario))
+        assertEquals(0.0, source.assessments.last().marks!!, 0.0)
+        assertEquals(31.0, source.course.finalCie!!, 0.0)
+    }
+
+    @Test
+    fun twoZeroesAreIndependentAcrossThreeTestSchemes() {
+        val source = snapshot(assessments = listOf(
+            assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 24.0, maximum = 30.0),
+            assessment("t2", "T2", publication = Publication.PUBLISHED, marks = 18.0, maximum = 30.0),
+            assessment("t3", "T3", publication = Publication.PUBLISHED, marks = 0.0, maximum = 30.0),
+            assessment("q1", "Quiz 1", publication = Publication.PUBLISHED, marks = 0.0, maximum = 10.0),
+        ))
+        for ((mode, ceiling, required) in listOf(
+            Triple(MarksScenario.AVG_3_TESTS, 34.0, 24.0),
+            Triple(MarksScenario.BEST_2_OF_3, 37.0, 20.0),
+            Triple(MarksScenario.DIRECT_SUM, 82.0, 20.0),
+        )) {
+            val slots = buildMarksCalculatorSlots(source, mode, setOf("q1", "t3"))
+            val target = if (mode == MarksScenario.DIRECT_SUM) 70.0 else 30.0
+            val combined = evaluateMarksTarget(slots, mode, target)
+            assertEquals(ceiling, combined.maxPossible, 1e-6)
+            assertEquals(target - combined.minPossible, combined.combinedRequired!!, 1e-6)
+            assertNull(combined.singleOpenSlotRequired)
+            val assumed = evaluateMarksTarget(slots, mode, target, mapOf("q1" to 8.0))
+            assertEquals(required, assumed.singleOpenSlotRequired!!, 1e-6)
+            assertNull(assumed.combinedRequired)
+            val restored = buildMarksCalculatorSlots(source, mode, setOf("t3"))
+            assertEquals("t3", restored.single { !it.isLocked }.id)
+        }
+    }
+
+    @Test
     fun labUsesOnlyItsThirtyAndTwentyPointComponents() {
         for ((label, missing) in listOf("A/Q" to Publication.PENDING, "A/Q 1" to Publication.UNAVAILABLE)) {
             val items = listOf(
@@ -187,14 +242,13 @@ class Phase4MarksCalculationsTest {
         assertEquals(10.0, a2Slot.effectiveMax!!, 0.0)
         assertTrue(a2Slot.maxInferred)
 
-        // Both T2 and A2 open for target 40/50 -> need 21/25 = 84% pace.
+        // Both T2 and A2 open for target 40/50 -> need 21 more points after averaging.
         val bothOpen = evaluateMarksTarget(slots2, MarksScenario.AVG_2_TESTS, target = 40.0)
         assertEquals(MarksTargetStatus.ACHIEVABLE, bothOpen.status)
         assertEquals(19.0, bothOpen.minPossible, 1e-6)
         assertEquals(44.0, bothOpen.maxPossible, 1e-6)
-        assertEquals(0.84, bothOpen.requiredPaceFraction!!, 1e-6)
-        assertEquals(25.2, bothOpen.perOpenSlotRequiredPace["t2"]!!, 1e-4)
-        assertEquals(8.4, bothOpen.perOpenSlotRequiredPace["a2"]!!, 1e-4)
+        assertEquals(21.0, bothOpen.combinedRequired!!, 1e-6)
+        assertNull(bothOpen.singleOpenSlotRequired)
         assertNull(bothOpen.singleOpenSlotId)
 
         // With A2 estimated at 9/10 -> exact 24/30 needed in T2; locked T1 & A1 overrides ignored.
@@ -296,8 +350,8 @@ class Phase4MarksCalculationsTest {
         val twoOpenSlots = buildMarksCalculatorSlots(twoOpenSnap, MarksScenario.BEST_2_OF_3)
         val twoOpenEval = evaluateMarksTarget(twoOpenSlots, MarksScenario.BEST_2_OF_3, target = 40.0)
         assertEquals(MarksTargetStatus.ACHIEVABLE, twoOpenEval.status)
-        assertEquals(24.0, twoOpenEval.perOpenSlotRequiredPace["t2"]!!, 1e-4)
-        assertEquals(24.0, twoOpenEval.perOpenSlotRequiredPace["t3"]!!, 1e-4)
+        assertEquals(15.0, twoOpenEval.combinedRequired!!, 1e-6)
+        assertNull(twoOpenEval.singleOpenSlotRequired)
     }
 
     @Test

@@ -850,7 +850,8 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         minOf(50, floor(officialThreshold).toInt()).coerceIn(1, 99)
     }
 
-    var personalGoal by rememberSaveable(course.id) { mutableDoubleStateOf(officialThreshold) }
+    var storedGoal by rememberSaveable(course.id) { mutableDoubleStateOf(officialThreshold) }
+    val personalGoal = LocalTour.current?.let { 85.0 + (it.motion.value * 7).roundToInt() } ?: storedGoal
     var manualPresentInput by rememberSaveable(course.id) { mutableStateOf("") }
     var manualConductedInput by rememberSaveable(course.id) { mutableStateOf("") }
     var whatIfAttend by rememberSaveable(course.id) { mutableIntStateOf(0) }
@@ -926,7 +927,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             )
             if (isGoalCustomized) {
                 TertiaryButton(
-                    onClick = { personalGoal = officialThreshold },
+                    onClick = { storedGoal = officialThreshold },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("goal_reset_button"),
                 ) {
@@ -999,7 +1000,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                     val selected = abs(personalGoal - preset) < 0.01
                     FilterChip(
                         selected = selected,
-                        onClick = { personalGoal = preset },
+                        onClick = { storedGoal = preset },
                         modifier = Modifier
                             .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
                             .testTag("goal_preset_${preset.toInt()}"),
@@ -1033,11 +1034,16 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             )
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.tourAnchor(QuickTourStep.ATTENDANCE), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (LocalTour.current != null && targetStats != null) {
+                val result = if (targetStats.meetsTarget) "Can miss ${targetStats.consecutiveCanMiss}"
+                    else "Attend ${targetStats.consecutiveAttendNeeded}"
+                Text("Example · ${personalGoal.roundToInt()}% · $result", style = MsritianTheme.typography.headline)
+            }
             GlassSlider(
-                value = personalGoal.toFloat().coerceIn(sliderMin.toFloat(), 100f),
+                value = LocalTour.current?.let { 85f + it.motion.value * 7f } ?: personalGoal.toFloat().coerceIn(sliderMin.toFloat(), 100f),
                 onValueChange = { raw ->
-                    personalGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
+                    storedGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
                 },
                 valueRange = sliderMin.toFloat()..100f,
                 modifier = Modifier

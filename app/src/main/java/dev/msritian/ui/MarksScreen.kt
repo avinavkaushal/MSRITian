@@ -1,8 +1,6 @@
 package dev.msritian.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,7 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -35,12 +35,17 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
@@ -88,7 +93,7 @@ internal fun MarksSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun MarksCompactCard(
+internal fun MarksCompactCard(
     snapshot: CourseSnapshot,
     onClick: () -> Unit,
 ) {
@@ -97,16 +102,14 @@ private fun MarksCompactCard(
 
     GroupedCard(
         onClick = onClick,
-        modifier = Modifier.testTag("marks_card_${course.code}"),
+        modifier = Modifier
+            .tourEntry(QuickTourStep.MARKS).testTag("marks_card_${course.code}")
+            .semantics { role = Role.Button },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        AcademicCardLayout(Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FlowRow(
@@ -116,6 +119,7 @@ private fun MarksCompactCard(
                 ) {
                     Text(
                         text = course.code,
+                        softWrap = false,
                         style = MsritianTheme.typography.captionMedium,
                         color = colors.muted,
                     )
@@ -137,8 +141,6 @@ private fun MarksCompactCard(
                     text = course.name,
                     style = MsritianTheme.typography.headline,
                     color = colors.text,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -267,8 +269,11 @@ internal fun MarksCourseDetailScreen(
     val visibleComponents = remember(snapshot.assessments, includeCie3) {
         applicableMarksComponents(snapshot.assessments, includeCie3 = includeCie3)
     }
-    val calculatorSlots = remember(snapshot, effectiveScenario) {
-        buildMarksCalculatorSlots(snapshot, effectiveScenario)
+    var pendingZeroIds by rememberSaveable(course.id, snapshot.assessments) {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    val calculatorSlots = remember(snapshot, effectiveScenario, pendingZeroIds) {
+        buildMarksCalculatorSlots(snapshot, effectiveScenario, pendingZeroIds)
     }
     val scenarioMax = remember(calculatorSlots, effectiveScenario) {
         scenarioMaxScore(calculatorSlots, effectiveScenario)
@@ -294,7 +299,8 @@ internal fun MarksCourseDetailScreen(
         lastScenarioMax = scenarioMax
     }
 
-    val parsedTarget = parseMarksNumber(targetInput)
+    val displayedTarget = LocalTour.current?.let { number(35.0 + kotlin.math.round(it.motion.value * 6.0)) } ?: targetInput
+    val parsedTarget = parseMarksNumber(displayedTarget)
     val parsedEstimates = remember(calculatorSlots, estimateInputs) {
         buildMap {
             for (slot in calculatorSlots) {
@@ -324,7 +330,7 @@ internal fun MarksCourseDetailScreen(
     }
     val isModified = effectiveScenario != initialScenario ||
         targetCustomized ||
-        hasActiveEstimateInput
+        hasActiveEstimateInput || pendingZeroIds.isNotEmpty()
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         TertiaryButton(
@@ -428,7 +434,7 @@ internal fun MarksCourseDetailScreen(
         selectedScenario = effectiveScenario,
         slots = calculatorSlots,
         scenarioMax = scenarioMax,
-        targetInput = targetInput,
+        targetInput = displayedTarget,
         estimateInputs = estimateInputs,
         evaluation = evaluation,
         isModified = isModified,
@@ -438,6 +444,10 @@ internal fun MarksCourseDetailScreen(
         onTargetChange = { value, customized ->
             targetInput = value
             targetCustomized = customized
+        },
+        onToggleZero = { id ->
+            pendingZeroIds = if (id in pendingZeroIds) pendingZeroIds - id else pendingZeroIds + id
+            estimateInputs = estimateInputs - id
         },
         onEstimateChange = { slotId, value ->
             estimateInputs = if (value.isEmpty()) {
@@ -454,6 +464,7 @@ internal fun MarksCourseDetailScreen(
             )
             targetInput = if (resetMax > 0.0) number(defaultMarksTarget(resetMax)) else ""
             targetCustomized = false
+            pendingZeroIds = emptyList()
             estimateInputs = emptyMap()
         },
     )
@@ -550,6 +561,50 @@ private fun MarksComponentsCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
+    val colors = MsritianTheme.colors
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Target calculator",
+                style = MsritianTheme.typography.headline,
+                color = colors.text,
+            )
+            Surface(
+                shape = MsritianTheme.shapes.badge,
+                color = colors.accentContainer,
+                contentColor = colors.onAccentContainer,
+            ) {
+                Text(
+                    text = "Estimate",
+                    style = MsritianTheme.typography.micro,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+        if (isModified) {
+            TertiaryButton(
+                onClick = onReset,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("marks_calc_reset"),
+            ) {
+                Text("Reset")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun MarksTargetCalculatorCard(
     courseMaxCie: Double?,
     scenarios: List<MarksScenario>,
@@ -563,6 +618,7 @@ private fun MarksTargetCalculatorCard(
     isModified: Boolean,
     onScenarioSelect: (MarksScenario) -> Unit,
     onTargetChange: (value: String, customized: Boolean) -> Unit,
+    onToggleZero: (String) -> Unit,
     onEstimateChange: (slotId: String, value: String) -> Unit,
     onReset: () -> Unit,
 ) {
@@ -575,42 +631,7 @@ private fun MarksTargetCalculatorCard(
         modifier = Modifier.testTag("marks_target_calculator"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Target calculator",
-                    style = MsritianTheme.typography.headline,
-                    color = colors.text,
-                )
-                Surface(
-                    shape = MsritianTheme.shapes.badge,
-                    color = colors.accentContainer,
-                    contentColor = colors.onAccentContainer,
-                ) {
-                    Text(
-                        text = "Estimate",
-                        style = MsritianTheme.typography.micro,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                    )
-                }
-            }
-            if (isModified) {
-                TertiaryButton(
-                    onClick = onReset,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("marks_calc_reset"),
-                ) {
-                    Text("Reset")
-                }
-            }
-        }
+        MarksCalculatorHeader(isModified, onReset)
 
         if (!isSingleTestLab && scenarios.size == 1 && slots.isNotEmpty()) {
             Text("Direct sum", style = MsritianTheme.typography.caption, color = colors.muted)
@@ -699,6 +720,18 @@ private fun MarksTargetCalculatorCard(
                 }
             }
 
+            Column(Modifier.tourAnchor(QuickTourStep.MARKS)) {
+                if (LocalTour.current != null) {
+                    val needed = evaluation.singleOpenSlotRequired?.let { number(it) } ?: "—"
+                    Text("Example · Target $targetInput · Need $needed", style = MsritianTheme.typography.headline)
+                }
+                GlassSlider(
+                    value = LocalTour.current?.let { 35f + it.motion.value * 6f } ?: (parsedTarget ?: 0.0).coerceIn(0.0, scenarioMax).toFloat(),
+                    valueRange = 0f..scenarioMax.toFloat(),
+                    onValueChange = { onTargetChange(number(kotlin.math.round(it * 2.0) / 2), true) },
+                    modifier = Modifier.semantics { contentDescription = "CIE target" },
+                )
+            }
             AppTextField(
                 value = targetInput,
                 onValueChange = { onTargetChange(it, true) },
@@ -725,6 +758,10 @@ private fun MarksTargetCalculatorCard(
             HairlineDivider()
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 slots.forEach { slot ->
+                    if (slot.publishedMarks == 0.0 && slot.effectiveMax != null) {
+                        ZeroAssumption(slot, onToggleZero)
+                        if (slot.isLocked) return@forEach
+                    }
                     CalculatorSlotItem(
                         slot = slot,
                         rawEstimate = estimateInputs[slot.id].orEmpty(),
@@ -739,7 +776,7 @@ private fun MarksTargetCalculatorCard(
         MarksCalculationResultBox(
             evaluation = evaluation,
             slots = slots,
-            scenarioMax = scenarioMax,
+            scenario = selectedScenario,
         )
 
         val footnote = buildList {
@@ -778,6 +815,33 @@ private fun SlotBadge(text: String) {
     }
 }
 
+@Composable
+private fun ZeroAssumption(slot: MarksCalculatorSlot, onToggle: (String) -> Unit) {
+    val pending = !slot.isLocked
+    val maximum = slot.rawMaximum?.let { "/${number(it)}" }.orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(slot.label, style = MsritianTheme.typography.subheadline)
+        Text("Portal shows 0$maximum", style = MsritianTheme.typography.bodySecondary)
+        Text(
+            if (pending) "This estimate leaves the zero open. Your saved mark stays unchanged."
+            else "This estimate counts the zero. It could be a score or a mark awaiting upload.",
+            style = MsritianTheme.typography.caption,
+            color = MsritianTheme.colors.muted,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                .testTag("marks_zero_${slot.id}")
+                .toggleable(value = pending, role = Role.Checkbox, onValueChange = { onToggle(slot.id) }),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Checkbox(checked = pending, onCheckedChange = null)
+            Text("Treat as pending for this estimate", style = MsritianTheme.typography.bodySecondary)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CalculatorSlotItem(
@@ -790,25 +854,25 @@ private fun CalculatorSlotItem(
     val colors = MsritianTheme.colors
 
     if (slot.isLocked) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("marks_slot_locked_${slot.id}"),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
             ) {
                 Text(
                     text = slot.label,
                     style = MsritianTheme.typography.bodySecondary,
                     color = colors.text,
                 )
-                SlotBadge("Locked")
+                SlotBadge("Imported")
                 if (slot.effectiveMax == null) {
                     SlotBadge("Max unknown")
                 } else if (slot.maxInferred) {
@@ -855,8 +919,6 @@ private fun CalculatorSlotItem(
         parsed != null && !invalid -> "Est. ${number(parsed)} / ${number(effectiveMax)}"
         evaluation.singleOpenSlotId == slot.id && evaluation.singleOpenSlotRequired != null ->
             "Need ${number(evaluation.singleOpenSlotRequired)} / ${number(effectiveMax)}"
-        evaluation.perOpenSlotRequiredPace[slot.id] != null ->
-            "Pace ${number(evaluation.perOpenSlotRequiredPace.getValue(slot.id))} / ${number(effectiveMax)}"
         else -> "Max ${number(effectiveMax)}"
     }
     val hintIsAccent = (parsed != null && !invalid) ||
@@ -901,7 +963,7 @@ private fun CalculatorSlotItem(
             value = rawEstimate,
             onValueChange = onEstimateChange,
             modifier = Modifier.testTag("marks_slot_input_${slot.id}"),
-            placeholder = { Text("Estimate (0–${number(effectiveMax)})") },
+            label = { Text("${slot.label} estimate (0–${number(effectiveMax)})") },
             isError = invalid,
             supportingText = if (invalid) {
                 { Text("Enter 0 to ${number(effectiveMax)}.") }
@@ -912,6 +974,7 @@ private fun CalculatorSlotItem(
                 {
                     TertiaryButton(
                         onClick = { onEstimateChange("") },
+                        modifier = Modifier.semantics { contentDescription = "Clear ${slot.label} estimate" },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     ) {
                         Text("Clear")
@@ -932,10 +995,9 @@ private fun CalculatorSlotItem(
 private fun MarksCalculationResultBox(
     evaluation: MarksTargetEvaluation,
     slots: List<MarksCalculatorSlot>,
-    scenarioMax: Double,
+    scenario: MarksScenario,
 ) {
-    val colors = MsritianTheme.colors
-    val target = evaluation.target
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     when (evaluation.status) {
         MarksTargetStatus.UNAVAILABLE -> {
@@ -962,78 +1024,86 @@ private fun MarksCalculationResultBox(
                 Text("Check estimates against their maxima.")
             }
         }
-        MarksTargetStatus.ACHIEVED -> {
-            val detail = when {
-                evaluation.openSlotCount > 0 ->
-                    "At least ${number(evaluation.minPossible)} / ${number(scenarioMax)}"
-                evaluation.userEstimateCount > 0 ->
-                    "Estimated ${number(evaluation.minPossible)} / ${number(scenarioMax)}"
-                else ->
-                    "Total ${number(evaluation.minPossible)} / ${number(scenarioMax)}"
-            }
-            NoticeBanner(
-                tone = NoticeTone.SUCCESS,
-                modifier = Modifier.testTag("marks_calc_achieved"),
-            ) {
-                Text(
-                    text = "Target reached",
-                    style = MsritianTheme.typography.subheadline,
-                )
-                Text(
-                    text = detail,
-                    style = MsritianTheme.typography.bodySecondary.tabularFigures(),
-                )
-            }
-        }
-        MarksTargetStatus.IMPOSSIBLE -> {
-            val targetValue = target ?: 0.0
-            val shortfall = evaluation.shortfall ?: 0.0
-            val detail = if (targetValue > scenarioMax + MARKS_EPSILON) {
-                "Maximum ${number(scenarioMax)}"
-            } else {
-                "Best possible ${number(evaluation.maxPossible)} / ${number(scenarioMax)} · ${number(shortfall)} short"
-            }
-            NoticeBanner(
-                tone = NoticeTone.ERROR,
-                modifier = Modifier.testTag("marks_calc_impossible"),
-            ) {
-                Text(
-                    text = "Target impossible",
-                    style = MsritianTheme.typography.subheadline,
-                )
-                Text(
-                    text = detail,
-                    style = MsritianTheme.typography.bodySecondary.tabularFigures(),
-                )
-            }
-        }
+        MarksTargetStatus.ACHIEVED,
+        MarksTargetStatus.IMPOSSIBLE,
         MarksTargetStatus.ACHIEVABLE -> {
-            val singleSlot = evaluation.singleOpenSlotId?.let { id ->
-                slots.firstOrNull { it.id == id }
+            val goal = number(requireNotNull(evaluation.target))
+            val scale = number(evaluation.scenarioMax)
+            val base = number(evaluation.minPossible)
+            val maximum = "${number(evaluation.maxPossible)}/$scale"
+            val single = slots.firstOrNull { it.id == evaluation.singleOpenSlotId }
+            val zeroes = slots.filter { it.publishedMarks == 0.0 && it.effectiveMax != null }
+            val assumed = evaluation.userEstimateCount > 0
+            val basis = when {
+                assumed -> "with estimates"
+                zeroes.any { !it.isLocked } -> "if pending"
+                zeroes.size == 1 -> "counting zero"
+                zeroes.isNotEmpty() -> "counting zeroes"
+                else -> ""
             }
-            val singleRequired = evaluation.singleOpenSlotRequired
-            val headline = if (singleSlot != null && singleSlot.effectiveMax != null && singleRequired != null) {
-                "Need ${number(singleRequired)} / ${number(singleSlot.effectiveMax)} in ${singleSlot.label}"
-            } else {
-                val pct = ((evaluation.requiredPaceFraction ?: 0.0) * 100.0).coerceIn(0.0, 100.0)
-                "Need ${number(pct)}% across ${evaluation.openSlotCount} remaining"
+            val summary = when (evaluation.status) {
+                MarksTargetStatus.ACHIEVED -> "Target met at $base/$scale"
+                MarksTargetStatus.IMPOSSIBLE -> "Max $maximum"
+                else -> if (single != null) {
+                    val required = number(requireNotNull(evaluation.singleOpenSlotRequired))
+                    val rawMax = number(requireNotNull(single.effectiveMax))
+                    val component = if (single.publishedMarks == 0.0 && !assumed) "" else " in ${single.label}"
+                    "Need $required/$rawMax$component"
+                } else {
+                    "Need ${number(requireNotNull(evaluation.combinedRequired))} points combined"
+                }
             }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.accentContainer.copy(alpha = 0.45f), MsritianTheme.shapes.small)
-                    .border(1.dp, colors.accent.copy(alpha = 0.28f), MsritianTheme.shapes.small)
-                    .padding(12.dp)
-                    .testTag("marks_calc_result"),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            val tone = when (evaluation.status) {
+                MarksTargetStatus.ACHIEVED -> NoticeTone.SUCCESS
+                MarksTargetStatus.IMPOSSIBLE -> NoticeTone.WARNING
+                else -> NoticeTone.ACCENT
+            }
+            NoticeBanner(tone = tone, modifier = Modifier.testTag("marks_calc_result")) {
                 Text(
-                    text = headline,
-                    style = MsritianTheme.typography.numericTitle,
-                    color = colors.accent,
-                    modifier = Modifier.testTag("marks_calc_needed"),
+                    text = "${listOf(summary, basis).filter { it.isNotEmpty() }.joinToString(" ")}.",
+                    style = MsritianTheme.typography.subheadline,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
+                TertiaryButton(
+                    onClick = { expanded = !expanded },
+                    modifier = Modifier.semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                    },
+                    contentPadding = PaddingValues(0.dp),
+                ) {
+                    Text(if (expanded) "Hide math" else "Show math", style = MsritianTheme.typography.captionMedium)
+                }
+                if (expanded) {
+                    val breakdown = when (evaluation.status) {
+                        MarksTargetStatus.IMPOSSIBLE -> "$maximum maximum < $goal target"
+                        MarksTargetStatus.ACHIEVED -> "$base/$scale ≥ $goal target"
+                        else -> {
+                            val needed = number(requireNotNull(evaluation.target) - evaluation.minPossible)
+                            val source = when {
+                                assumed -> "estimated"
+                                slots.any { it.isTest && !it.isLocked } -> "base"
+                                else -> "earned"
+                            }
+                            "$base $source + $needed needed = $goal target"
+                        }
+                    }
+                    Text(breakdown, style = MsritianTheme.typography.bodySecondary.tabularFigures())
+                    if (evaluation.status == MarksTargetStatus.ACHIEVABLE) {
+                        Text("Maximum $maximum", style = MsritianTheme.typography.caption)
+                    }
+                    val tests = slots.filter { it.isTest && it.effectiveMax != null }
+                    if (tests.size > 1) {
+                        val labels = tests.joinToString(" + ") { it.label }
+                        val rule = when (scenario) {
+                            MarksScenario.AVG_2_TESTS -> "Tests = ($labels) ÷ 2"
+                            MarksScenario.AVG_3_TESTS -> "Tests = ($labels) ÷ 3"
+                            MarksScenario.BEST_2_OF_3 ->
+                                "Average the best two of ${tests.joinToString { it.label }}"
+                            MarksScenario.DIRECT_SUM -> "Tests = $labels"
+                        }
+                        Text(rule, style = MsritianTheme.typography.caption)
+                    }
+                }
             }
         }
     }

@@ -1,5 +1,8 @@
 package dev.msritian.credits
 
+import dev.msritian.ui.LocalTour
+import dev.msritian.ui.QuickTourStep
+import dev.msritian.ui.tourAnchor
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -54,7 +57,7 @@ private fun rememberAccountCreditsState(profileId: String): AccountCreditsState 
 }
 
 @Composable
-internal fun ProfileGpa(profileId: String?, hasCourses: Boolean, onPredict: () -> Unit) {
+internal fun ProfileGpa(profileId: String?) {
     val colors = MsritianTheme.colors
     if (profileId != null) {
         val account = rememberAccountCreditsState(profileId)
@@ -100,21 +103,13 @@ internal fun ProfileGpa(profileId: String?, hasCourses: Boolean, onPredict: () -
             }
         }
     }
-    GroupedListCard {
-        GroupedRow(
-            title = stringResource(R.string.phase11_card_title),
-            subtitle = if (hasCourses) "Predict grades, SGPA and CGPA" else "Sync courses to get started",
-            onClick = onPredict,
-            enabled = hasCourses,
-            trailing = { BackChevronGlyph(colors.muted, Modifier.size(14.dp).rotate(180f)) },
-        )
-    }
 }
 
 @Composable
 internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
     val profileId = courses.firstOrNull()?.course?.profileId ?: return
-    val account = rememberAccountCreditsState(profileId)
+    val preview = LocalTour.current
+    val account = if (preview == null) rememberAccountCreditsState(profileId) else AccountCreditsState("sample")
     val colors = MsritianTheme.colors
     val type = MsritianTheme.typography
     val context = LocalContext.current.applicationContext
@@ -135,22 +130,23 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
     val scores = remember(profileId, roster) {
         rows.map { mutableFloatStateOf(it.studentScenario?.seeTarget?.toFloat() ?: 35f) }
     }
+    fun exam(i: Int) = preview?.let { 35.0 + round(it.motion.value * 16.0) / 2 } ?: scores[i].floatValue.toDouble()
     val codes = remember(courses) { courses.map { it.course.code }.toSet() }
     val blocks = rows.map { it.course.predictionBlock(it.examEligibility) }
     val predictions = rows.mapIndexed { i, row ->
         val grade = when {
-            blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), scores[i].floatValue.toDouble())
+            blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), exam(i))
             blocks[i]?.manual == true -> manual[i].value
             else -> null
         }
-        ForecastCourse(row.effectiveCredits, grade)
+        ForecastCourse(if (preview == null) row.effectiveCredits else 4.0, grade)
     }
     val result = forecast(predictions, carried, previous)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to Profile" }) {
+        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to marks" }) {
             BackChevronGlyph(colors.accent, Modifier.size(20.dp))
         }
-        Title("Credits & GPA")
+        Title(stringResource(R.string.phase11_card_title))
     }
     Surface(shape = MsritianTheme.shapes.card, color = colors.accentContainer, contentColor = colors.onAccentContainer) {
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -170,12 +166,12 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
             val course = row.course
             val dirty = remember { mutableStateOf(false) }
             fun save() {
-                if (!dirty.value) return
+                if (preview != null || !dirty.value) return
                 dirty.value = false
                 CreditsGpaStore.saveTarget(context, profileId, course.code, scores[i].floatValue.toDouble(), manual[i].value?.name)
             }
             DisposableEffect(roster) { onDispose { save() } }
-            val see = scores[i].floatValue.toDouble()
+            val see = exam(i)
             val cie = course.finalCie?.let(::formatCreditValue) ?: "—"
             val label = predictions[i].grade?.let {
                 if (blocks[i] != null) "Manual · ${it.letter}" else "SEE ${formatCreditValue(see)} · ${it.letter}"
@@ -184,7 +180,7 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                 GroupedRow(
                     title = course.name,
                     subtitle = "${course.code} · CIE $cie" + (label?.let { " · $it" } ?: ""),
-                    trailing = { key(course.id) { CreditPicker(row, codes) } },
+                    trailing = { if (preview == null) key(course.id) { CreditPicker(row, codes) } else Text("4 cr") },
                 )
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     val block = blocks[i]
@@ -241,14 +237,16 @@ private fun ExamSlider(cie: Double, see: Double, finish: () -> Unit, onChange: (
     val colors = MsritianTheme.colors
     val grade = requireNotNull(predictGrade(cie, see))
     val summary = "${formatCreditValue(see)} / 50 · Total ${formatCreditValue(cie + see)} · ${grade.letter}"
-    Text("SEE $summary", style = type.headline, color = colors.accent)
-    dev.msritian.ui.GlassSlider(
-        value = see.toFloat(),
-        onValueChange = { onChange(round(it * 2f) / 2f) },
-        valueRange = 0f..50f,
-        onValueChangeFinished = finish,
-        modifier = Modifier.semantics { contentDescription = "Semester end marks"; stateDescription = summary },
-    )
+    Column(Modifier.tourAnchor(QuickTourStep.GPA)) {
+        Text("SEE $summary", style = type.headline, color = colors.accent)
+        dev.msritian.ui.GlassSlider(
+            value = LocalTour.current?.let { 35f + it.motion.value * 8f } ?: see.toFloat(),
+            onValueChange = { onChange(round(it * 2f) / 2f) },
+            valueRange = 0f..50f,
+            onValueChangeFinished = finish,
+            modifier = Modifier.semantics { contentDescription = "Semester end marks"; stateDescription = summary },
+        )
+    }
     Text("Minimum SEE for each grade · pass mark 17.5", style = type.caption, color = colors.muted)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.forEach { target ->

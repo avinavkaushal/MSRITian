@@ -83,14 +83,18 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
         return if (max == 50.0 || value == null) original else "$original · ${number(value)}/50 scaled"
     }
     GroupedCard(modifier = Modifier.testTag(if (marks) "marks_chart" else "attendance_chart")) {
-        Text(if (marks) "Final CIE by subject" else "Attendance by subject", style = type.headline)
+        Text(
+            if (marks) "Final CIE by subject" else "Attendance by subject",
+            style = type.headline,
+            modifier = Modifier.semantics { heading() },
+        )
         Text(
             if (marks) "Out of 50 · Other maxima are scaled for comparison"
             else "Dashed lines show 75% and 85%",
             style = type.caption, color = colors.muted,
         )
         Row(Modifier.fillMaxWidth().padding(top = 10.dp * fontScale)) {
-            Box(Modifier.width(axis).height(height)) {
+            Box(Modifier.width(axis).height(height).clearAndSetSemantics {}) {
                 ticks.forEach { tick ->
                     Text(
                         if (marks) "$tick" else "$tick%",

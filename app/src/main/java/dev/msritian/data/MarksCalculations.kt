@@ -64,11 +64,15 @@ data class MarksTargetEvaluation(
     val userEstimateCount: Int,
     val openSlotCount: Int,
     val unknownMaxSlotCount: Int,
-    val requiredPaceFraction: Double?,
     val singleOpenSlotId: String?,
     val singleOpenSlotRequired: Double?,
-    val perOpenSlotRequiredPace: Map<String, Double>,
 ) {
+    /** Additional points on the course scale, after averaging or dropping a test. */
+    val combinedRequired: Double?
+        get() = if (status == MarksTargetStatus.ACHIEVABLE && openSlotCount > 1) {
+            requireNotNull(target) - minPossible
+        } else null
+
     val shortfall: Double?
         get() = if (status == MarksTargetStatus.IMPOSSIBLE && target != null) {
             (target - maxPossible).coerceAtLeast(0.0)
@@ -300,12 +304,13 @@ fun applicableMarksComponents(
 
 /**
  * Builds calculator slots for [snapshot] under [scenario].
- * Published scores remain locked and raw maxima are never overwritten; missing maxima on
+ * Imported marks stay intact. Only explicitly selected zeroes can be opened for estimation. Missing maxima on
  * test or assignment slots may infer a sibling maximum strictly for transient estimation.
  */
 fun buildMarksCalculatorSlots(
     snapshot: CourseSnapshot,
     scenario: MarksScenario,
+    pendingZeroIds: Collection<String> = emptySet(),
 ): List<MarksCalculatorSlot> {
     val classified = (singleTestLab(snapshot.assessments) ?: snapshot.assessments).map { it to classifyMarksComponent(it) }
     val testSlotsByRole = HashMap<MarksComponentRole, Assessment>()
@@ -464,7 +469,11 @@ fun buildMarksCalculatorSlots(
             )
         }
 
-    return testCalculatorSlots + otherCalculatorSlots
+    return (testCalculatorSlots + otherCalculatorSlots).map { slot ->
+        if (slot.publishedMarks == 0.0 && slot.id in pendingZeroIds) {
+            slot.copy(isLocked = false)
+        } else slot
+    }
 }
 
 private fun combineScenarioScores(
@@ -525,7 +534,7 @@ fun parseMarksNumber(raw: String): Double? {
 
 /**
  * Evaluates a target score under [scenario] with locked published scores preserved verbatim
- * and optional user-entered hypothetical estimates applied only to unpublished slots.
+ * and optional user-entered hypothetical estimates applied only to open calculator slots.
  */
 fun evaluateMarksTarget(
     slots: List<MarksCalculatorSlot>,
@@ -587,10 +596,8 @@ fun evaluateMarksTarget(
             userEstimateCount = estimateCount,
             openSlotCount = openUnallocated.size,
             unknownMaxSlotCount = unknownMaxSlots.size,
-            requiredPaceFraction = null,
             singleOpenSlotId = null,
             singleOpenSlotRequired = null,
-            perOpenSlotRequiredPace = emptyMap(),
         )
     }
 
@@ -605,10 +612,8 @@ fun evaluateMarksTarget(
             userEstimateCount = estimateCount,
             openSlotCount = openUnallocated.size,
             unknownMaxSlotCount = unknownMaxSlots.size,
-            requiredPaceFraction = null,
             singleOpenSlotId = null,
             singleOpenSlotRequired = null,
-            perOpenSlotRequiredPace = emptyMap(),
         )
     }
 
@@ -623,10 +628,8 @@ fun evaluateMarksTarget(
             userEstimateCount = estimateCount,
             openSlotCount = openUnallocated.size,
             unknownMaxSlotCount = unknownMaxSlots.size,
-            requiredPaceFraction = null,
             singleOpenSlotId = null,
             singleOpenSlotRequired = null,
-            perOpenSlotRequiredPace = emptyMap(),
         )
     }
 
@@ -641,10 +644,8 @@ fun evaluateMarksTarget(
             userEstimateCount = estimateCount,
             openSlotCount = openUnallocated.size,
             unknownMaxSlotCount = unknownMaxSlots.size,
-            requiredPaceFraction = 0.0,
             singleOpenSlotId = openUnallocated.singleOrNull()?.id,
             singleOpenSlotRequired = if (openUnallocated.size == 1) 0.0 else null,
-            perOpenSlotRequiredPace = openUnallocated.associate { it.id to 0.0 },
         )
     }
 
@@ -659,31 +660,23 @@ fun evaluateMarksTarget(
             userEstimateCount = estimateCount,
             openSlotCount = openUnallocated.size,
             unknownMaxSlotCount = unknownMaxSlots.size,
-            requiredPaceFraction = null,
             singleOpenSlotId = null,
             singleOpenSlotRequired = null,
-            perOpenSlotRequiredPace = emptyMap(),
         )
     }
 
-    // evaluateAt(fraction) is monotonically non-decreasing on [0, 1] across all scenarios.
-    var lo = 0.0
-    var hi = 1.0
-    repeat(80) {
-        val mid = (lo + hi) * 0.5
-        if (evaluateAt(mid) >= target - 1e-9) {
-            hi = mid
-        } else {
-            lo = mid
-        }
-    }
-    val requiredFraction = hi.coerceIn(0.0, 1.0)
-    val perSlotPace = openUnallocated.associate { slot ->
-        val max = requireNotNull(slot.effectiveMax)
-        slot.id to (requiredFraction * max).coerceIn(0.0, max)
-    }
+    // Only one unknown has a unique minimum. For several, report the combined
+    // contribution needed instead of assigning a uniform pace to unrelated components.
     val singleSlot = openUnallocated.singleOrNull()
-    val singleRequired = singleSlot?.let { perSlotPace[it.id] }
+    val singleRequired = singleSlot?.let { slot ->
+        var lo = 0.0
+        var hi = 1.0
+        repeat(80) {
+            val mid = (lo + hi) * 0.5
+            if (evaluateAt(mid) >= target - 1e-9) hi = mid else lo = mid
+        }
+        hi * requireNotNull(slot.effectiveMax)
+    }
 
     return MarksTargetEvaluation(
         status = MarksTargetStatus.ACHIEVABLE,
@@ -695,9 +688,7 @@ fun evaluateMarksTarget(
         userEstimateCount = estimateCount,
         openSlotCount = openUnallocated.size,
         unknownMaxSlotCount = unknownMaxSlots.size,
-        requiredPaceFraction = requiredFraction,
         singleOpenSlotId = singleSlot?.id,
         singleOpenSlotRequired = singleRequired,
-        perOpenSlotRequiredPace = perSlotPace,
     )
 }

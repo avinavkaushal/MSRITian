@@ -39,6 +39,11 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.flow.first
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -294,7 +299,7 @@ internal fun Phase12ToolsSection(
             onClick = { showWidgetSheet = true },
             enabled = !busy,
             role = Role.Button,
-            modifier = Modifier.testTag("profile_widget_row"),
+            modifier = Modifier.tourEntry(QuickTourStep.WIDGET).testTag("profile_widget_row"),
             trailing = {
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron),
@@ -335,7 +340,7 @@ internal fun Phase12ToolsSection(
             },
             enabled = !busy && activeProfile != null,
             role = if (activeProfile != null) Role.Button else null,
-            modifier = Modifier.testTag("profile_pdf_row"),
+            modifier = Modifier.tourEntry(QuickTourStep.PDF).testTag("profile_pdf_row"),
             trailing = {
                 Icon(
                     painter = painterResource(R.drawable.ic_chevron),
@@ -346,7 +351,7 @@ internal fun Phase12ToolsSection(
         )
     }
 
-    if (showWidgetSheet) {
+    if (showWidgetSheet || LocalTour.current?.let { it.step == QuickTourStep.WIDGET && !it.entering } == true) {
         HomeWidgetConfigSheet(
             state = state,
             busy = busy,
@@ -362,7 +367,7 @@ internal fun Phase12ToolsSection(
             onDismiss = { showBackupSheet = false },
         )
     }
-    if (showPdfSheet && state.profile != null) {
+    if ((showPdfSheet || LocalTour.current?.let { it.step == QuickTourStep.PDF && !it.entering } == true) && state.profile != null) {
         PdfExportSheet(
             state = state,
             semesterHistory = semesterHistory,
@@ -425,12 +430,7 @@ private fun HomeWidgetConfigSheet(
     val todoPinUnsupportedMsg = stringResource(R.string.todo_widget_sheet_pin_unsupported)
     val pinRequestedMsg = stringResource(R.string.widget_sheet_pin_requested)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
-    ) {
+    SettingsToolSheet(QuickTourStep.WIDGET, onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -470,7 +470,7 @@ private fun HomeWidgetConfigSheet(
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.testTag("widget_kind_selector"),
+                modifier = Modifier.tourAnchor(QuickTourStep.WIDGET).testTag("widget_kind_selector"),
                 role = Role.Tab,
             )
 
@@ -795,12 +795,7 @@ private fun PdfExportSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!working) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
-    ) {
+    SettingsToolSheet(QuickTourStep.PDF, { if (!working) onDismiss() }) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -882,7 +877,7 @@ private fun PdfExportSheet(
                                 statusText = null
                             },
                         )
-                        .testTag("pdf_include_usn_switch")
+                        .tourAnchor(QuickTourStep.PDF).testTag("pdf_include_usn_switch")
                         .padding(vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -946,6 +941,31 @@ private fun PdfExportSheet(
                     Text(stringResource(R.string.pdf_open_saved_action))
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsToolSheet(step: QuickTourStep, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val stage = LocalTour.current?.takeIf { it.step == step }
+    val guide = LocalSheetGuide.current
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheet,
+        containerColor = MsritianTheme.colors.background,
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    ) {
+        content()
+        if (stage != null) {
+            LaunchedEffect(stage, sheet) {
+                snapshotFlow { sheet.currentValue == SheetValue.Expanded && stage.bounds != null }.first { it }
+                withFrameNanos { }
+                stage.hideSheet = { sheet.hide() }
+                stage.settled = true
+            }
+            guide()
         }
     }
 }

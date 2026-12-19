@@ -125,7 +125,7 @@
     <string name="home_timetable_next_day">Next day</string>
     <string name="home_add_class_action">Add class</string>
 
-    <string name="academics_segment_courses">Courses</string>
+    <string name="academics_segment_courses">Attendance</string>
     <string name="academics_segment_marks">Marks</string>
     <string name="courses_filter_all">All</string>
     <string name="courses_filter_below_75">Below 75%</string>

@@ -1,12 +1,11 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,12 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
@@ -45,7 +46,7 @@ import dev.msritian.portal.PortalSyncEnvironment
 import java.time.LocalDate
 
 internal enum class AcademicsSection(val label: String) {
-    COURSES("Courses"),
+    COURSES("Attendance"),
     MARKS("Marks"),
 }
 
@@ -192,8 +193,11 @@ internal fun AcademicsOverviewScreen(
     today: LocalDate = PortalSyncEnvironment.currentDate(),
     onSectionChange: (AcademicsSection) -> Unit,
     onFilterChange: (CoursesFilter) -> Unit,
+    onPredict: () -> Unit,
     onSelectCourse: (String) -> Unit,
     onSyncClick: () -> Unit,
+    sectionAnchor: Modifier = Modifier,
+    gpaAnchor: Modifier = Modifier,
 ) {
     val colors = MsritianTheme.colors
     val active = state.profile
@@ -244,7 +248,7 @@ internal fun AcademicsOverviewScreen(
         selected = section,
         onSelect = onSectionChange,
         label = { it.label },
-        modifier = Modifier.testTag("academics_section_control"),
+        modifier = sectionAnchor.testTag("academics_section_control"),
     )
 
     val partitions = remember(state.courses, today) {
@@ -264,10 +268,13 @@ internal fun AcademicsOverviewScreen(
             onFilterChange = onFilterChange,
             onSelectCourse = onSelectCourse,
         )
-        AcademicsSection.MARKS -> MarksSection(
-            onSelectCourse = onSelectCourse,
-            courses = state.courses,
-        )
+        AcademicsSection.MARKS -> {
+            CreditsGpaEntryCard(onClick = onPredict, modifier = gpaAnchor)
+            MarksSection(
+                onSelectCourse = onSelectCourse,
+                courses = state.courses,
+            )
+        }
     }
 }
 
@@ -389,9 +396,8 @@ private fun CoursesSection(
             }
         }
     } else {
-        GroupedListCard {
-            filteredCourses.forEachIndexed { index, snapshot ->
-                if (index > 0) HairlineDivider(startIndent = 16.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            filteredCourses.forEach { snapshot ->
                 val partition = partitionsByCourseId[snapshot.course.id] ?: CourseAttendancePartition(
                     throughTodayCourse = snapshot.course,
                     elapsedSlots = snapshot.slots,
@@ -408,7 +414,7 @@ private fun CoursesSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CourseListRow(
+internal fun CourseListRow(
     partition: CourseAttendancePartition,
     onClick: () -> Unit,
 ) {
@@ -420,103 +426,123 @@ private fun CourseListRow(
     val countsLine = remember(partition) { courseCountsSummary(partition) }
     val insightLine = remember(partition) { courseRowInsightText(partition) }
 
-    Row(
+    GroupedCard(
+        onClick = onClick,
         modifier = Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-            .clickable(role = Role.Button, onClick = onClick)
-            .testTag("course_row_${course.code}")
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .tourEntry(QuickTourStep.ATTENDANCE).testTag("course_row_${course.code}")
+            .semantics { role = Role.Button },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+        AcademicCardLayout(Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = course.code,
+                        softWrap = false,
+                        style = MsritianTheme.typography.captionMedium,
+                        color = colors.muted,
+                    )
+                    if (course.type != CourseType.OTHER) {
+                        Surface(
+                            shape = MsritianTheme.shapes.badge,
+                            color = colors.highlight,
+                            contentColor = colors.text,
+                        ) {
+                            Text(
+                                text = course.type.label,
+                                style = MsritianTheme.typography.micro,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    text = course.code,
-                    style = MsritianTheme.typography.captionMedium,
+                    text = course.name,
+                    style = MsritianTheme.typography.headline,
+                    color = colors.text,
+                )
+
+                Text(
+                    text = countsLine,
+                    style = MsritianTheme.typography.caption.tabularFigures(),
                     color = colors.muted,
                 )
-                if (course.type != CourseType.OTHER) {
-                    Surface(
-                        shape = MsritianTheme.shapes.badge,
-                        color = colors.highlight,
-                        contentColor = colors.text,
-                    ) {
+
+                Text(
+                    text = insightLine,
+                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                    color = if (band == AttendanceBenchmarkBand.BELOW_75 || belowTarget) colors.error else colors.muted,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (percent != null && band != null) {
+                    AttendanceRing(
+                        percent = percent,
+                        threshold = course.threshold,
+                        size = 34.dp,
+                        strokeWidth = 3.5.dp,
+                        strokeColor = benchmarkRingColor(band, belowTarget, colors),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = percent?.let { "${number(it)}%" } ?: "—",
+                        style = MsritianTheme.typography.numericBody,
+                        color = when {
+                            band == AttendanceBenchmarkBand.BELOW_75 -> colors.error
+                            belowTarget -> colors.error
+                            else -> colors.text
+                        },
+                        textAlign = TextAlign.End,
+                    )
+                    if (percent == null) {
                         Text(
-                            text = course.type.label,
+                            text = "Unavailable",
                             style = MsritianTheme.typography.micro,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            color = colors.muted,
                         )
                     }
                 }
+                Icon(
+                    painter = painterResource(R.drawable.ic_chevron),
+                    contentDescription = "Open ${course.name}",
+                    modifier = Modifier.size(14.dp),
+                    tint = colors.muted,
+                )
             }
-
-            Text(
-                text = course.name,
-                style = MsritianTheme.typography.headline,
-                color = colors.text,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Text(
-                text = countsLine,
-                style = MsritianTheme.typography.caption.tabularFigures(),
-                color = colors.muted,
-            )
-
-            Text(
-                text = insightLine,
-                style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                color = if (band == AttendanceBenchmarkBand.BELOW_75 || belowTarget) colors.error else colors.muted,
-            )
         }
+    }
+}
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (percent != null && band != null) {
-                AttendanceRing(
-                    percent = percent,
-                    threshold = course.threshold,
-                    size = 34.dp,
-                    strokeWidth = 3.5.dp,
-                    strokeColor = benchmarkRingColor(band, belowTarget, colors),
-                )
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = percent?.let { "${number(it)}%" } ?: "—",
-                    style = MsritianTheme.typography.numericBody,
-                    color = when {
-                        band == AttendanceBenchmarkBand.BELOW_75 -> colors.error
-                        belowTarget -> colors.error
-                        else -> colors.text
-                    },
-                    textAlign = TextAlign.End,
-                )
-                if (percent == null) {
-                    Text(
-                        text = "Unavailable",
-                        style = MsritianTheme.typography.micro,
-                        color = colors.muted,
-                    )
-                }
-            }
-            Icon(
-                painter = painterResource(R.drawable.ic_chevron),
-                contentDescription = "Open ${course.name}",
-                modifier = Modifier.size(14.dp),
-                tint = colors.muted,
+// The first child holds the course details, the second holds the gauge and score.
+// Measure the score first, but keep the details first in accessibility order.
+@Composable
+internal fun AcademicCardLayout(modifier: Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { (details, indicator), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val score = indicator.measure(loose)
+        val gap = 12.dp.roundToPx()
+        val remaining = constraints.maxWidth - score.width - gap
+        val stacked = remaining < maxOf(112.dp.roundToPx(), details.minIntrinsicWidth(constraints.maxHeight))
+        val labels = details.measure(loose.copy(maxWidth = if (stacked) constraints.maxWidth else remaining))
+        val height = if (stacked) labels.height + gap + score.height else maxOf(labels.height, score.height)
+        layout(constraints.maxWidth, maxOf(height, constraints.minHeight)) {
+            labels.placeRelative(0, if (stacked) 0 else (height - labels.height) / 2)
+            score.placeRelative(
+                constraints.maxWidth - score.width,
+                if (stacked) labels.height + gap else (height - score.height) / 2,
             )
         }
     }

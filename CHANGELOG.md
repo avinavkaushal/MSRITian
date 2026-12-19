@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0.18 · Quick Tour and Academics
+
+- Replay the Quick Tour from Settings. Follow the academic calculators and Planner gestures at your own pace using sample data.
+- Open **Academics → Attendance** to review attendance by subject and try a personal target.
+- Use the CIE target slider in **Academics → Marks** to see what you need on pending assessments.
+- Find **Credits & GPA** below the Marks chart to forecast grades, SGPA and CGPA.
+- Improved calendar navigation, large-text layouts and light-theme styling.
+
 ## 1.0.17 · Portal browser fallback
 
 - Choose Continue in browser when the app cannot verify the portal’s HTTPS connection. The browser opens the official portal separately. Browser activity does not import data into MSRITian.

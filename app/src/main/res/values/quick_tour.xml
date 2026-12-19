@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quick_tour_title">Quick tour</string>
+    <string name="quick_tour_invitation">See where to find your schedule, marks and GPA estimates. You can replay the tour in Settings.</string>
+    <string name="quick_tour_start">Show me around</string>
+    <string name="quick_tour_not_now">Not now</string>
+    <string name="quick_tour_skip">Skip tour</string>
+    <string name="quick_tour_next">Next</string>
+    <string name="quick_tour_done">Done</string>
+    <string name="quick_tour_replay">Replay quick tour</string>
+    <string name="quick_tour_progress">Step %1$d of %2$d</string>
+</resources>

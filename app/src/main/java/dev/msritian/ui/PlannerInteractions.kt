@@ -68,6 +68,7 @@ internal fun SwipeablePlan(
     onOpen: () -> Unit,
     restoring: Boolean = false,
     swipeEnabled: Boolean = true,
+    preview: TourStage? = null,
     content: @Composable (PlanTransition) -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -130,9 +131,10 @@ internal fun SwipeablePlan(
         }
     }
     val direction = if (restoring) -1 else 1
-    fun translation() = drag + (direction * width - drag) * slide.value.coerceIn(0f, 1f)
+    fun translation() = preview?.let { it.motion.value * width * .39f } ?: (drag + (direction * width - drag) * slide.value.coerceIn(0f, 1f))
     val reveal by remember(restoring) { derivedStateOf {
         when {
+            preview != null -> translation().compareTo(0f)
             drag == 0f && slide.value <= 0f -> 0
             restoring || drag < 0f -> -1
             else -> 1
@@ -169,7 +171,7 @@ internal fun SwipeablePlan(
     ) {
         if (reveal != 0) {
             val right = reveal > 0
-            val label = if (right) "Complete" else if (restoring) "To-do" else "Edit"
+            val label = if (right && preview != null) "Archive" else if (right) "Complete" else if (restoring) "To-do" else "Edit"
             Box(
                 Modifier.matchParentSize().graphicsLayer { alpha = (1f - slide.value).coerceIn(0f, 1f) }.background(if (right) colors.successContainer else colors.accentContainer)
                     .padding(horizontal = 16.dp),

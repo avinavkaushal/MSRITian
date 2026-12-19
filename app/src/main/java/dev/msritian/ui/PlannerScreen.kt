@@ -280,7 +280,7 @@ private fun ReminderBellToggle(
     }
 
     Box(
-        modifier = Modifier
+        modifier = Modifier.tourAnchor(QuickTourStep.BELL)
             .size(MsritianButtonDefaults.MinTouchHeight)
             .glassActionShape()
             .toggleable(
@@ -391,7 +391,7 @@ internal fun PlannerGlassAddButton(
     val colors = MsritianTheme.colors
     Surface(
         onClick = onClick,
-        modifier = Modifier.testTag(if (week) "planner_add_class" else "planner_add_item")
+        modifier = Modifier.tourAnchor(QuickTourStep.ADD).testTag(if (week) "planner_add_class" else "planner_add_item")
             .semantics { role = Role.Button },
         shape = CircleShape,
         color = Color.Transparent,
@@ -441,6 +441,7 @@ internal fun PlannerScreen(
     onToggleReminders: (Boolean) -> Unit = {},
     onOpenNotificationSettings: () -> Unit = {},
     onDismissReminderHint: () -> Unit = {},
+    viewAnchor: Modifier = Modifier,
 ) {
     val profile = state.profile
     val colors = MsritianTheme.colors
@@ -537,7 +538,7 @@ internal fun PlannerScreen(
             ) {
                 IconButton(
                     onClick = { onViewChange(PlannerView.ARCHIVE) },
-                    modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight)
+                    modifier = Modifier.tourAnchor(QuickTourStep.ARCHIVE).size(MsritianButtonDefaults.MinTouchHeight)
                         .graphicsLayer { scaleX = 1f + .18f * pulse.value; scaleY = scaleX }
                         .semantics { liveRegion = LiveRegionMode.Polite }
                         .glassActionShape(),
@@ -562,7 +563,20 @@ internal fun PlannerScreen(
         Text("Sync a semester to start planning.", color = colors.muted)
         return
     }
-    SegmentedControl(PlannerView.entries.filterNot { it == PlannerView.ARCHIVE }, view, onViewChange, { it.label })
+    SegmentedControl(
+        PlannerView.entries.filterNot { it == PlannerView.ARCHIVE },
+        view,
+        onViewChange,
+        { it.label },
+        modifier = viewAnchor,
+    )
+    if (LocalTour.current?.step == QuickTourStep.SWIPE) {
+        Box(Modifier.tourAnchor(QuickTourStep.SWIPE)) {
+            SwipeablePlan(false, {}, {}, preview = LocalTour.current) {
+                GroupedCard { Text("Example · Review lecture notes", Modifier.fillMaxWidth().padding(12.dp)) }
+            }
+        }
+    }
     if (error != null && editing == null) {
         NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
     }
@@ -586,7 +600,7 @@ internal fun PlannerScreen(
         return
     }
     val items = state.plans.filter { planDestination(it) == PlannerView.AGENDA }
-    if (items.isEmpty()) {
+    if (items.isEmpty() && LocalTour.current?.step != QuickTourStep.SWIPE) {
         PlannerEmptyState(view)
     }
     Column {

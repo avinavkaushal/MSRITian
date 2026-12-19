@@ -550,7 +550,7 @@ class PortalDashboardTest {
             awaitLabel("Overall attendance")
             assertTrue(target === original)
             click("Academics")
-            awaitLabel("Courses")
+            awaitLabel(app.getString(R.string.academics_segment_courses))
             advanceSyncWindow()
             pullToRefresh()
             eventually { target !== original && target.closed }

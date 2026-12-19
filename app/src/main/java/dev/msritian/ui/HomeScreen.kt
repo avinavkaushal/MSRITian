@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import dev.msritian.data.homeBatchEntries
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -83,12 +85,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -170,6 +171,7 @@ internal fun HomeScreen(
     attendanceTarget: Int,
     labBatch: String?,
     onOpenBelowTargetCourses: () -> Unit,
+    calendarAnchor: Modifier = Modifier,
 ) {
     val colors = MsritianTheme.colors
     val active = state.profile
@@ -280,6 +282,7 @@ internal fun HomeScreen(
         animatorsEnabled = animatorsEnabled,
         onSelectDate = { date -> selectedDateIso = date.toString() },
         onToggleMonth = { monthExpanded = !monthExpanded },
+        calendarAnchor = calendarAnchor,
     )
 
     TimetableCard(
@@ -771,6 +774,7 @@ private fun CalendarScheduleCard(
     animatorsEnabled: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onToggleMonth: () -> Unit,
+    calendarAnchor: Modifier,
 ) {
     val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
@@ -846,7 +850,7 @@ private fun CalendarScheduleCard(
             verticalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
         ) {
             FlowRow(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = calendarAnchor.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
                 itemVerticalAlignment = Alignment.CenterVertically,
@@ -857,7 +861,8 @@ private fun CalendarScheduleCard(
                     color = colors.text,
                     modifier = Modifier
                         .padding(end = 8.dp)
-                        .testTag("home_calendar_month_label"),
+                        .testTag("home_calendar_month_label")
+                        .semantics { heading() },
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
@@ -889,7 +894,9 @@ private fun CalendarScheduleCard(
                     TertiaryButton(
                         onClick = onToggleMonth,
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("home_calendar_expand_button"),
+                        modifier = Modifier.testTag("home_calendar_expand_button").semantics {
+                            stateDescription = if (monthExpanded) "Month view" else "Week view"
+                        },
                     ) {
                         Text(
                             text = if (monthExpanded) {
@@ -924,7 +931,7 @@ private fun CalendarScheduleCard(
                         color = colors.muted,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { hideFromAccessibility() },
                     )
                 }
             }
@@ -989,7 +996,7 @@ private fun CalendarScheduleCard(
                                 .testTag("home_month_prev_button")
                                 .semantics { contentDescription = "Previous month" },
                         ) {
-                            Text("<", style = MsritianTheme.typography.action)
+                            Text("<", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
                         }
                         TertiaryButton(
                             onClick = {
@@ -1005,7 +1012,7 @@ private fun CalendarScheduleCard(
                                 .testTag("home_month_next_button")
                                 .semantics { contentDescription = "Next month" },
                         ) {
-                            Text(">", style = MsritianTheme.typography.action)
+                            Text(">", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
                         }
                     }
 
@@ -1078,7 +1085,7 @@ private fun CalendarScheduleCard(
 }
 
 @Composable
-private fun CalendarDayCell(
+internal fun CalendarDayCell(
     date: LocalDate,
     isSelected: Boolean,
     isToday: Boolean,
@@ -1118,7 +1125,6 @@ private fun CalendarDayCell(
         if (isHoliday) append(", holiday")
         if (hasClasses) append(", has classes")
         if (hasPlans) append(", has events")
-        if (isSelected) append(", selected")
     }
 
     Box(
@@ -1134,17 +1140,21 @@ private fun CalendarDayCell(
                 .background(backgroundColor)
                 .then(borderModifier)
                 .testTag("${tagPrefix}_$date")
-                .semantics {
-                    selected = isSelected
-                    contentDescription = description
-                }
-                .clickable(role = Role.Tab, onClick = onClick)
+                .semantics { contentDescription = description }
+                .selectable(selected = isSelected, role = Role.Tab, onClick = onClick)
                 .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
                 text = date.dayOfMonth.toString(),
+                modifier = Modifier.semantics { hideFromAccessibility() },
+                // Fit only the date within its seventh of the row. Keep the gap between dates.
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = 12.sp,
+                    maxFontSize = MsritianTheme.typography.numericBody.fontSize,
+                    stepSize = 0.5.sp,
+                ),
                 style = MsritianTheme.typography.numericBody,
                 color = textColor,
                 textAlign = TextAlign.Center,

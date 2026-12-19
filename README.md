@@ -27,12 +27,12 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 | Screen | What you can do |
 | --- | --- |
 | **Home** | Check overall attendance and upcoming deadlines. Pick a calendar date and tap a class to adjust or cancel it for that day. |
-| **Academics → Courses** | Filter courses below your attendance target. Open a course to review sessions and see how attending or missing classes affects your percentage. |
+| **Academics → Attendance** | Filter courses below your attendance target. Open a course to review sessions and see how attending or missing classes affects your percentage. |
 | **Academics → Marks** | Open a course to review Continuous Internal Evaluation (CIE) scores and try estimates for pending assessments. Published marks stay locked. |
 | **Planner → To-do** | Tap **Add To-do** to create a task. Use the bell to manage notifications or open the archive to review past items. |
 | **Planner → Week** | View the full timetable across all lab batches. Use **Add class** to add a recurring class. |
 | **Profile** | Check the last sync time, set your attendance target, and choose your lab batch. Tap the eye icon to reveal published GPA records. |
-| **Profile → Credits & GPA** | Choose credits for each course and adjust estimated semester-end exam (SEE) marks to predict grades, SGPA, and CGPA. |
+| **Academics → Marks → Credits & GPA** | Choose credits for each course and adjust estimated semester-end exam (SEE) marks to predict grades, SGPA, and CGPA. |
 
 ## First sync
 

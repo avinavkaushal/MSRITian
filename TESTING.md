@@ -497,3 +497,45 @@ Signed update `app/build/verified/1.0.16/MSRITian-v1.0.16-right-back.apk` matche
 Signed compact APK at `app/build/verified/1.0.17/MSRITian-v1.0.17.apk`. SHA-256 `0fce51e1b2f4e0dac9142763c2144f9d62c2c00efdae8ce78fe74f5d6cc546ce`. Verified alignment, matching signing certificate with the v1.0.16 rightward Back update, both OCR model files, both portal scripts, the browser action label and absence of synthetic fixture paths.
 
 139 JVM and 41 JavaScript tests passed. Android test APK assembled. Release lint reported 0 errors, 42 warnings and 2 hints. No emulator, device, external browser or live portal test. For an offline device check, simulate a security failure and confirm the browser receives only the official HTTPS URL. Verify missing-default-browser feedback and that returning leaves saved records intact.
+
+### Academics forecast entry and attendance cards
+
+141 JVM and 41 JavaScript tests passed. The updated Android instrumentation sources compiled, including the new Marks entry, Back navigation and Profile record checks. APK assembly and device or emulator execution were skipped at the owner's request. The visual appearance requires device verification.
+
+Academics tab return · After clearing open course details on tab navigation, 141 JVM and 41 JavaScript tests passed. The updated UI regression checks for returning from Home and Profile to the Courses and Marks overviews compiled. APK assembly and device execution were skipped at the owner's request.
+
+Forecast card placement · After moving the compact entry below the Marks chart, 141 JVM and 41 JavaScript tests passed and Android UI tests compiled. No APK assembly or device execution.
+
+### 1.0.18 (48) · Quick Tour and accessibility
+
+Local signed APK destination `app/build/verified/1.0.18/MSRITian-v1.0.18.apk`. Check the certificate and package against the existing installation before using an in-place upgrade.
+
+Run `QuickTourUiTest` in an isolated debug application ID with synthetic data. Exercise Not now, reopen, Settings replay, dialog window isolation, calendar selection and paging, the fictional GPA slider, and leaving the tour. Check the card and Skip at 200% Compose font scale in both themes. Run the focused Phase 3 course and large-text checks, Phase 4 marks calculator and Phase 11 GPA checks. A live first login and assistive-service speech and gestures require separate verification.
+
+Verification · 141 JVM and 41 JavaScript tests passed. Debug and instrumentation APKs assembled. The signed release assembled and lint reported 0 errors, 31 warnings and 2 hints. Verified the production package ID `dev.acadence.sessioncheck`, version 1.0.18 (48), 16 KB alignment, the installed signer and the expected extension assets. The production APK excludes synthetic fixtures.
+
+Galaxy A52s, Android 14 · The primary user upgraded in place from 1.0.17 (47). The installed APK matched SHA-256 `7ad8e92630132e15aa5bedfef2ab49c797128edc24d89c50a93b029139ae8fe7`. Android retained the original first-install timestamp. The production app was left unopened. All UI testing used a separate application ID and fictional records.
+
+Synthetic phone verification · All six focused checks passed across runs on the same debug app APK. They covered course filters and attendance, calendar selection and month paging, compact cards at 200% text, the Marks calculator and inline Show math, the existing Credits & GPA route, and the Quick Tour dismissal, replay, modal accessibility window, slider progress action and untouched saved GPA scenarios. The first-import offer state was seeded for the test. TalkBack was off, so speech, screen-reader gestures and focus order were not verified with that service. No live portal was used.
+
+### 1.0.18 (48) · Quick Tour refinement
+
+The earlier signed APK and installation notes above predate this refinement. The isolated build uses the debug application ID suffix `.phase4check`. Verify the target and instrumentation IDs before running QuickTourUiTest. APK paths are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+
+Offline checks · 146 JVM tests and 41 JavaScript tests passed. Debug, instrumentation and release builds passed. Debug lint reported 26 warnings and release lint reported 30 warnings, each with two hints and zero errors. Synthetic JVM events cover eligibility, failed onboarding, retry, matching semester, edit and repeated results. No live sign-in was attempted.
+
+Galaxy A52s · Both isolated QuickTourUiTest cases passed. The tests cover invitation dismissal, replay, calendar interaction, the ordered cues, Next, Skip, automatic Planner and widget steps, and both themes at 200% text. Courses, plans, home preferences and saved GPA state matched before and after. Captures showed the calendar cutout, changing example values, the glass rim, both swipe directions and the return to rest. Profile and Settings use secure windows and were checked through the test’s accessible labels. TalkBack speech, gesture focus and the system reduced-motion setting were not exercised. No emulator or normal installation was used.
+
+The four additional isolated checks passed on the Galaxy A52s for course detail, large text, Marks and Credits & GPA. This brings the phone total for the refinement to six passing tests. The requested in-place upgrade uses the separately preserved compact, locally signed APK at `app/build/verified/1.0.18/MSRITian-v1.0.18-tour.apk`. The existing phone APK matched the previous signed v1.0.18 file before the update.
+
+Upgrade observation · The certificate matched, 16 KB alignment passed, and the in-place install retained the original first-install time. The installed APK matched SHA-256 `f2d50ed522456f97c061eccb6a355f5588e46edc7358a401c8cf2349ac0b1b16`. The upgraded regular app was left unopened.
+
+### 1.0.18 (48) · Guided navigation and Attendance tab
+
+The local upgrade path is `app/build/verified/1.0.18/MSRITian-v1.0.18-guided.apk`. The previous tour APK is retained separately. The isolated tour now opens the Academics overview before each calculator and uses the Settings modal sheets. On the Galaxy A52s, the Attendance tab build passed all six focused checks using synthetic data. After the Planner pacing change, the revised test explicitly waits beyond the old advance interval before checking each Planner cue and pressing Next.
+
+Final checks · Both updated tour tests passed on the isolated phone installation. All 146 JVM and 41 JavaScript tests passed. Debug and release lint had zero errors. Verified certificate and 16 KB alignment before the in-place update. Installed SHA-256 matched `24304050a5701840e14ea744d55e8162aa7e436d53778a1434ca7c3cce408575` and the first-install timestamp remained unchanged.
+
+### 1.0.18 (48) · Credits & GPA light card
+
+The compact signed update path is `app/build/verified/1.0.18/MSRITian-v1.0.18-light-card.apk`. Verification for this visual change uses local checks only. ADB is reserved for the requested in-place upgrade and installed APK comparison.

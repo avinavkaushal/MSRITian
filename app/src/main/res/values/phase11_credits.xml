@@ -1,3 +1,4 @@
 <resources>
     <string name="phase11_card_title">Credits &amp; GPA</string>
+    <string name="credits_gpa_entry_subtitle">Predicts grades, SGPA and CGPA</string>
 </resources>

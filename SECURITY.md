@@ -18,4 +18,4 @@ Debug builds still include a share receiver and a temporary loopback sync servic
 
 ### Screen capture on Credits & GPA
 
-Dashboard keeps the window secure on Profile, Settings and account screens. It allows capture on Credits & GPA only after Profile has left the screen. Returning to Profile restores protection at the start of navigation. The portal sync window retains its own protection.
+Dashboard keeps the window secure on Profile, Settings and account screens. Credits & GPA opens from Academics and permits capture alongside the Marks overview. Returning to Profile restores window protection. The portal sync window retains its own protection.

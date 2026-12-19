@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun AcademicAlertSettings(account: String) {
+internal fun AcademicAlertSettings(account: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
@@ -74,7 +74,7 @@ internal fun AcademicAlertSettings(account: String) {
         }
         return
     }
-    GroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp)) {
+    GroupedCard(modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp)) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
                 value = optedIn, enabled = loaded && !saving, role = Role.Switch,

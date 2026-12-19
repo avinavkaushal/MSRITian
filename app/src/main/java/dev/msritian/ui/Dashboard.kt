@@ -41,6 +41,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
@@ -77,6 +80,8 @@ import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.openNotificationSettings
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.Duration
@@ -197,6 +202,11 @@ fun Dashboard(
     var requestedHomeDate by remember { mutableStateOf<Pair<Long, LocalDate>?>(null) }
 
     val active = state.profile
+    var offer by rememberSaveable { mutableStateOf(TourOffer.IDLE) }
+    var importedProfile by rememberSaveable { mutableStateOf<String?>(null) }
+    // Consume eligibility at presentation. The visible invitation never survives a restart.
+    var showOffer by remember(state.account?.id) { mutableStateOf(false) }
+    var tourStep by remember(state.account?.id) { mutableStateOf<QuickTourStep?>(null) }
     val batchKey = "lab_batch_${active?.id}"
     var labBatch by remember(batchKey, state.account?.id) { mutableStateOf(attendancePrefs.getString(batchKey, null)) }
     var predictorOpen by rememberSaveable(active?.id, state.account?.id) { mutableStateOf(false) }
@@ -237,7 +247,11 @@ fun Dashboard(
     }
     var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
     LaunchedEffect(tab) {
-        if (tab != Tab.PROFILE) { settingsOpen = false; predictorOpen = false }
+        if (tab != Tab.PROFILE) settingsOpen = false
+        if (tab != Tab.ACADEMICS) {
+            selectedCourseId = null
+            predictorOpen = false
+        }
         if (tab != Tab.PLANNER) {
             addingPlan = false
             plannerView = PlannerView.AGENDA
@@ -334,12 +348,9 @@ fun Dashboard(
 
     val destination = when (tab) {
         Tab.PLANNER -> if (inArchive) "archive" else null
-        Tab.ACADEMICS -> state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
-        Tab.PROFILE -> when {
-            settingsOpen -> "settings"
-            predictorOpen && state.courses.isNotEmpty() -> "predictor"
-            else -> null
-        }
+        Tab.ACADEMICS -> if (predictorOpen && state.courses.isNotEmpty()) "predictor"
+            else state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
+        Tab.PROFILE -> if (settingsOpen) "settings" else null
         else -> null
     }
     val pageMotion = key(tab, active?.id, state.account?.id) {
@@ -351,16 +362,14 @@ fun Dashboard(
             } else null,
         ) {
             when (tab) {
-                Tab.ACADEMICS -> selectedCourseId = null
-                Tab.PROFILE -> { settingsOpen = false; predictorOpen = false }
+                Tab.ACADEMICS -> { selectedCourseId = null; predictorOpen = false }
+                Tab.PROFILE -> settingsOpen = false
                 Tab.PLANNER -> plannerView = PlannerView.AGENDA
                 Tab.HOME -> Unit
             }
         }
     }
-    // Profile must be protected even while partially revealed behind the predictor.
-    val predictorOnly = destination == "predictor" && !pageMotion.parentVisible && !state.loadError
-    val secureWindow = accountScreenMode != null || (tab == Tab.PROFILE && !predictorOnly)
+    val secureWindow = accountScreenMode != null || tab == Tab.PROFILE
     DisposableEffect(secureWindow) {
         onSecureWindowChanged(secureWindow)
         onDispose { }
@@ -420,6 +429,11 @@ fun Dashboard(
     val syncLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
+        if (offer == TourOffer.ONBOARDING) {
+            val profile = result.data?.getStringExtra(PortalSyncActivity.EXTRA_SYNCED_PROFILE_ID)
+            offer = offer.syncFinished(result.resultCode == Activity.RESULT_OK && profile != null)
+            if (offer == TourOffer.IMPORTED) importedProfile = profile
+        }
         launchingSync = false
         pullRefreshing = false
         showAccountSetup = false
@@ -501,6 +515,22 @@ fun Dashboard(
         tab = Tab.HOME
     }
 
+    fun showTourStep(step: QuickTourStep) {
+        selectedCourseId = null
+        predictorOpen = false
+        settingsOpen = step >= QuickTourStep.WIDGET
+        tourStep = step
+        tab = when (step) {
+            QuickTourStep.HOME -> Tab.HOME
+            QuickTourStep.ATTENDANCE, QuickTourStep.MARKS, QuickTourStep.GPA -> Tab.ACADEMICS
+            QuickTourStep.ADD, QuickTourStep.SWIPE, QuickTourStep.ARCHIVE, QuickTourStep.BELL -> Tab.PLANNER
+            else -> Tab.PROFILE
+        }
+        if (step == QuickTourStep.ATTENDANCE) academicsSection = AcademicsSection.COURSES
+        if (step == QuickTourStep.GPA || step == QuickTourStep.MARKS) academicsSection = AcademicsSection.MARKS
+        if (step == QuickTourStep.ADD) plannerView = PlannerView.AGENDA
+    }
+
     @Composable
     fun DashboardBody() {
         val backdrop = rememberGraphicsLayer()
@@ -559,6 +589,18 @@ fun Dashboard(
                 }
         }
 
+        val stage = remember(tourStep) { tourStep?.let(::TourStage) }
+        val guide: @Composable () -> Unit = {
+            if (stage != null) QuickTourCard(
+                step = stage.step, stage = stage, backdrop = if (stage.tool && !stage.entering) null else backdrop,
+                onDismiss = { tourStep = null },
+                onContinue = {
+                    val next = QuickTourStep.entries.getOrNull(stage.step.ordinal + 1)
+                    if (next == null) tourStep = null else showTourStep(next)
+                },
+            )
+        }
+        CompositionLocalProvider(LocalTour provides stage, LocalSheetGuide provides guide) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
@@ -586,8 +628,11 @@ fun Dashboard(
                     ArchiveBar(backdrop, selection, archiveIds, archiveBusy) { confirming = true }
                 } else TabBar(tab, backdrop) { nextTab ->
                     model.clearError()
-                    // Leaving this tab disposes its animation scope. Honor an already committed pop.
-                    if (tab == Tab.ACADEMICS && nextTab != tab && pageMotion.closing) selectedCourseId = null
+                    // Close academic details before switching tabs, including during page motion.
+                    if (tab == Tab.ACADEMICS && nextTab != tab) {
+                        selectedCourseId = null
+                        predictorOpen = false
+                    }
                     if (nextTab == tab && tab != Tab.PLANNER && destination != null) pageMotion.back()
                     tab = nextTab
                 }
@@ -602,14 +647,16 @@ fun Dashboard(
                 val visiblePlannerView = if (inArchive && !showingArchive) PlannerView.AGENDA else plannerView
                 key(tab, detail?.course?.id, active?.id, state.account?.id, showingSettings, showingPredictor) {
                     val scroll = when {
-                        tab == Tab.ACADEMICS && detail == null ->
+                        stage?.tool == true -> rememberScrollState()
+                        stage != null -> key(stage) { rememberScrollState() }
+                        tab == Tab.ACADEMICS && detail == null && !showingPredictor ->
                             coursesScroll
                         showingSettings -> settingsScroll
-                        tab == Tab.PROFILE && !showingPredictor -> profileScroll
+                        tab == Tab.PROFILE -> profileScroll
                         else -> rememberScrollState()
                     }
                     val swipe = when {
-                        tab == Tab.ACADEMICS && detail == null -> Modifier.sectionSwipe { next ->
+                        tab == Tab.ACADEMICS && detail == null && !showingPredictor -> Modifier.sectionSwipe { next ->
                             academicsSection = if (next) AcademicsSection.MARKS else AcademicsSection.COURSES
                         }
                         tab == Tab.PLANNER && visiblePlannerView != PlannerView.ARCHIVE -> Modifier.sectionSwipe { next ->
@@ -618,6 +665,7 @@ fun Dashboard(
                         else -> Modifier
                     }
                     LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(0) }
+                    if (stage != null) SettleTour(stage, scroll)
                     Column(
                         Modifier
                             .fillMaxSize()
@@ -625,8 +673,15 @@ fun Dashboard(
                             .padding(top = insets.calculateTopPadding())
                             .imePadding()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                            .then(if (stage == null) Modifier else Modifier.onGloballyPositioned {
+                                stage.viewport = it.screenRect()
+                            })
                             .verticalScroll(scroll)
-                            .padding(bottom = insets.calculateBottomPadding() + if (tab == Tab.PLANNER) 76.dp else 0.dp)
+                            .padding(bottom = insets.calculateBottomPadding() + when {
+                                stage != null -> 88.dp
+                                tab == Tab.PLANNER -> 76.dp
+                                else -> 0.dp
+                            })
                             .padding(horizontal = 20.dp, vertical = if (tab == Tab.HOME) 16.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
@@ -686,6 +741,7 @@ fun Dashboard(
                                             today = currentDate,
                                             requestedDate = requestedHomeDate,
                                             onConsumeRequestedDate = { requestedHomeDate = null },
+                                            calendarAnchor = Modifier.tourAnchor(QuickTourStep.HOME),
                                             onSyncClick = { requestSync(fromPull = false) },
                                             onEditClass = { entry ->
                                                 model.clearTimetableError()
@@ -704,14 +760,16 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.ACADEMICS -> {
-                                    if (detail != null && academicsSection == AcademicsSection.MARKS) {
+                                    if (showingPredictor) {
+                                        dev.msritian.credits.CreditsGpaPage(if (stage == null) state.courses else listOf(tourCourse), pageMotion::back)
+                                    } else if (detail != null && academicsSection == AcademicsSection.MARKS) {
                                         MarksCourseDetailScreen(
                                             snapshot = detail,
                                             onBack = pageMotion::back,
                                         )
                                     } else if (detail != null) {
                                         CourseDetailScreen(
-                                            snapshot = detail.copy(course = detail.course.copy(threshold = attendanceTarget.toDouble())),
+                                            snapshot = if (stage != null) detail else detail.copy(course = detail.course.copy(threshold = attendanceTarget.toDouble())),
                                             today = currentDate,
                                             onBack = pageMotion::back,
                                         )
@@ -726,15 +784,22 @@ fun Dashboard(
                                             )
                                         }
                                         AcademicsOverviewScreen(
-                                            state = state,
+                                            state = if (stage == null) state else state.copy(courses = listOf(tourCourse)),
+                                            gpaAnchor = Modifier.tourEntry(QuickTourStep.GPA),
                                             busy = busy,
                                             error = error,
                                             section = academicsSection,
-                                            filter = coursesFilter,
+                                            filter = if (stage == null) coursesFilter else CoursesFilter.ALL,
                                             homeAttendanceTarget = attendanceTarget,
+
                                             today = currentDate,
                                             onSectionChange = { academicsSection = it },
                                             onFilterChange = { coursesFilter = it },
+                                            onPredict = {
+                                                model.clearError()
+                                                selectedCourseId = null
+                                                predictorOpen = true
+                                            },
                                             onSelectCourse = { courseId ->
                                                 model.clearError()
                                                 selectedCourseId = courseId
@@ -776,6 +841,7 @@ fun Dashboard(
                                             model.clearTimetableError()
                                             timetableEditorRequest = it
                                         },
+
                                         focusedPlanId = if (inArchive && !showingArchive) null else focusedPlanId,
                                         onClearFocusedPlan = { focusedPlanId = null },
                                         onToggleReminders = ::handleToggleReminders,
@@ -784,10 +850,7 @@ fun Dashboard(
                                     )
                                 }
                                 Tab.PROFILE -> {
-                                    if (showingPredictor) {
-                                        dev.msritian.credits.CreditsGpaPage(state.courses, pageMotion::back)
-                                    } else ProfileScreen(
-                                        onPredict = { predictorOpen = true },
+                                    ProfileScreen(
                                         attendanceTarget = attendanceTarget,
                                         labBatch = labBatch,
                                         onTarget = {
@@ -806,6 +869,10 @@ fun Dashboard(
                                         busy = busy || launchingSync,
                                         error = error,
                                         onAppearance = model::chooseAppearance,
+                                        alertsAnchor = Modifier,
+                                        onReplayTour = {
+                                            showTourStep(QuickTourStep.HOME)
+                                        },
                                         onToggleReminders = ::handleToggleReminders,
                                         onOpenNotificationSettings = ::handleOpenNotificationSettings,
                                         onDismissReminderHint = model::dismissReminderDeniedHint,
@@ -820,7 +887,12 @@ fun Dashboard(
                                             model.clearError()
                                             editingPortalAccount = true
                                         },
-                                        onSignOut = { model.forgetAccount() },
+                                        onSignOut = {
+                                            model.forgetAccount {
+                                                offer = TourOffer.IDLE
+                                                importedProfile = null
+                                            }
+                                        },
                                     )
                                 }
                             }
@@ -836,15 +908,20 @@ fun Dashboard(
                         drawLayer(backdrop)
                     },
                 ) {
-                    DashboardPageTransition(pageMotion) { isDetail ->
+                    if (stage != null) {
+                        key(if (stage.tool) QuickTourStep.WIDGET else stage.step) {
+                            val sample = if (!stage.entering && stage.step in QuickTourStep.ATTENDANCE..QuickTourStep.MARKS) tourCourse else null
+                            PageScrollBody(sample, !stage.entering && stage.step == QuickTourStep.GPA, settingsOpen, false)
+                        }
+                    } else DashboardPageTransition(pageMotion) { isDetail ->
                         val page = if (isDetail) destination else null
                         val showingArchive = inArchive && isDetail
-                        val showingPredictor = tab == Tab.PROFILE && page == "predictor"
+                        val showingPredictor = tab == Tab.ACADEMICS && page == "predictor"
                         val showingSettings = tab == Tab.PROFILE && page == "settings"
                         val detail = if (tab == Tab.ACADEMICS && page != null) {
                             state.courses.firstOrNull { it.course.id == page }
                         } else null
-                        if (pullEnabled && detail == null) {
+                        if (pullEnabled && detail == null && !showingPredictor) {
                             PullToRefreshBox(
                                 isRefreshing = pullRefreshing,
                                 onRefresh = { requestSync(fromPull = true) },
@@ -883,11 +960,39 @@ fun Dashboard(
                 }
             }
         }
+        }
         val handle = refresh
-        val stage = handle?.stage
+        val syncStage = handle?.stage
         BackHandler(handle != null && launchingSync) { handle?.cancel?.invoke() }
-        SyncPill(stage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
+        SyncPill(syncStage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
             if (refresh === handle) refresh = null
+        }
+        val step = tourStep
+        val resumed by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+        val homeReady = resumed == Lifecycle.State.RESUMED && tab == Tab.HOME && accountScreenMode == null &&
+            state.account != null && state.courses.isNotEmpty() && state.lastSyncAt != null &&
+            !busy && !launchingSync && handle == null && !pullRefreshing && !state.loadError &&
+            !state.accountLoadError && !showSemesterSwitcher && timetableEditorRequest == null && step == null
+        val eligible = offer.shouldPresent(homeReady, importedProfile, active?.id)
+        LaunchedEffect(eligible) {
+            if (!eligible) return@LaunchedEffect
+            withFrameNanos { }
+            withFrameNanos { }
+            offer = TourOffer.IDLE
+            importedProfile = null
+            showOffer = true
+        }
+        if (stage != null) {
+            if (!stage.tool || stage.entering) guide()
+        } else if (showOffer) {
+            QuickTourCard(
+                step = null, backdrop = backdrop,
+                onDismiss = { showOffer = false },
+                onContinue = {
+                    showOffer = false
+                    showTourStep(QuickTourStep.HOME)
+                },
+            )
         }
     }
 
@@ -926,6 +1031,8 @@ fun Dashboard(
                 onClearError = model::clearError,
                 onSubmit = { usn, dob, verification, launchSync ->
                     model.configureAccount(usn, dob, verification) { saved ->
+                        offer = offer.accountSaved(mode == OnboardingMode.FRESH_INSTALL)
+                        importedProfile = null
                         if (launchSync) {
                             launchPortalSync(saved.id)
                         } else {
@@ -959,7 +1066,6 @@ fun Dashboard(
 
 @Composable
 private fun ProfileScreen(
-    onPredict: () -> Unit,
     attendanceTarget: Int,
     labBatch: String?,
     onTarget: (Int) -> Unit,
@@ -971,6 +1077,8 @@ private fun ProfileScreen(
     busy: Boolean,
     error: String?,
     onAppearance: (Appearance) -> Unit,
+    onReplayTour: () -> Unit,
+    alertsAnchor: Modifier,
     onToggleReminders: (Boolean) -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onDismissReminderHint: () -> Unit,
@@ -1089,8 +1197,10 @@ private fun ProfileScreen(
                     valueModifier = Modifier.testTag("profile_last_sync_value"),
                 )
             }
-            dev.msritian.credits.ProfileGpa(state.profile?.id, state.courses.isNotEmpty(), onPredict)
-            ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch)
+            dev.msritian.credits.ProfileGpa(state.profile?.id)
+            Column(Modifier.tourAnchor(QuickTourStep.PROFILE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch)
+            }
         }
         settingsOpen && state.accountLoadError -> {
             GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1155,8 +1265,12 @@ private fun ProfileScreen(
         )
     }
 
+    SecondaryButton(onClick = onReplayTour, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(R.string.quick_tour_replay))
+    }
+
     if (account != null) {
-        key(account.id) { AcademicAlertSettings(account.id) }
+        key(account.id) { AcademicAlertSettings(account.id, alertsAnchor) }
         PlannerReminderCard(
             reminders = state.plannerReminders,
             busy = busy,
