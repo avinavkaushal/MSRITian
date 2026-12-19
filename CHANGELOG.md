@@ -13,6 +13,7 @@
 
 ## 1.0.15 · In-app sync
 
+- Restored sequential semester reads after the 1.0.14 pairing trial.
 - After the first successful sync, refresh from the current page and follow progress in a floating glass pill. Back cancels before saving. When verification or recovery needs attention, the full portal screen opens.
 - Updated appears after a successful save with a strong confirmation on supported devices. This uses Android’s VIBRATE permission. Failures and cancellations use separate feedback.
 
@@ -20,16 +21,10 @@
 
 - Academics attendance advice follows the Profile target, with custom percentages from 50 to 100. The glass slider thumb is transparent.
 - Screenshots and screen sharing are available on Credits & GPA. Profile remains protected.
-
 - Saved SEE targets and manual grades per course. Each subject has an expanded card. The predictor uses synced earned credits when prior history is complete.
 - Added shared glass sliders for SEE marks and attendance goals. Fixed custom attendance submission and the dark Archive confirmation.
-
 - Completing a to-do checks it off before it moves to Archive. Swipe left in Archive to restore a task. The widget checks and dims a completed row before removing it.
 - Restore a completed item and choose View to find it in To-do. Long-press completed items to select them for permanent deletion after confirmation.
-
-## Repository cleanup
-
-- Moved the portal reader and fixture checks into the Android app module. Retired standalone browser prototypes and the Profile preview. Android version remains 1.0.12.
 
 ## 2026-12-13 · Phase 0
 
@@ -248,6 +243,7 @@ Merged the sign-in overlay into `PortalStageScreen` (`SyncStage.SIGNING_IN`) so 
 
 ## v1.0.12 (41)
 
+- Moved the reader and fixture checks into the app module and retired the standalone prototypes and Profile preview.
 - Tap a timetable entry to adjust it for that date. Cancel and Save now span the same width.
 - Renamed Agenda to To-do, updated notification labels and glass controls, and increased contrast in the credit picker.
 - Added shared sliding navigation for course details, Marks details, Settings and Credits & GPA.

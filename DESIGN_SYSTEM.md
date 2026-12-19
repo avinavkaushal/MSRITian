@@ -1,6 +1,6 @@
 # MSRITian design system
 
-The semester notebook is the main visual landmark. Use blue for the cover, active controls, focus and progress. Keep course data on neutral surfaces. Pair every attendance ring with text indicating whether the course meets its target. Preserve the distinction between zero, unavailable and pending marks.
+Use blue for active controls, focus and progress. Keep course data on neutral surfaces. Pair every attendance ring with text indicating whether the course meets its target. Preserve the distinction between zero, unavailable and pending marks.
 
 ## Colour
 

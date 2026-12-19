@@ -52,7 +52,6 @@
     <string name="home_no_synced_semester">No synced semester yet. Tap Sync semester to import your courses from the portal.</string>
 
     <string name="academics_title">Academics</string>
-    <string name="academics_no_assessments">No assessments recorded yet.</string>
     <string name="academics_sync_action">Sync semester</string>
     <string name="academics_pull_hint">Pull down or tap Sync semester to update from the portal.</string>
 

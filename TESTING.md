@@ -6,10 +6,15 @@ Run from the repository root with Node.js, the Android SDK and the Android Studi
 
 ```sh
 node --test app/src/test/js/*.mjs
-./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease :app:lintRelease
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintDebug
+./gradlew :app:assembleRelease :app:lintRelease
 ```
 
-The instrumentation APK packages synthetic pages under `assets/synthetic/`. The production APK must contain the two portal scripts and the release manifest without synthetic pages. Assembling instrumentation tests does not run them on a device. Historical results below refer to the builds available at the time.
+The instrumentation APK packages synthetic pages under `assets/synthetic/`. The production APK must contain the two portal scripts and the release manifest without synthetic pages. Assembling instrumentation tests does not run them on a device. The default release is unsigned at `app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+## Using the historical checks
+
+The worksheets and results below refer to specific builds. Older screen names, prototype commands and local APK paths may no longer apply. See the [1.0.17 checks](#1017-47--browser-fallback) for the browser fallback. Keep device tests isolated on a disposable ARM64 emulator with synthetic data.
 
 ## Recorded Phase 0 checks · 13 December 2026
 
@@ -38,10 +43,6 @@ Where a step ends the session, sign in again manually before the next independen
 
 While signed in, check for field labels and export controls on one theory and one practical course if available. Report field availability, explicitly displayed counting rules and differences in maxima only. An apparent numerical fit does not establish an official formula.
 
-## Phase 0 launcher smoke test
-
-Build and install as described in the [README](README.md). Open the session-check screen from Settings and confirm the instructions and button appear. Opening the portal requires a configured default browser. Verify a browser handoff opens the official HTTPS URL. Where the emulator lacks a browser or shows browser onboarding, record that separately from site availability. Press Back and confirm that reopening the launcher requires a fresh tap. The launcher has no knowledge of session state.
-
 ## Phase 1 offline checks
 
 Build the app and instrumentation APK with `./gradlew assembleDebug assembleDebugAndroidTest lintDebug`. On a dedicated Android test device or emulator, `./gradlew connectedDebugAndroidTest` runs the repository tests. They cover duplicate demo replay, corrected and duplicate slots, rejection of future dates without data loss, profile separation, published zero, missing marks and reopening the file-backed database. Schema v1 is the first version with academic data.
@@ -55,8 +56,10 @@ For an offline smoke test, enable airplane mode and turn Wi-Fi off on a test dev
 
 ## Offline MVP test plan
 
+Use a fictional three-course snapshot with 33/37 attendance in theory, conflicting lab counts and percentages with unknown weights, and zero classes in the third course. Include 55- and 110-minute slots, a missing class average and a published final. Correct one slot and publish a mark, then replay the update, reopen offline and inject a partial failure.
+
 - Pure calculation tests cover 33/37 ≈ 89.19% with margin 1 at 85%, exact threshold (17/20), below-target recovery (16/20 needs seven consecutive attended), zero conducted, missing or contradictory counts, and equal counted classes of different duration. Unknown weighting suppresses unqualified estimates.
-- Fixture/import tests cover duplicate and corrected slots, unexpected future dates, repeated imports, differing maxima, published zero, unpublished/unavailable/inapplicable marks, and changes in published results. Invalid or partial input must preserve the prior snapshot.
+- Fixture/import tests cover duplicate and corrected slots, advance attendance counted only as each local date arrives, repeated imports, differing maxima, published zero, unpublished/unavailable/inapplicable marks, and changes in published results. Invalid or partial input must preserve the prior snapshot.
 - Room migration tests open the previous version’s populated schema, migrate and check relationships and deduplication. Transaction tests cover rollback, concurrent triggers, change-event creation and notification deduplication.
 - UI tests cover first launch, demo, offline cached launch, manual/sample import, pull-to-refresh, failure, navigation, system/light/dark themes, text scaling, reduced motion and local deletion. Use fake sources for login-required, expired, maintenance, denied, throttled and network-unavailable states. A fake authorised success exercises presentation only.
 - On the A52s, exercise rotation, font scaling, gesture insets, cold launch, chart scrolling and simulation with airplane mode enabled. Reassess live cases only against a permitted mechanism.

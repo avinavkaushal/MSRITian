@@ -2,7 +2,6 @@
     <string name="home_overall_bar_accessibility">Overall attendance %1$s%%, benchmarks at 75%% and 85%%</string>
     <string name="home_overall_bar_unavailable_accessibility" formatted="false">Overall attendance unavailable, benchmarks at 75% and 85%</string>
     <string name="home_overall_below_target_label">Below target %1$d%%</string>
-    <string name="home_overall_below_target_caption" formatted="false">Hold to set target %</string>
     <string name="home_overall_target_custom_label" formatted="false">Custom target (%)</string>
     <string name="home_overall_target_custom_placeholder">e.g. 80</string>
     <string name="home_overall_target_custom_helper">Whole number from 50 to 100</string>

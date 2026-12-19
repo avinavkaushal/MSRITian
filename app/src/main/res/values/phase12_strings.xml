@@ -6,7 +6,6 @@
     <string name="widget_default_empty_title">Open MSRITian</string>
     <string name="widget_default_empty_subtitle">Your daily schedule appears here.</string>
 
-    <string name="semester_history_title">Semester history</string>
     <string name="semester_history_active_badge">Active</string>
     <string name="semester_history_latest_badge">Latest</string>
     <string name="semester_history_viewing_previous">Viewing Semester %1$d (previous)</string>

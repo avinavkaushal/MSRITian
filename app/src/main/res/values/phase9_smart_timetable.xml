@@ -1,10 +1,4 @@
 <resources>
-    <string name="smart_next_class_title">Next class</string>
-    <string name="smart_current_class_title">Current class</string>
-    <string name="smart_holiday_today_title">Holiday today</string>
-    <string name="smart_holiday_label">Holiday</string>
-    <string name="smart_holiday_from_portal">From Calendar of Events</string>
-    <string name="smart_holiday_from_planner">From Planner</string>
     <string name="smart_rescheduled_badge">Rescheduled</string>
     <string name="smart_extra_badge">One-off</string>
     <string name="smart_kept_holiday_badge">Holiday override</string>
@@ -25,8 +19,4 @@
     <string name="smart_override_date_label">Date</string>
     <string name="smart_override_save_reschedule">Save for this date</string>
     <string name="smart_override_holiday_warning">This date is marked as a holiday (%1$s). Saving keeps this class active on that day.</string>
-    <string name="smart_countdown_in">In %1$s</string>
-    <string name="smart_countdown_left">%1$s left</string>
-    <string name="smart_no_upcoming_week">No upcoming classes in the next 7 days</string>
-    <string name="smart_portal_scope_ended">Portal timetable synced through %1$s</string>
 </resources>

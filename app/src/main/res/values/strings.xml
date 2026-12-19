@@ -124,8 +124,6 @@
     <string name="home_timetable_previous_day">Previous day</string>
     <string name="home_timetable_next_day">Next day</string>
     <string name="home_add_class_action">Add class</string>
-    <string name="home_open_planner_action">Open planner</string>
-    <string name="home_plan_overdue">Overdue</string>
 
     <string name="academics_segment_courses">Courses</string>
     <string name="academics_segment_marks">Marks</string>
@@ -142,8 +140,6 @@
     <string name="course_detail_back">Courses</string>
     <string name="course_detail_calendar_title">Attendance calendar</string>
     <string name="course_detail_calendar_latest">Latest</string>
-    <string name="course_detail_goal_title">Target &amp; goal</string>
-    <string name="course_detail_remaining_title">Remaining classes (optional)</string>
     <string name="course_detail_whatif_title">What-if simulator</string>
     <string name="course_detail_reset">Reset</string>
 
@@ -180,8 +176,6 @@
     <string name="planner_editor_timed_on_note">Private lock-screen alert at %1$s.</string>
     <string name="planner_editor_timed_paused_note">Time saved · Allow notifications in Settings for alerts.</string>
     <string name="planner_editor_timed_off_note">Time saved · Turn on reminder notifications for alerts.</string>
-    <string name="profile_branch_label">Branch</string>
-    <string name="profile_section_label">Section</string>
     <string name="portal_entry_badge">Portal</string>
     <string name="portal_entry_readonly_event">Synced from the portal Calendar of Events · Read only</string>
     <string name="portal_entry_close">Close</string>

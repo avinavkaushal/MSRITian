@@ -84,12 +84,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ## Project guide
 
-The Android app and its portal reader live in the single `app` module. Run the JavaScript tests with Node.js, then run the Android checks.
-
-```sh
-node --test app/src/test/js/*.mjs
-./gradlew :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:lintDebug
-```
+The Android app and its portal reader live in the single `app` module. See [Testing](TESTING.md#current-local-checks) for the JavaScript and JVM suites, Android test packaging, builds and lint.
 
 Use synthetic data in tests and bug reports. Keep student identifiers, screenshots of personal records, login details, and verification codes out of public issues and pull requests.
 

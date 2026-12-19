@@ -1,8 +1,10 @@
-# Proposed local schema
+# Local data schema
 
-Phase 1 exports [Room schema v1](app/schemas/dev.msritian.data.AcademicDatabase/1.json). `profiles` contains local display names and term metadata. `courses` keys records by profile and normalised course code and holds nullable attendance summaries and final CIE fields. `assessments` uses course plus stable component key. `attendance_slots` uses course, date and time range. Phase 1 stores date/time slots for the demo. The manual editor supports summaries and assessments. Foreign keys constrain records to their parents and enable cascading removal in later phases.
+[Room schema v4](app/schemas/dev.msritian.data.AcademicDatabase/4.json) lists the current tables, columns, keys and indexes. Earlier exports document migration history. The sections below describe how local storage evolved, including data stored outside Room.
 
-The table documents the larger planned schema. Revisions, synchronisation history, credit metadata, verified weights and official eligibility are later fields. Keep demo data separate from personal profiles.
+## Original design proposal
+
+This table describes the planned domain model. Use the linked Room export to check which fields are persisted in the database.
 
 | Entity | Identity and fields |
 | --- | --- |

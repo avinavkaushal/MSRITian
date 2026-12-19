@@ -1,12 +1,18 @@
-# MSRITian feasibility decision · 13 December 2026
+# Portal feasibility and decision log
 
-**Earlier embedded pilot stopped at HTTP 403.** The project owner reported confirmation for personal read-only use, then tested the embedded pilot on the Galaxy A52s. The participant reported that the portal rejected third-party app access and directed them to Safari or Chrome. The message was reported by the participant and was not independently inspected. The app stops at access denial. The test established no authenticated course import. Version 0.3.1 uses the external browser for viewing and synthetic pages for sync demonstrations.
+## Current decision · 1.0.17
 
-## Current decision
+**Source review.** Student-initiated Android sync uses private GeckoView. Normal semester reads are sequential again as of 1.0.15. The earlier paired timing trial did not establish the cause of later connection failures. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
 
-The participant approved the Android v1.0.12 build. Earlier Firefox and private GeckoView prototypes informed the integrated reader. The participant reported a complete semester import on Android. Those findings do not establish iPhone compatibility. The independent prototypes have been retired and the active scripts and synthetic tests moved into the app module.
+**Participant report.** The owner reported a complete Android semester import. This does not establish institutional endorsement or iPhone compatibility.
 
-## Evidence and scope
+## Historical evidence and decisions
+
+Entries describe the builds under review at the time. Later decisions supersede earlier experiments.
+
+### Embedded pilot · 13 December 2026
+
+The participant reported HTTP 403 on the Galaxy A52s and a message directing them to Safari or Chrome. The message was not independently inspected. No authenticated import was established. Version 0.3.1 used the browser for viewing and synthetic pages for demonstrations.
 
 ### Better University review · 13 December 2026
 
