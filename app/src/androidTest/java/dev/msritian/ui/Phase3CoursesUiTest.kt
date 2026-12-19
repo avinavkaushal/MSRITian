@@ -1,7 +1,23 @@
 package dev.msritian.ui
 
 import android.app.Application
+import android.animation.ValueAnimator
+import android.view.inspector.WindowInspector
+import androidx.activity.BackEventCompat
+import androidx.activity.ComponentDialog
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.setContent
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import dev.msritian.data.EntrySource
+import dev.msritian.data.PlanItem
+import dev.msritian.data.PlanKind
 import android.view.View
+import android.view.MotionEvent
+import android.view.InputDevice
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.compose.ui.platform.ViewRootForTest
@@ -387,7 +403,7 @@ class Phase3CoursesUiTest {
             awaitLabel("Components")
             awaitLabel("0 / 10")
             awaitLabel("Pending")
-            click("Done")
+            click(AcademicsSection.MARKS.label)
             awaitLabel("Final CIE by subject")
             click(app.getString(R.string.academics_segment_courses))
             awaitLabel("Attendance by subject")
@@ -535,6 +551,142 @@ class Phase3CoursesUiTest {
         }
     }
 
+    // Opt in only on a device configured for edge navigation.
+    private fun edgeSwipe(commit: Boolean, held: () -> Unit) {
+        val display = app.resources.displayMetrics
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int, fraction: Float) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                2f + fraction * display.widthPixels, display.heightPixels * .44f, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { check(runner.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, 0f)
+        try {
+            for (i in 1..12) {
+                SystemClock.sleep(16)
+                send(MotionEvent.ACTION_MOVE, i * .025f)
+            }
+            SystemClock.sleep(120)
+            held()
+            if (!commit) for (i in 11 downTo 0) {
+                SystemClock.sleep(16)
+                send(MotionEvent.ACTION_MOVE, i * .025f)
+            }
+        } finally {
+            send(MotionEvent.ACTION_UP, if (commit) .3f else 0f)
+        }
+        SystemClock.sleep(650)
+    }
+
+    // Drive the owning window's dispatcher, including the separate Material sheet dialog.
+    private fun previewBack(dispatcher: OnBackPressedDispatcher, edge: Int = BackEventCompat.EDGE_LEFT) {
+        runner.runOnMainSync {
+            dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, edge))
+            dispatcher.dispatchOnBackProgressed(BackEventCompat(140f, 400f, .42f, edge))
+        }
+        runner.waitForIdleSync()
+    }
+
+    private fun cancelBack(dispatcher: OnBackPressedDispatcher) {
+        previewBack(dispatcher)
+        runner.runOnMainSync { dispatcher.dispatchOnBackCancelled() }
+        runner.uiAutomation.waitForIdle(400, 5000)
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun composeRoot(v: View): ViewRootForTest? {
+        if (v is ViewRootForTest) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) {
+            composeRoot(v.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun checkSheetBack(afterCancel: () -> Unit = {}) {
+        runner.uiAutomation.waitForIdle(450, 5000)
+        lateinit var dialog: ComponentDialog
+        runner.runOnMainSync {
+            dialog = WindowInspector.getGlobalWindowViews()
+                .mapNotNull { it.findViewTreeOnBackPressedDispatcherOwner() as? ComponentDialog }
+                .single { it.isShowing }
+        }
+        fun labelPositions(): Map<Int, Float> {
+            val positions = mutableMapOf<Int, Float>()
+            fun visit(node: SemanticsNode) {
+                if (node.config.getOrNull(SemanticsProperties.Text) != null) {
+                    positions[node.id] = node.positionInRoot.x
+                }
+                node.children.forEach(::visit)
+            }
+            runner.runOnMainSync {
+                val root = checkNotNull(composeRoot(checkNotNull(dialog.window).decorView))
+                visit(root.semanticsOwner.unmergedRootSemanticsNode)
+            }
+            return positions
+        }
+        val dispatcher = dialog.onBackPressedDispatcher
+        SystemClock.sleep(450)
+        val before = labelPositions()
+        previewBack(dispatcher)
+        SystemClock.sleep(150)
+        val held = labelPositions()
+        runner.runOnMainSync { dispatcher.dispatchOnBackCancelled() }
+        SystemClock.sleep(650)
+        runner.runOnMainSync { check(dialog.isShowing) }
+        if (ValueAnimator.areAnimatorsEnabled()) {
+            val moved = before.keys.intersect(held.keys).filter { id ->
+                kotlin.math.abs(before.getValue(id) - held.getValue(id)) > 1f
+            }
+            check(moved.isNotEmpty()) { "No sheet scale during held Back" }
+            val after = labelPositions()
+            check(moved.any { id -> after[id]?.let { kotlin.math.abs(it - before.getValue(id)) <= 1f } == true })
+        }
+        afterCancel()
+        previewBack(dispatcher)
+        runner.runOnMainSync { dispatcher.onBackPressed() }
+        val deadline = SystemClock.elapsedRealtime() + 5000
+        var showing = true
+        while (showing && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(50)
+            runner.runOnMainSync { showing = dialog.isShowing }
+        }
+        check(!showing) { "Sheet still showing after committed Back" }
+    }
+
+    @Test fun portalEventSheetOwnsBack() {
+        val db = "test-event-back.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        val activity = launch() as MainActivity
+        try {
+            val today = LocalDate.of(2026, 1, 5)
+            val event = PlanItem("fixture", "event", PlanKind.EXAM, "Sample event",
+                today.toString(), source = EntrySource.PORTAL)
+            runner.runOnMainSync {
+                activity.setContent {
+                    DashboardTheme(false) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CollegeEvents(listOf(event), today)
+                        }
+                    }
+                }
+            }
+            click("Sample event")
+            val note = app.getString(R.string.portal_entry_readonly_event)
+            awaitLabel(note)
+            checkSheetBack { awaitLabel(note) }
+            assertNoLabel(note)
+            awaitLabel("Sample event")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun courseAndGpaSlideInAndBack() {
         val dbName = "test-page-motion.db"
@@ -552,13 +704,6 @@ class Phase3CoursesUiTest {
             )
         }
         val activity = launch()
-        fun composeRoot(v: View): ViewRootForTest? {
-            if (v is ViewRootForTest) return v
-            if (v is ViewGroup) for (i in 0 until v.childCount) {
-                composeRoot(v.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
         fun detailX(node: SemanticsNode): Float? {
             val tag = node.config.getOrNull(SemanticsProperties.TestTag)
             if (tag == "dashboard_detail") return node.positionInRoot.x.takeIf { node.size.width > 0 }
@@ -578,13 +723,19 @@ class Phase3CoursesUiTest {
                 }
                 true
             }
-            runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(listener) }
+            runner.runOnMainSync {
+                if (!push) composeRoot(decor)?.semanticsOwner?.unmergedRootSemanticsNode?.let {
+                    detailX(it)?.let(positions::add)
+                }
+                decor.viewTreeObserver.addOnPreDrawListener(listener)
+            }
             try {
                 action()
                 SystemClock.sleep(1250)
             } finally {
                 runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(listener) }
             }
+            if (!ValueAnimator.areAnimatorsEnabled()) return
             val xs = positions.toList()
             check(xs.distinct().size >= 3 && xs.max() - xs.min() > decor.width * .25f) { "Insufficient motion: $xs" }
             check(xs.zipWithNext().all { (a, b) -> if (push) b <= a + 1 else b >= a - 1 }) {
@@ -597,6 +748,40 @@ class Phase3CoursesUiTest {
             click("Academics")
             awaitLabel("Motion Sample")
             checkSlide(true) { click("Motion Sample") }
+            val dispatcher = (activity as MainActivity).onBackPressedDispatcher
+            fun offset(): Float {
+                var result: Float? = null
+                runner.runOnMainSync {
+                    result = composeRoot(activity.window.decorView)?.semanticsOwner?.unmergedRootSemanticsNode?.let(::detailX)
+                }
+                return checkNotNull(result)
+            }
+            if (InstrumentationRegistry.getArguments().getString("edge") == "true") {
+                edgeSwipe(false) { check(offset() > 1f) { "No progress during held edge gesture" } }
+                check(kotlin.math.abs(offset()) <= 1f)
+                edgeSwipe(true) { check(offset() > 1f) }
+                awaitLabel("Attendance by subject")
+                click("Motion Sample")
+                awaitLabel("Back to courses")
+                SystemClock.sleep(500)
+            }
+            repeat(4) {
+                previewBack(dispatcher)
+                runner.runOnMainSync { dispatcher.dispatchOnBackCancelled() }
+            }
+            SystemClock.sleep(700)
+            check(kotlin.math.abs(offset()) <= 1f)
+            for (edge in listOf(BackEventCompat.EDGE_LEFT, BackEventCompat.EDGE_RIGHT)) {
+                previewBack(dispatcher, edge)
+                SystemClock.sleep(120)
+                val x = offset()
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    check(x > 1f)
+                } else check(kotlin.math.abs(x) <= 1f)
+                runner.runOnMainSync { dispatcher.dispatchOnBackCancelled() }
+                SystemClock.sleep(700)
+                check(kotlin.math.abs(offset()) <= 1f)
+            }
             checkSlide(false) { click("Back to courses") }
             awaitLabel("Motion Sample")
             click("Profile")
@@ -604,6 +789,15 @@ class Phase3CoursesUiTest {
             awaitLabel(label)
             checkSlide(true) { click(label) }
             checkSlide(false) { click("Back to Profile") }
+            awaitLabel("Published records")
+            click(label)
+            awaitLabel("Back to Profile")
+            // Commit during entry and send another Back while the exit is in flight.
+            previewBack(dispatcher)
+            runner.runOnMainSync {
+                dispatcher.onBackPressed()
+                if (ValueAnimator.areAnimatorsEnabled()) dispatcher.onBackPressed()
+            }
             awaitLabel("Published records")
         } finally {
             runner.runOnMainSync { activity.finish() }
@@ -713,6 +907,9 @@ class Phase3CoursesUiTest {
             assertNoLabel("Edit login")
             click("Settings")
             awaitLabel("Academic alerts")
+            val dispatcher = (activity as MainActivity).onBackPressedDispatcher
+            cancelBack(dispatcher)
+            awaitLabel("Academic alerts")
             assertNoLabel("Semester history")
             click("About Academic alerts")
             val explanation = "Get notified when a refresh finds new or corrected marks or attendance for this account."
@@ -728,6 +925,12 @@ class Phase3CoursesUiTest {
             val editTop = visibleTop("Edit login")
             click("Edit login")
             awaitLabel(app.getString(R.string.onboarding_edit_title))
+            setEditableField(0, "1MS24ZZ099")
+            cancelBack(dispatcher)
+            awaitNode("unchanged synthetic edit") { it.isEditable && it.text?.toString() == "1MS24ZZ099" }
+            runner.runOnMainSync {
+                check(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
+            }
             click(app.getString(R.string.onboarding_back))
             assertEquals(editTop, visibleTop("Edit login"))
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -743,7 +946,7 @@ class Phase3CoursesUiTest {
             assertNoLabel("Sum")
             assertNoLabel("T 2")
             assertNoLabel("A/Q 2")
-            click("Done")
+            click(AcademicsSection.MARKS.label)
             awaitLabel("Final CIE by subject")
             swipe(false)
             awaitLabel("Attendance by subject")
@@ -773,7 +976,16 @@ class Phase3CoursesUiTest {
             awaitLabel("Your agenda is clear")
             click("Archive")
             awaitLabel("No archived items")
-            click("Back")
+            cancelBack(dispatcher)
+            awaitLabel("No archived items")
+            previewBack(dispatcher)
+            runner.runOnMainSync { dispatcher.onBackPressed() }
+            awaitLabel("Your agenda is clear")
+            click("Add To-do")
+            awaitLabel("New item")
+            setEditableField(0, "Unsaved sample")
+            checkSheetBack { awaitNode("unchanged draft") { it.isEditable && it.text?.toString() == "Unsaved sample" } }
+            awaitLabel("Your agenda is clear")
             click("Add To-do")
             awaitLabel("New item")
             click("Today")
@@ -887,6 +1099,15 @@ class Phase3CoursesUiTest {
             val row = generateSequence(first) { it.parent }.first { it.isLongClickable }
             check(row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
             awaitLabel("1 selected")
+            val dispatcher = (activity as MainActivity).onBackPressedDispatcher
+            cancelBack(dispatcher)
+            awaitLabel("1 selected")
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitLabel("Back")
+            val unselected = awaitNode("still in Archive") { it.text?.contains(tasks.first()) == true }
+            check(generateSequence(unselected) { it.parent }.first { it.isLongClickable }
+                .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            awaitLabel("1 selected")
             clickNode("another task") { it.text?.contains(tasks[1]) == true }
             awaitLabel("2 selected")
             click("Select all")
@@ -904,9 +1125,18 @@ class Phase3CoursesUiTest {
             awaitLabel("No weekly classes yet.")
             click("Add class")
             awaitLabelContaining("General Subject")
+            checkSheetBack { awaitLabelContaining("General Subject") }
+            awaitLabel("No weekly classes yet.")
+            click("Add class")
+            awaitLabelContaining("General Subject")
             click("Save class")
             awaitLabel("09:00 – 09:55")
             click("General Subject")
+            awaitLabel(app.getString(R.string.smart_override_sheet_title))
+            checkSheetBack { awaitLabel(app.getString(R.string.smart_override_sheet_title)) }
+            awaitLabel("09:00 – 09:55")
+            click("General Subject")
+            click(app.getString(R.string.smart_override_edit_weekly))
             awaitLabel("Edit class")
             click("Delete class")
             awaitLabel("Delete class?")

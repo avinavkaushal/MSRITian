@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.time.LocalDate
@@ -278,6 +279,7 @@ internal fun syncedStudentName(accountId: String?, active: Profile?, profiles: L
 }
 
 class DashboardModel(application: Application) : AndroidViewModel(application) {
+    internal val refresh = androidx.compose.runtime.mutableStateOf<dev.msritian.portal.RefreshHandle?>(null)
     private val repository = sharedRepository(application)
 
     companion object {
@@ -983,9 +985,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     internal fun togglePlanCompleted(item: PlanItem, done: () -> Unit = {}) = write(done, saving = null) {
         val profile = requireNotNull(state.value.profile)
         require(profile.id == item.profileId)
-        repository.setPlanCompleted(profile.id, item.id, !item.completed)
-        PlannerReminderManager.reconcile(getApplication())
-        HomeWidgetManager.refresh(getApplication())
+        // Finish an accepted toggle even if Activity teardown clears the ViewModel.
+        withContext(NonCancellable) {
+            repository.setPlanCompleted(profile.id, item.id, !item.completed)
+            PlannerReminderManager.reconcile(getApplication())
+            HomeWidgetManager.refresh(getApplication())
+        }
     }
 
     internal fun refreshReminderState() {

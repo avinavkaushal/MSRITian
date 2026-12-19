@@ -19,4 +19,11 @@
         <item name="android:fontFamily">@font/inter</item>
     </style>
     <style name="MSRITianShare" parent="MSRITianDialog" />
+    <style name="PortalRefresh" parent="MSRITian">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+    </style>
 </resources>

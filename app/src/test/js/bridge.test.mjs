@@ -775,7 +775,7 @@ test("profiling pair preserves first failure and aborts its sibling with no retr
   }
 });
 
-test("paired profiling stops on an optional-page network error without requesting further sections", async () => {
+test("sequential sync stops on an optional-page network error without requesting further sections", async () => {
   const origin = "http://127.0.0.1:43210";
   const { dashboardTable, docs, htmlByQuery } = threeCourseFixtures(origin, "/dashboard");
   const requested = [];
@@ -798,7 +798,7 @@ test("paired profiling stops on an optional-page network error without requestin
     },
   });
   await session.sendPortMessage({
-    type: "readSemester", readId: 15, profile: true, pairCourseReads: true,
+    type: "readSemester", readId: 15,
     includeSchedule: true, codes: ["CS301", "CSL302", "HS303"],
   });
   assert.equal(requested.length, 7);
@@ -1066,7 +1066,7 @@ test("cancelling a profiling pair aborts both active reads and suppresses partia
 });
 
 
-test("production semester command enables all three pairs without profiling output", async () => {
+test("production semester sync ignores legacy pairing flags and reads one document at a time", async () => {
   const origin = "http://127.0.0.1:43210";
   const { dashboardTable, docs, htmlByUrl, url, links } = schedulePairFixtures(origin);
   const active = new Set();
@@ -1099,8 +1099,9 @@ test("production semester command enables all three pairs without profiling outp
   assert.equal(payload.timing, undefined);
   assert.equal(payload.peakFetches, undefined);
   assert.equal(requested.length, 7);
-  assert.equal(peak, 2);
-  assert.ok(landingOverlap && weekOverlap);
+  assert.equal(peak, 1);
+  assert.equal(landingOverlap, false);
+  assert.equal(weekOverlap, false);
   const decoded = JSON.parse(payload.payload);
   assert.equal(decoded.timetable.entries.length, 3);
   assert.equal(decoded.events.events.length, 1);

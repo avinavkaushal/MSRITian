@@ -106,7 +106,7 @@ class PlannerRemindersTest {
     }
 
     @Test
-    fun manifestLacksExactAlarmAndVibrateAndReceiverIsNonExported() {
+    fun manifestLacksExactAlarmAndReceiverIsNonExported() {
         val packageInfo = app.packageManager.getPackageInfo(
             app.packageName,
             PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
@@ -116,7 +116,7 @@ class PlannerRemindersTest {
         assertTrue(Manifest.permission.RECEIVE_BOOT_COMPLETED in requested)
         assertFalse("android.permission.SCHEDULE_EXACT_ALARM" in requested)
         assertFalse("android.permission.USE_EXACT_ALARM" in requested)
-        assertFalse("android.permission.VIBRATE" in requested)
+        // Sync confirmation uses VIBRATE independently of reminder scheduling.
         // GeckoView already contributes WAKE_LOCK to the merged app manifest.
 
         val receiverInfo = app.packageManager.getReceiverInfo(

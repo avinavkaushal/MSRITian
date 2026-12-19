@@ -442,3 +442,55 @@ Signed compact APK at `app/build/verified/1.0.14/MSRITian-v1.0.14.apk` with SHA-
 ### 1.0.14 (44) · Attendance and capture update
 
 Signed compact APK at `app/build/verified/1.0.14/MSRITian-v1.0.14-update.apk` with SHA-256 `5b2fe6958b226380563f9c9e3f19f6802729a5529e24cc17a52bfc34e8142851`. Verified alignment and signing certificate. 134 JVM tests and 32 JavaScript tests passed. Android test APK assembled. Emulator tests skipped at owner request.
+
+### 1.0.15 (45) · In-app sync
+
+Signed compact APK at `app/build/verified/1.0.15/MSRITian-v1.0.15.apk` with SHA-256 `71f4a608a50c5ea7ce90204d6415ea2cee9487645dc63459ee68d900d8a3dcbc`. Verified 16 KB alignment, signature and matching certificate with the v1.0.14 update. The packaged extension contains bridge.js, parse.js and manifest.json. No synthetic fixture directory was present. 137 JVM and 41 JavaScript tests passed. Android test APK assembly and release lint passed with 0 errors, 42 warnings and 2 hints.
+
+Galaxy A52s, Android 14 · Separate temporary debug package with synthetic data and loopback only. Verified Home to Academics touch during refresh, manual verification in the same session, close and return, synthetic success and dismissal, first-sync cancel and timeout, haptic settings, navigation glass and reminder manifest. The final 64 dp pill averaged 118.4 fps over two seconds on Home using intended vsync timestamps. The completion test injects stages and a successful activity result. It does not exercise a live save. No live account, TalkBack, reduced-motion device run, sustained frame benchmark or tactile strength verification. Removed test packages. Subsequently installed the signed upgrade over v1.0.14 in place. Android reported v1.0.15 (45).
+
+### 1.0.15 (45) · Sequential sync fix
+
+Signed compact APK at `app/build/verified/1.0.15/MSRITian-v1.0.15-sequential.apk` with SHA-256 `fc0d726bf7e7318e22b9504af8eafe9833bc52cb89208d9cb0b349f1228f6870`. Verified 16 KB alignment, original signing certificate, version and packaged bridge. The original APK remains unchanged.
+
+41 JavaScript and 137 JVM tests passed. Synthetic reads peaked at one active request with legacy pairing flags. A simulated timetable disconnect stopped subsequent requests. Android test APK and release assembly passed. Release lint reported 0 errors, 36 warnings and 2 hints. No installation, device tests or live portal requests.
+
+### 1.0.15 (45) · Glass pill and sequential sync
+
+Signed compact APK at `app/build/verified/1.0.15/MSRITian-v1.0.15-glass.apk` with SHA-256 `25a606be0b51b64bee9d68c0e2689fa6ade4cae89f07d9347e66c4146dae3d84`. Verified version, signature, matching certificate, 16 KB alignment and packaged sequential bridge. 41 JavaScript and 137 JVM tests passed. Release lint reported 0 errors, 36 warnings and 2 hints.
+
+Galaxy A52s, Android 14 · After intermittent USB disconnects, the final isolated debug app passed synthetic refresh completion and dismissal in light and dark mode via ADB. Reviewed ten synthetic dashboard frames per theme, including the transition to CIE. Removed both temporary packages. No release install or live portal sync.
+
+### 1.0.15 (45) · Fading dot trail
+
+Signed APK at `app/build/verified/1.0.15/MSRITian-v1.0.15-trail.apk` with SHA-256 `d4d184068962aac3dc1bb71b6ad0ed18c7d613e2d06dda0a1e710c8e9e3a4fe8`. Alignment, certificate, version and sequential bridge verified. 41 JS and 137 JVM tests passed. Release lint reported 0 errors, 36 warnings and 2 hints. Synthetic refresh completion and dismissal passed in light and dark mode on the Galaxy A52s with Android 14. Reviewed captured frames and removed temporary packages. No live sync or release installation.
+
+### 1.0.15 (45) · Soft black glow
+
+Signed compact APK at `app/build/verified/1.0.15/MSRITian-v1.0.15-soft-glow.apk` with SHA-256 `7cb5797ab52c703352c5fc0cbaf5ea6f2f1019c579f3fc2835012a036dd42963`. Verified alignment, version, certificate, sequential bridge and compiled glow settings. The earlier wide-glow packaging attempt failed during overlapping builds. The final soft-glow release assembled successfully. Synthetic light and dark refresh and dismissal passed on the Galaxy A52s, Android 14. Temporary packages removed. No live sync.
+
+ADB in-place installation succeeded. Android reported 1.0.15 (45), and the installed base APK hash matched the signed artifact above.
+
+### Predictive Back and Planner regression checks
+
+Use a separate debug application ID and synthetic fixtures only. In Phase3CoursesUiTest run courseAndGpaSlideInAndBack (pass instrumentation argument `-e edge true` only on a gesture device), profileSettingsCalendarAndSectionGestures, portalEventSheetOwnsBack and plannerAgendaHomeAndWeekPersistOffline. Verify partial Back, quick cancellations, both edges, Back during entry and exit, toolbar Back, scroll restoration, Archive selection, the secure Edit form and all four Planner sheets. Repeat with the animator duration scale set to zero and with three-button navigation. Check keyboard cancellation, sheet drag and scrim taps separately. Restore device settings afterward.
+
+Run PlanSwipeTest and Phase6PlannerUiTest.pendingRowsCommitWhenLeavingPlannerAndStoppingActivity. Verify independent rapid taps, an ignored repeated tap, a tab switch before the springs finish, restored tasks and notice, widget counts, immediate swipe edit and an Activity finish during completion. Check reminder reconciliation with PlannerRemindersTest. Do not infer a physical widget redraw or process-death recovery from a database assertion.
+
+### 1.0.16 (46) · Predictive Back and Planner
+
+Signed release path `app/build/verified/1.0.16/MSRITian-v1.0.16.apk`. Release assembly only after the version bump, at the owner's request.
+
+Before the version bump, the synthetic Galaxy A52s (Android 14) rerun passed seven tests with predictive Back enabled, including injected edge input, cancellation, sheet dismissal, secure-window checks, Planner, widget snapshots and reminder lifecycle. After moving gesture collection directly into the handler for lint, 139 JVM tests passed and release lint reported 0 errors, 36 warnings and 2 hints. The JS suite passed 41 tests. The last phone run recorded 435 ms from release to the edit dialog appearing and passed the Planner case. Stopped instrumentation at the owner's request before the final suite completed. Removed temporary packages and restored the original predictive Back setting. Three-button, disabled-animation, physical widget redraw, separate keyboard, sheet drag and scrim checks remain unverified. No live portal request.
+
+ADB in-place update succeeded on the Galaxy A52s. Android reported version 1.0.16 (46). APK SHA-256 `36da70b01a0f6d50dd4e59b90d6cfe5286e649ca20696b3270321c7efd3bf203`. No post-install app launch or testing.
+
+### 1.0.16 (46) · Rightward Back from either edge
+
+Signed update `app/build/verified/1.0.16/MSRITian-v1.0.16-right-back.apk` matched the prior signing certificate and passed alignment. 139 JVM and 41 JS tests passed. Release lint reported 0 errors, 42 warnings and 2 hints. In-place installation succeeded. No device or emulator tests or app launch.
+
+### 1.0.17 (47) · Browser fallback
+
+Signed compact APK at `app/build/verified/1.0.17/MSRITian-v1.0.17.apk`. SHA-256 `0fce51e1b2f4e0dac9142763c2144f9d62c2c00efdae8ce78fe74f5d6cc546ce`. Verified alignment, matching signing certificate with the v1.0.16 rightward Back update, both OCR model files, both portal scripts, the browser action label and absence of synthetic fixture paths.
+
+139 JVM and 41 JavaScript tests passed. Android test APK assembled. Release lint reported 0 errors, 42 warnings and 2 hints. No emulator, device, external browser or live portal test. For an offline device check, simulate a security failure and confirm the browser receives only the official HTTPS URL. Verify missing-default-browser feedback and that returning leaves saved records intact.

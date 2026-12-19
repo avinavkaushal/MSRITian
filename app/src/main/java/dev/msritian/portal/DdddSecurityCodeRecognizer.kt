@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 /**
  * Dual-model, dual-view local ONNX CAPTCHA recognizer (MIT DdddOCR `common_old.onnx` +
  * quantized `common_int8.onnx`). Abstains (`null`) unless both models agree on a 5-character
- * ASCII alphanumeric code on both the raw image and center crop with >= 0.95 crop confidence.
+ * ASCII alphanumeric code on both the raw image and center crop with >= 0.90 crop confidence.
  */
 internal interface SecurityCodeRecognizer {
     suspend fun warmUp() {}

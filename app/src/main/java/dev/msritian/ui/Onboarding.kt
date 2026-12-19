@@ -1,7 +1,6 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -185,10 +184,6 @@ internal fun PortalAccountScreen(
     val colors = MsritianTheme.colors
     val focusManager = LocalFocusManager.current
     val dobFocusRequester = remember { FocusRequester() }
-    val dismissible = onDismiss != null
-    if (dismissible) {
-        BackHandler(enabled = !busy) { onDismiss.invoke() }
-    }
 
     // Never persist credentials in rememberSaveable.
     var usnInput by remember(mode, initialAccount?.id) {

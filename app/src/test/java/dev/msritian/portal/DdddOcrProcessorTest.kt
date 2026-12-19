@@ -181,7 +181,7 @@ class DdddOcrProcessorTest {
         )
         assertNull(shortPred?.code)
 
-        // Low confidence (< 0.95) fails high-confidence gate
+        // Low confidence (< 0.90) fails high-confidence gate
         val lowConfPred = SecurityCodeImageProcessor.decodeLogits(
             logits = buildLogits(listOf(idxOf('A'), idxOf('0'), idxOf('B'), idxOf('2'), idxOf('3')), peakLogit = 9.0f),
             outputShape = longArrayOf(5L, 1L, DdddOcrCharsets.CHARSET_SIZE.toLong()),
@@ -191,8 +191,8 @@ class DdddOcrProcessorTest {
         assertTrue(abs((lowConfPred?.confidence ?: 0.0) - 0.5) < 0.15)
         assertFalse(SecurityCodeImageProcessor.isHighConfidence(lowConfPred, "A0B23"))
 
-        assertFalse(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("A0B23", 0.9499), "A0B23"))
-        assertTrue(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("A0B23", 0.95), "A0B23"))
+        assertFalse(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("A0B23", 0.8999), "A0B23"))
+        assertTrue(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("A0B23", 0.90), "A0B23"))
         assertFalse(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("A0B23", Double.NaN), "A0B23"))
         assertFalse(SecurityCodeImageProcessor.isHighConfidence(ModelPrediction("OTHER", 1.0), "A0B23"))
     }

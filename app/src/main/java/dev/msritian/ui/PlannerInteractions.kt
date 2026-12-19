@@ -26,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -38,6 +40,25 @@ internal fun planSwipe(distance: Float, threshold: Float): PlanSwipe = when {
     threshold <= 0 || abs(distance) < threshold -> PlanSwipe.RESET
     distance < 0 -> PlanSwipe.EDIT
     else -> PlanSwipe.COMPLETE
+}
+
+// Owned by a single keyed row. All calls run on the UI thread.
+internal class PlanCommit {
+    private var pendingCommit = false
+    private var committed = false
+
+    fun begin() { pendingCommit = true }
+
+    fun flush(toggle: () -> Unit) {
+        if (!pendingCommit || committed) return
+        committed = true
+        toggle()
+    }
+
+    fun reset() {
+        pendingCommit = false
+        committed = false
+    }
 }
 
 @Composable
@@ -54,6 +75,12 @@ internal fun SwipeablePlan(
     val scope = rememberCoroutineScope()
     val toggle by rememberUpdatedState(onToggle)
     val open by rememberUpdatedState(onOpen)
+    val completion = remember { PlanCommit() }
+    DisposableEffect(Unit) {
+        onDispose { completion.flush(toggle) }
+    }
+    // A stopped Activity can keep its composition while its frame clock is paused.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { completion.flush(toggle) }
     val animated = ValueAnimator.areAnimatorsEnabled()
     var width by remember { mutableIntStateOf(0) }
     var drag by remember { mutableFloatStateOf(0f) }
@@ -69,6 +96,8 @@ internal fun SwipeablePlan(
         settling = true
         if (button) haptics.trigger(ActionHapticKind.SECONDARY_CTA)
         val result = if (button) PlanSwipe.COMPLETE else if (commit) action() else PlanSwipe.RESET
+        if (result == PlanSwipe.EDIT) open()
+        if (result == PlanSwipe.COMPLETE) completion.begin()
         scope.launch {
             if (result == PlanSwipe.COMPLETE) {
                 if (animated) coroutineScope {
@@ -83,7 +112,7 @@ internal fun SwipeablePlan(
                     delay(120)
                     height.animateTo(0f, spring(.85f, 200f))
                 }
-                toggle()
+                completion.flush(toggle)
                 if (animated) delay(450)
                 fill.snapTo(0f)
                 pop.snapTo(1f)
@@ -96,8 +125,8 @@ internal fun SwipeablePlan(
                 animate(drag, 0f, animationSpec = spring(.85f, 200f)) { t, _ -> drag = t }
             }
             drag = 0f
+            completion.reset()
             settling = false
-            if (result == PlanSwipe.EDIT) open()
         }
     }
     val direction = if (restoring) -1 else 1

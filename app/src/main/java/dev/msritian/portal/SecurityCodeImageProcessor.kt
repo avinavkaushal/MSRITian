@@ -40,7 +40,7 @@ internal object SecurityCodeImageProcessor {
     const val MIN_ASPECT_RATIO = 0.5
     const val MAX_ASPECT_RATIO = 32.0
     const val TARGET_HEIGHT = 64
-    const val MIN_CROP_CONFIDENCE = 0.95
+    const val MIN_CROP_CONFIDENCE = 0.90
     const val CROP_X_FRACTION = 0.045
     const val CROP_Y_FRACTION = 0.12
     const val CONTRAST_LOW_QUANTILE = 0.01

@@ -62,8 +62,8 @@ private const val GLASS = """
     }
 """
 
-internal fun navigationLens(size: IntSize, density: Float, dark: Boolean): RenderEffect {
-    val lens = RuntimeShader(GLASS).apply {
+private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean): RenderEffect {
+    lens.apply {
         setFloatUniform("bounds", size.width.toFloat(), size.height.toFloat())
         setFloatUniform("dp", density)
         setFloatUniform("night", if (dark) 1f else 0f)
@@ -82,12 +82,17 @@ internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean) {
     var bounds by remember { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current.density
     val hardware = LocalView.current.isHardwareAccelerated
-    val effect = remember(bounds, density, dark, hardware) {
-        if (bounds == IntSize.Zero || !hardware) null else try {
-            navigationLens(bounds, density, dark).asComposeRenderEffect()
-        } catch (_: IllegalArgumentException) {
-            // Keep navigation readable if a device rejects the shader.
-            null
+    // Animated widths update layer properties without recompiling the lens or recomposing.
+    val shader = remember(hardware) {
+        if (hardware) runCatching { RuntimeShader(GLASS) }.getOrNull() else null
+    }
+    val effect by remember(shader, density, dark) {
+        derivedStateOf {
+            if (bounds == IntSize.Zero || shader == null) null else try {
+                navigationLens(shader, bounds, density, dark).asComposeRenderEffect()
+            } catch (_: IllegalArgumentException) {
+                null
+            }
         }
     }
     Canvas(
@@ -96,9 +101,9 @@ internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean) {
                 origin = it.positionInRoot()
                 bounds = it.size
             }
-            .graphicsLayer { renderEffect = effect }
-            .background(if (effect == null) colors.surface.copy(alpha = 0.88f) else colors.background),
+            .graphicsLayer { renderEffect = effect },
     ) {
+        drawRect(if (effect == null) colors.surface.copy(alpha = 0.88f) else colors.background)
         if (effect != null && backdrop != null) translate(-origin.x, -origin.y) { drawLayer(backdrop) }
     }
 }

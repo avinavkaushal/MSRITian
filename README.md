@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/avinavkaushal/MSRITian/releases/latest">Download APK</a> ·
   <a href="#first-sync">First sync</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#build-and-install">Build and install</a> ·
@@ -43,6 +44,8 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 ### Refresh your records
 
 Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics** course or marks list. After a successful sync, wait five minutes before refreshing the same account. If a refresh fails, your previously saved records remain available.
+
+If MSRITian cannot verify the portal’s secure connection, **Continue in browser** opens the official HTTPS address in your default browser. MSRITian sends no saved credentials or session data. If the browser also shows a security warning, wait until the connection is secure before signing in. To refresh the app, return to MSRITian and tap **Try again**.
 
 ### Personalize your dashboard
 

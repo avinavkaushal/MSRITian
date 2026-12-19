@@ -3,7 +3,6 @@ package dev.msritian.credits
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.activity.compose.BackHandler
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
@@ -114,7 +113,6 @@ internal fun ProfileGpa(profileId: String?, hasCourses: Boolean, onPredict: () -
 
 @Composable
 internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
     val profileId = courses.firstOrNull()?.course?.profileId ?: return
     val account = rememberAccountCreditsState(profileId)
     val colors = MsritianTheme.colors

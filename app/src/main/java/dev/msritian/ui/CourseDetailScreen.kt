@@ -1,6 +1,5 @@
 package dev.msritian.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -103,7 +102,6 @@ internal fun CourseDetailScreen(
     val partition = remember(snapshot, today) { snapshot.partitionAttendance(today) }
     val course = partition.throughTodayCourse
 
-    BackHandler(onBack = onBack)
 
     // Back navigation bar
     Row(

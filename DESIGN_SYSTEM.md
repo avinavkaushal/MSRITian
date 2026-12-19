@@ -52,3 +52,9 @@ Long-press or use Select to enter Archive selection. Announce the count and chec
 Use the shared glass slider with a 48 dp touch area, a transparent pill thumb with a contrasting glass rim and a continuous rounded track. Show the current value outside the track. Give every course its own expanded card and retain its SEE target or manual grade. Show an unavailable CGPA when prior credits are incomplete.
 
 Use the Profile target (50–100%, default 85%) for both attendance recovery and absence allowances. The separate 75% benchmark filter retains its fixed meaning.
+
+## In-app sync
+
+Center the refresh pill 76 dp below the top safe inset, clear of the header controls. Match the navigation pill’s 64 dp minimum height and fit the width to a 30 dp dot ring and a single title-medium label. Keep the page interactive and sample its live layer through the navigation lens. Use a dark tint, a fine static highlight along the upper rim and a soft shadow in both themes. Give the leading white dot the largest radius and brightest soft halo. Taper both through each of the seven trailing dots. Move them together and apart around a rotating ring while the label gently pulses. Blur and fade between real stage labels as the pill changes width.
+
+Use a polite live region. Back and the accessibility cancel action stop a cancellable read. Reveal the full portal for input or recovery. After the save succeeds, gather the dots into a softly lit white disc and trace a dark rounded check inside it, announce Updated, confirm once with strong touch feedback and dismiss after 900 ms. With animations disabled, show static dots and snap to each label and the final check. Preserve announcements, feedback and the completion interval.

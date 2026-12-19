@@ -18,6 +18,8 @@ import androidx.compose.ui.platform.LocalView
 enum class ActionHapticKind {
     PRIMARY_CTA,
     SECONDARY_CTA,
+    SYNC_SUCCESS,
+    SYNC_ERROR,
 }
 
 /**
@@ -41,6 +43,12 @@ internal fun hapticPatternFor(
     kind: ActionHapticKind,
     supportsRichHaptics: Boolean,
 ): HapticPattern = when (kind) {
+    ActionHapticKind.SYNC_SUCCESS -> HapticPattern(
+        HapticFeedbackType.Confirm, intArrayOf(HapticFeedbackConstants.CONFIRM),
+    )
+    ActionHapticKind.SYNC_ERROR -> HapticPattern(
+        HapticFeedbackType.Reject, intArrayOf(HapticFeedbackConstants.REJECT),
+    )
     ActionHapticKind.PRIMARY_CTA -> if (supportsRichHaptics) {
         HapticPattern(
             composeFallback = HapticFeedbackType.Confirm,
@@ -125,6 +133,9 @@ internal class PlatformActionHaptics(
     private val supportsRichHaptics: Boolean,
 ) : ActionHaptics {
     override fun trigger(kind: ActionHapticKind) {
+        if (kind == ActionHapticKind.SYNC_SUCCESS && supportsRichHaptics &&
+            view.isAttachedToWindow && view.isHapticFeedbackEnabled && strongConfirmation()
+        ) return
         val pattern = hapticPatternFor(kind, supportsRichHaptics)
         dispatchNativeHapticChain(
             isAttachedToWindow = view.isAttachedToWindow,
@@ -134,6 +145,19 @@ internal class PlatformActionHaptics(
             performNative = { constant -> view.performHapticFeedback(constant) },
             performComposeFallback = { haptic.performHapticFeedback(pattern.composeFallback) },
         )
+    }
+
+    private fun strongConfirmation(): Boolean {
+        val vibrator = view.context.getSystemService(android.os.VibratorManager::class.java)
+            ?.defaultVibrator ?: return false
+        if (!vibrator.hasVibrator()) return false
+        val click = android.os.VibrationEffect.Composition.PRIMITIVE_CLICK
+        val thud = android.os.VibrationEffect.Composition.PRIMITIVE_THUD
+        if (!vibrator.areAllPrimitivesSupported(click, thud)) return false
+        val effect = android.os.VibrationEffect.startComposition()
+            .addPrimitive(click, 1f).addPrimitive(thud, 1f, 55).compose()
+        val attributes = android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH)
+        return runCatching { vibrator.vibrate(effect, attributes) }.isSuccess
     }
 }
 

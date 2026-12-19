@@ -423,6 +423,7 @@ internal fun PlannerGlassAddButton(
 internal fun PlannerScreen(
     view: PlannerView,
     onViewChange: (PlannerView) -> Unit,
+    onArchiveBack: () -> Unit,
     addingPlan: Boolean,
     onAddHandled: () -> Unit,
     selection: ArchiveSelection,
@@ -494,17 +495,12 @@ internal fun PlannerScreen(
     }
     if (view == PlannerView.ARCHIVE) {
         val selecting = selection.ids.isNotEmpty()
-        fun back() {
-            if (selection.deleting) return
-            if (selecting) selection.update(emptyList()) else onViewChange(PlannerView.AGENDA)
-        }
-        androidx.activity.compose.BackHandler { back() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             if (selecting) Text("${selection.ids.size} selected", style = MaterialTheme.typography.headlineLarge,
                 modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite })
             else Title("Archive")
-            TertiaryButton(onClick = ::back, enabled = !selection.deleting) {
+            TertiaryButton(onClick = onArchiveBack, enabled = !selection.deleting) {
                 Text(if (selecting) "Cancel" else "Back")
             }
         }

@@ -19,4 +19,35 @@ class PlanSwipeTest {
         assertEquals(PlanSwipe.COMPLETE, planSwipe(100f, 100f))
         assertEquals(PlanSwipe.EDIT, planSwipe(-100f, 100f))
     }
+
+    @Test fun completionAndDisposalShareOneCommit() {
+        for (disposeFirst in listOf(true, false)) {
+            val row = PlanCommit()
+            val calls = mutableListOf<String>()
+            row.flush { calls += "idle" }
+            row.begin()
+            if (disposeFirst) row.flush { calls += "dispose" }
+            row.flush { calls += "animation" }
+            row.flush { calls += "dispose" }
+            assertEquals(listOf(if (disposeFirst) "dispose" else "animation"), calls)
+        }
+    }
+
+    @Test fun independentRowsResetAndIgnoreReentrantFlushes() {
+        val rows = List(3) { PlanCommit() }
+        var count = 0
+        rows.forEach { it.begin() }
+        rows.forEach { row ->
+            row.flush {
+                count++
+                row.flush { count++ }
+            }
+            row.reset()
+            row.flush { count++ }
+        }
+        assertEquals(3, count)
+        rows.first().begin()
+        rows.first().flush { count++ }
+        assertEquals(4, count)
+    }
 }

@@ -1,6 +1,5 @@
 package dev.msritian.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -327,7 +326,6 @@ internal fun MarksCourseDetailScreen(
         targetCustomized ||
         hasActiveEstimateInput
 
-    BackHandler(onBack = onBack)
     Row(verticalAlignment = Alignment.CenterVertically) {
         TertiaryButton(
             onClick = onBack,

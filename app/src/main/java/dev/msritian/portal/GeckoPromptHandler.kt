@@ -20,7 +20,7 @@ import java.util.Locale
  * before confirming or dismissing, while denying credential autofill, popups, redirects,
  * and file uploads.
  */
-class GeckoPromptHandler(private val activity: Activity) : GeckoSession.PromptDelegate {
+class GeckoPromptHandler(private val activity: Activity, private val beforeShow: () -> Unit = {}) : GeckoSession.PromptDelegate {
     private val dialogTheme: Int
         get() {
             val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -43,6 +43,7 @@ class GeckoPromptHandler(private val activity: Activity) : GeckoSession.PromptDe
         }
         activeDialog?.dismiss()
         activeDialog = dialog
+        beforeShow()
         dialog.show()
     }
 

@@ -859,8 +859,7 @@
     } catch (err) {
       if (
         err instanceof ReadFailure &&
-        (err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA" ||
-          (err.code === "REDIRECT_OR_NETWORK" && !run.paired))
+        (err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA")
       ) {
         return { ok: false, doc: null };
       }
@@ -1417,7 +1416,8 @@
         "semester", msg.codes, readId,
         msg.includeSchedule === true,
         msg.profile === true,
-        msg.pairCourseReads === true,
+        // Only the profiling harness may opt into concurrent reads.
+        msg.profile === true && msg.pairCourseReads === true,
         msg.pairScheduleReads === true,
         msg.pairTimetableWeeks === true,
       );

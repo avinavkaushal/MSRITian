@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import dev.msritian.R
+import dev.msritian.openPortal
 import dev.msritian.data.SemesterConflictException
 import dev.msritian.data.UnresolvedSemesterException
 import dev.msritian.portal.PortalBridgePolicy.CheckResult
@@ -89,7 +90,7 @@ import java.time.LocalDate
  * waits for manual verification, imports the roster and commits
  * one atomic transaction to the shared AcademicRepository before returning to Dashboard.
  */
-class PortalSyncActivity : ComponentActivity() {
+open class PortalSyncActivity : ComponentActivity() {
     private class CapturedAccountSnapshot(
         val id: String,
         val usn: String,
@@ -138,7 +139,38 @@ class PortalSyncActivity : ComponentActivity() {
     private val totalTimeoutRunnable = Runnable { onReadTimedOut() }
     private val stepStallTimeoutRunnable = Runnable { onReadTimedOut() }
 
-    private var uiState by mutableStateOf(UiState())
+    private var refresh: RefreshHandle? = null
+    private var floating by mutableStateOf(false)
+    private var state by mutableStateOf(UiState())
+    private var uiState: UiState
+        get() = state
+        set(value) {
+            state = value
+            if (!floating) return
+            // Startup precedes the decision to attempt automatic sign-in.
+            if (value.syncStage == SyncStage.BROWSER && value.starting && refresh?.stage == null) return
+            val stage = pillStage(value.syncStage, value.currentFetchKind, value.unresolvedPreview != null)
+            if (stage == null) revealRefresh() else refresh?.stage = stage
+        }
+
+    private fun setFloatingWindow(hidden: Boolean) {
+        floating = hidden
+        val inputFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        window.attributes = window.attributes.apply {
+            alpha = if (hidden) 0f else 1f
+            this.flags = if (hidden) this.flags or inputFlags else this.flags and inputFlags.inv()
+        }
+        window.decorView.importantForAccessibility = if (hidden)
+            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+    }
+
+    // Once interaction is required, keep this same session visible through recovery.
+    private fun revealRefresh() {
+        if (!floating) return
+        refresh?.stage = null
+        setFloatingWindow(false)
+    }
     private val signInTimeout = Runnable { onSignInTimedOut() }
     private var signInTimeoutDeadlineMs = 0L
     private var darkTheme: Boolean = false
@@ -216,6 +248,13 @@ class PortalSyncActivity : ComponentActivity() {
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
         onBackPressedDispatcher.addCallback(this, backCallback)
 
+        if (this is PortalRefreshActivity) {
+            refresh = intent.extras?.getBinder(RefreshHandle.KEY) as? RefreshHandle
+            refresh?.let {
+                it.cancel = { backCallback.handleOnBackPressed() }
+                setFloatingWindow(true)
+            }
+        }
         buildLayout()
         startBrowserSession()
     }
@@ -242,6 +281,13 @@ class PortalSyncActivity : ComponentActivity() {
             setContent {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
                 DashboardTheme(dark) {
+                    if (refresh != null) {
+                        val feedback = dev.msritian.ui.rememberActionHaptics()
+                        androidx.compose.runtime.LaunchedEffect(uiState.syncStage) {
+                            if (uiState.syncStage == SyncStage.FAILED || uiState.syncStage == SyncStage.CANCELLED)
+                                feedback.trigger(dev.msritian.ui.ActionHapticKind.SYNC_ERROR)
+                        }
+                    }
                     BrowserHeaderAndControls(uiState)
                 }
             }
@@ -270,6 +316,7 @@ class PortalSyncActivity : ComponentActivity() {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
                 DashboardTheme(dark) {
                     when {
+                        floating -> Unit
                         uiState.syncStage == SyncStage.SIGNING_IN ||
                             uiState.syncStage == SyncStage.VERIFYING_ACCOUNT ||
                             uiState.syncStage == SyncStage.READING ||
@@ -332,6 +379,9 @@ class PortalSyncActivity : ComponentActivity() {
                 insets
             }
         }
+        if (this is PortalRefreshActivity) root.setBackgroundColor(
+            if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+        )
         setContentView(root)
     }
 
@@ -592,6 +642,19 @@ class PortalSyncActivity : ComponentActivity() {
                 }
             }
 
+            if (state.failureReason == FailureReason.SECURITY_ERROR) {
+                var browserUnavailable by remember { mutableStateOf(false) }
+                SecondaryButton(
+                    onClick = { browserUnavailable = !openPortal() },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                ) {
+                    Text(stringResource(R.string.portal_continue_browser))
+                }
+                if (browserUnavailable) {
+                    Text(stringResource(R.string.browser_needed), color = c.error)
+                }
+            }
+
             if (allowRestart) {
                 PrimaryButton(
                     onClick = onRestart,
@@ -708,6 +771,7 @@ class PortalSyncActivity : ComponentActivity() {
             if (target.hidePortalDuringAutoSignIn) {
                 showSignIn(SIGN_IN_PAGE_LOAD_TIMEOUT_MS)
             }
+            if (!target.hidePortalDuringAutoSignIn) revealRefresh()
             launchGeckoSession(gen, target)
         }
     }
@@ -1690,9 +1754,6 @@ class PortalSyncActivity : ComponentActivity() {
                 .put("type", "readSemester")
                 .put("readId", readId)
                 .put("includeSchedule", true)
-                .put("pairCourseReads", true)
-                .put("pairScheduleReads", true)
-                .put("pairTimetableWeeks", true)
                 .put("codes", JSONArray(rosterSnapshot.map { it.code })),
         )
     }
@@ -2274,7 +2335,7 @@ class PortalSyncActivity : ComponentActivity() {
             }
         }
 
-        val handler = GeckoPromptHandler(this)
+        val handler = GeckoPromptHandler(this, ::revealRefresh)
         promptHandler = handler
         targetSession.promptDelegate = handler
     }
@@ -2492,6 +2553,7 @@ class PortalSyncActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        refresh?.cancel = null
         backCallback.remove()
         teardownBrowserSession()
         super.onDestroy()

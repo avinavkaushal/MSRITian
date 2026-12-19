@@ -7,6 +7,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
+import android.view.MotionEvent
+import dev.msritian.data.AcademicBatch
+import dev.msritian.data.Course
+import dev.msritian.data.CourseSnapshot
+import dev.msritian.data.CourseType
+import dev.msritian.data.Profile
+import dev.msritian.data.courseKey
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -402,6 +409,115 @@ class PortalOnboardingAndHapticsTest {
             runCatching { serverThread.join(1_000) }
             runner.runOnMainSync { syncActivity.finish() }
             runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh { portal, handle, _, bounds ->
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            runner.sendPointerSync(event)
+            event.recycle()
+        }
+        runner.waitForIdleSync()
+        awaitLabel("Motion Sample")
+        awaitLabel(app.getString(R.string.sync_pill_signing_in))
+        runner.runOnMainSync {
+            val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            assertEquals(flags, portal.window.attributes.flags and flags)
+            assertEquals(0f, portal.window.attributes.alpha)
+            portal.triggerSecondaryReadyForTest(clearVerification = true)
+            assertEquals(SyncStage.BROWSER, portal.currentSyncStageForTest())
+            assertEquals(app.getString(R.string.portal_sync_secondary_fallback), portal.currentStatusTextForTest())
+            assertEquals(null, handle.stage)
+            assertEquals(0, portal.window.attributes.flags and flags)
+            assertEquals(1f, portal.window.attributes.alpha)
+            assertTrue(portal.isGeckoViewVisibleForTest())
+            assertFalse(portal.isStageOverlayVisibleForTest())
+        }
+        awaitLabel(app.getString(R.string.portal_sync_title))
+        clickLabel(app.getString(R.string.portal_sync_close))
+        awaitLabel("Motion Sample")
+    }
+
+    @Test
+    fun syntheticRefreshCompletionReturnsToHomeAndDismisses() = withFloatingRefresh { portal, handle, host, _ ->
+        // Inject only presentation events. No portal import or live authentication.
+        runner.runOnMainSync {
+            portal.triggerSignInForTest(timeoutMs = 20_000)
+            handle.stage = PillStage.FETCHING
+        }
+        SystemClock.sleep(600)
+        val frames = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, metrics, _ ->
+            frames.add(metrics.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP))
+        }
+        host.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(host.mainLooper))
+        try {
+            SystemClock.sleep(2000)
+        } finally {
+            host.window.removeOnFrameMetricsAvailableListener(listener)
+        }
+        if (frames.size > 1) {
+            val fps = (frames.size - 1) * 1e9 / (frames.last() - frames.first())
+            runner.sendStatus(0, Bundle().apply { putString("steady_pill_fps", fps.toString()) })
+        }
+        runner.runOnMainSync { handle.stage = PillStage.CIE }
+        SystemClock.sleep(600)
+        runner.runOnMainSync { handle.stage = PillStage.SAVING }
+        SystemClock.sleep(600)
+        runner.runOnMainSync {
+            portal.setResult(android.app.Activity.RESULT_OK)
+            portal.finish()
+        }
+        val updated = app.getString(R.string.sync_pill_updated)
+        awaitLabel(updated)
+        SystemClock.sleep(1400)
+        runner.uiAutomation.clearCache()
+        assertTrue(findNodes { it.contentDescription?.toString() == updated }.isEmpty())
+        awaitLabel("Welcome back")
+    }
+
+    private fun withFloatingRefresh(check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit) {
+        val (server, stopping, thread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = true)
+        resetEnv()
+        val account = PortalAccountStore(app).configure("1MS24ZZ000", LocalDate.of(2005, 5, 14))
+        val id = "portal-${account.id}-4"
+        val course = Course(courseKey(id, "GEN101"), id, "GEN101", "Motion Sample", CourseType.THEORY,
+            present = 18, absent = 2, conducted = 20, reportedPercent = 90.0, finalCie = 40.0, maxCie = 50.0)
+        runBlocking {
+            DashboardModel.sharedRepository(app).savePortalBatch(
+                AcademicBatch(Profile(id, "Sample Student", 4), listOf(CourseSnapshot(course))),
+                System.currentTimeMillis(),
+            )
+        }
+        val host = launchMain()
+        val monitor = runner.addMonitor(PortalRefreshActivity::class.java.name, null, false)
+        try {
+            awaitLabel("Welcome back")
+            val bounds = android.graphics.Rect()
+            awaitNode("Academics tab") {
+                it.text?.toString() == "Academics" || it.contentDescription?.toString() == "Academics"
+            }.getBoundsInScreen(bounds)
+            clickLabel(app.getString(R.string.portal_sync_action))
+            val portal = runner.waitForMonitorWithTimeout(monitor, 10_000) as PortalRefreshActivity
+            val handle = portal.intent.extras?.getBinder(RefreshHandle.KEY) as RefreshHandle
+            val deadline = SystemClock.uptimeMillis() + 5000
+            while (handle.stage == null && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+            assertEquals(PillStage.SIGNING_IN, handle.stage)
+            SystemClock.sleep(700)
+            check(portal, handle, host, bounds)
+        } finally {
+            runner.removeMonitor(monitor)
+            runner.runOnMainSync { monitor.lastActivity?.finish(); host.finish() }
+            runner.waitForIdleSync()
+            stopping.set(true)
+            server.close()
+            thread.join(1_000)
             resetEnv()
             PortalSyncEnvironment.clearTestEnvironment()
         }
@@ -824,14 +940,14 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
-    fun platformActionHapticsRespectsViewSettingAndManifestHasNoVibratePermission() {
+    fun platformActionHapticsRespectsViewSettingAndManifestSupportsSyncConfirmation() {
         val packageInfo = app.packageManager.getPackageInfo(
             app.packageName,
             PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
         )
         val requested = packageInfo.requestedPermissions?.toList().orEmpty()
-        assertFalse(
-            "App must not request VIBRATE permission",
+        assertTrue(
+            "Rich sync confirmation requires VIBRATE",
             "android.permission.VIBRATE" in requested,
         )
 

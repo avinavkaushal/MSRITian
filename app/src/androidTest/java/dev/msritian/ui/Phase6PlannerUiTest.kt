@@ -5,6 +5,11 @@ import android.content.Intent
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.inspector.WindowInspector
+import androidx.activity.ComponentDialog
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.compose.setContent
@@ -16,6 +21,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.msritian.MainActivity
+import dev.msritian.widget.HomeWidgetManager
+import dev.msritian.widget.TodoWidgetSnapshot
 import dev.msritian.R
 import dev.msritian.data.AcademicBatch
 import dev.msritian.data.Course
@@ -30,6 +37,8 @@ import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.PlannerReminderIntents
 import dev.msritian.reminders.PlannerReminderManager
 import dev.msritian.reminders.SystemNotificationStatus
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -240,6 +249,121 @@ class Phase6PlannerUiTest {
         (intent ?: Intent(app, MainActivity::class.java))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
     ) as MainActivity
+
+    private fun swipeRow(title: String, left: Boolean) {
+        val y = actionBounds(title).centerY().toFloat()
+        val width = app.resources.displayMetrics.widthPixels
+        val down = SystemClock.uptimeMillis()
+        for (i in 0..15) {
+            val type = when (i) {
+                0 -> MotionEvent.ACTION_DOWN
+                15 -> MotionEvent.ACTION_UP
+                else -> MotionEvent.ACTION_MOVE
+            }
+            val fraction = .22f + .56f * i / 15f
+            val x = width * if (left) 1f - fraction else fraction
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), type, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { check(runner.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            if (i != 15) SystemClock.sleep(16)
+        }
+    }
+
+    private fun checkImmediateEdit(title: String) {
+        swipeRow(title, left = true)
+        val release = SystemClock.uptimeMillis()
+        var sheetVisible = false
+        while (!sheetVisible && SystemClock.uptimeMillis() - release < 3000) {
+            runner.runOnMainSync {
+                sheetVisible = WindowInspector.getGlobalWindowViews().any {
+                    (it.findViewTreeOnBackPressedDispatcherOwner() as? ComponentDialog)?.isShowing == true
+                }
+            }
+            if (!sheetVisible) SystemClock.sleep(16)
+        }
+        val elapsed = SystemClock.uptimeMillis() - release
+        runner.sendStatus(0, Bundle().apply { putLong("edit_sheet_ms", elapsed) })
+        assertTrue("Expected the editor before the return spring settles, took $elapsed ms", sheetVisible && elapsed < 700)
+        awaitLabel("Edit item")
+        click("Cancel")
+        awaitLabel("Complete $title")
+    }
+
+    @Test
+    fun pendingRowsCommitWhenLeavingPlannerAndStoppingActivity() {
+        val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
+        PortalSyncEnvironment.configureTestEnvironment(dbName, clock) { error("Offline fixture") }
+        resetEnv()
+        val account = PortalAccountStore(app).configure("1MS24ZZ201", LocalDate.of(2003, 7, 15))
+        val profile = Profile("portal-${account.id}-4", "Sample Student", 4)
+        val course = Course(courseKey(profile.id, "GEN101"), profile.id, "GEN101", "Sample", CourseType.THEORY)
+        val repo = DashboardModel.sharedRepository(app)
+        val titles = listOf("Read notes", "Study graphs", "Review quiz")
+        runBlocking {
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))), clock.millis())
+            titles.forEachIndexed { i, title ->
+                repo.savePlan(profile.id, PlanItem(profile.id, "sample-$i", PlanKind.STUDY, title, "2026-12-15"))
+            }
+        }
+        fun awaitCompletion(expected: Boolean) = runBlocking {
+            withTimeout(8000) {
+                repo.plans(profile.id).first { rows -> rows.size == titles.size && rows.all { it.completed == expected } }
+            }
+        }
+        // Resolve all actions before the first tap so polling cannot wait out the row spring.
+        fun action(label: String): AccessibilityNodeInfo {
+            val node = awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
+            return generateSequence(node) { it.parent }.first { it.isClickable }
+        }
+        fun tap(node: AccessibilityNodeInfo) {
+            assertTrue(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        val activity = launchMain()
+        try {
+            awaitLabel("Welcome back")
+            click("Planner")
+            val checks = titles.map { action("Complete $it") }
+            val home = action("Home")
+            tap(checks.first())
+            checks.first().performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            checks.drop(1).forEach(::tap)
+            tap(home)
+            awaitLabel("Welcome back")
+            click("Planner")
+            click("Archive")
+            awaitCompletion(true)
+            assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
+            titles.forEach { awaitLabel("Unarchive $it") }
+
+            val restore = titles.map { action("Unarchive $it") }
+            val leave = action("Home")
+            restore.forEach(::tap)
+            tap(leave)
+            awaitLabel("Welcome back")
+            click("Planner")
+            awaitCompletion(false)
+            assertEquals(titles.size, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
+            awaitLabel("Moved back to To-do")
+            titles.forEach { awaitLabel("Complete $it") }
+
+            runner.uiAutomation.waitForIdle(500, 5000)
+            checkImmediateEdit(titles.first())
+            runner.uiAutomation.waitForIdle(500, 5000)
+            // Finish during a swipe animation, then check Room after the Activity is gone.
+            swipeRow(titles.first(), left = false)
+            runner.runOnMainSync { activity.finish() }
+            runBlocking {
+                withTimeout(8000) {
+                    repo.plans(profile.id).first { rows -> rows.filter { it.completed }.map { it.id } == listOf("sample-0") }
+                }
+            }
+        } finally {
+            runner.runOnMainSync { if (!activity.isFinishing) activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
 
     @Test
     fun reminderOptInDenialSettingsRecoveryHierarchyAndLargeFontAccessibilityInLightAndDark() {

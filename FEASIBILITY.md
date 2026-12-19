@@ -488,3 +488,53 @@ Source review · Academics passed the configured threshold to each course but it
 Prior phone observations from the experimental handoff · One sequential refresh took 32.919 s and one paired refresh took 26.714 s for the same 25 academic document reads. Network variability limits the comparison. The three-request trial failed on adjacent weeks for an unconfirmed reason and remains retired.
 
 Source review · Adopt the two-request ceiling for attendance and CIE, schedule landing pages and adjacent weeks. Keep pacing, verification, cooldown and sequential Exam History. The bridge differs from the verified paired APK only by allowing the three pairing flags without profiling. Room batches course snapshots and reloads changed courses within the import transaction. The merged build has no new device timing evidence.
+
+### In-app refresh · 19 December 2026
+
+Source review · The portal opens a new private Gecko session for each sync. Automatic sign-in can cover the browser, but manual verification, Gecko dialogs, cancellation, failures and unresolved semesters require interaction. Use the existing activity with a translucent refresh subclass after a successful import. Share only stage and cancellation with Dashboard. Restore the same window for prompts and keep the ordinary first-sync activity. A missing local handle defaults to full UI.
+
+Design reference · The supplied recording shows dots clustered at 1 s, then separating as the text sharpens and dims through 2.5 s. The implementation uses one canvas and soft concentric highlights. Actual frame pacing and vibration strength need physical device measurements.
+
+Phone observation · On the Galaxy A52s (Android 14), the original nearly empty test host was reported as black. The revised test used a populated synthetic Dashboard. A physical input event reached Academics while the pill was visible, manual verification restored the same portal window and closing it returned to the course. The pill now sits below the header. Three two-second samples on Home during the steady fetching animation measured 111.7, 119.8 and 120.3 fps from intended vsync timestamps before the final check icon refinement. These are window frame callbacks, not display presentation guarantees or live portal measurements.
+
+Final 1.0.15 phone check · With the 64 dp pill and revised confirmation icon, the same two-second steady Home measurement was 118.4 fps. The synthetic success result dismissed and the navigation and manual verification test passed again. No real account, live sync, TalkBack session or physical haptic strength assessment was used.
+
+Installation · The Galaxy A52s accepted the signed in-place update from v1.0.14 (44) to v1.0.15 (45). Android confirmed the installed version. No live sync was started.
+
+### 1.0.15 · Sequential semester refresh
+
+Participant report · A refresh stopped with a connection error. The portal was then unreachable in another browser too. The cause is unconfirmed. There is no evidence establishing a specific server rule or recovery time.
+
+Decision · Restore one academic document request at a time for normal sync, including attendance, CIE, schedule pages and adjacent weeks. Keep the existing pauses and stop on network failures or redirects even for optional sections. Only explicit profiling can select paired reads. Keep login, cooldown, Room batching and in-app refresh unchanged.
+
+### 1.0.15 · Theme-aware sync pill
+
+Participant feedback and phone observation · The original fixed dark glass looked gray over light cards. Follow the dashboard theme with black content on light glass and white content on dark glass. Keep the 20% extra tint in dark mode only.
+
+Reference recording · Six dots change size as they move and cluster briefly during a label transition. The implementation approximates the motion using a three-second orbit and a one-second opposing wave. Synthetic phone captures show the cluster and subsequent expansion in both themes.
+
+Participant follow-up · Leave one of the six positions empty and fade the tail into the gap. Phone captures showed the gap moving in both themes.
+
+Light mode glow · Phone captures showed a broad halo in the first pass. The final black halo uses a radius of 2.2 times the dot radius and a 0.62 opacity multiplier. The white dark-mode glow and success icon remain unchanged.
+
+### Predictive Back and Planner gestures · 19 December 2026
+
+Source review · The 2026.09.00 BOM resolves Material3 1.4.0. The local AAR contains the sheet dialog's progress, cancellation and dismissal callbacks and size-dependent scale calculations. [AndroidX release notes](https://developer.android.com/jetpack/androidx/releases/compose-material3) document support on Android 14 and later. Keep all nine Material sheet call sites on the framework path. The library controls their scale and return motion.
+
+Decision · Opt in at the application level. Keep page motion local to each destination. Retain parent and child compositions during preview and defer navigation until exit completes. Protect Profile during its reveal, including behind Credits & GPA. Archive selection consumes Back before navigation. Leave the portal Activity's sign-in cancellation, browser history and save guards intact.
+
+Source review · The edit callback waited for the return spring. Completion depended on a coroutine scoped to a row that can disappear on navigation. Start Edit on release. Arm completion synchronously and use one guard for animation completion, disposal and lifecycle stop. Finish an accepted Room update and reminder/widget reconciliation during Activity teardown. Room sets a target derived from the captured item and skips identical writes. This does not guarantee persistence if the process is killed before the transaction commits.
+
+Owner decision · For v1.0.16, both predictive Back edges move the detail page right. Source review confirmed Dashboard and account pages share PageMotion. No gesture tests requested or run on hardware.
+
+### DdddOCR crop confidence threshold · 19 December 2026
+
+Synthetic benchmark · Evaluated wrapper consensus policies on 1,200 deterministic synthetic 5-character images (600 dev / 600 held-out test across eight conditions including border frames, tight edges, crossing lines, low contrast, alpha transparency, rotation, and confusable glyphs) using the unmodified bundled `common_old.onnx` and `common_int8.onnx` models. Dropping the uncropped `full` view (`tight`-crop 2-model agreement at `>= 0.95`) increased wrong acceptances from 40 to 68 (precision `95.68%` to `93.39%`). Keeping 4-of-4 (`full` + `tight`) consensus and lowering `MIN_CROP_CONFIDENCE` from `0.95` to `0.90` increased exact solves from `885/1200` (`73.75%`) to `960/1200` (`80.00%`), reduced abstentions from `275` to `198`, and raised accepted precision on both splits (`95.13%` to `95.34%` dev; `96.25%` to `96.30%` held-out test; `95.68%` to `95.81%` overall; `0.85` matched `0.90`).
+
+Offline emulator observation · On the user-supplied 112-file local PNG evaluation set run inside an isolated, temporary offline `Pixel_6` ARM64 emulator probe (no images viewed or retained, probe uninstalled and deleted afterward), `0.95` scored `96` exact / `1` wrong / `15` abstained (`98.97%` accepted precision) and `0.90` scored `99` exact / `1` wrong / `12` abstained (`99.00%` accepted precision). In comparison, RapidOCR 1.4.4 `ch_PP-OCRv4` on macOS reached at most `89/112` (`79.46%`) with `12` wrong without a confidence gate and `28–34/112` at `>= 0.95`. Both bundled DdddOCR files are inference-only quantized ONNX graphs (`onnx.quantize` / `torch-jit-export`) and were not fine-tuned.
+
+Decision · Keep the bundled DdddOCR models and 4-of-4 (`full` + `tight`) dual-model/dual-view consensus unchanged, and promote `MIN_CROP_CONFIDENCE = 0.90` to `main`. Live portal confirmation remains pending.
+
+### 1.0.17 · Browser fallback
+
+Source review · The portal maps several HTTPS failures to the same security error. Offer the existing default-browser launcher from that error screen using only the fixed official HTTPS URL. Leave certificate checks enabled and keep browser cookies and credentials separate from in-app sync. No browser activity imports records into Room.

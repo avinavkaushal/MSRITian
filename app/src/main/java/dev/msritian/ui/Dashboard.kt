@@ -1,13 +1,5 @@
 package dev.msritian.ui
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.draw.rotate
@@ -77,6 +69,9 @@ import dev.msritian.backup.BackupExportSummary
 import dev.msritian.backup.BackupRestoreSummary
 import dev.msritian.data.*
 import dev.msritian.export.PdfExportSummary
+import dev.msritian.portal.PillStage
+import dev.msritian.portal.RefreshHandle
+import dev.msritian.portal.PortalRefreshActivity
 import dev.msritian.portal.PortalSyncActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
@@ -220,12 +215,14 @@ fun Dashboard(
     var selected by rememberSaveable(active?.id, inArchive) { mutableStateOf(emptyList<String>()) }
     val selection = remember(selected, active?.id, inArchive) { ArchiveSelection(selected) { selected = it } }
     var confirming by remember(selection) { mutableStateOf(false) }
-    var restored by remember(active?.id, inArchive) { mutableStateOf<String?>(null) }
+    var restored by remember(active?.id) { mutableStateOf<String?>(null) }
+    val showRestored = restored != null && tab == Tab.PLANNER &&
+        plannerView != PlannerView.WEEK && selected.isEmpty()
     LaunchedEffect(archiveIds, state.loaded) {
         if (state.loaded) selected = selected.intersect(archiveIds.toSet()).toList()
     }
-    LaunchedEffect(restored) {
-        if (restored != null) {
+    LaunchedEffect(restored, showRestored) {
+        if (showRestored) {
             delay(2500)
             restored = null
         }
@@ -336,6 +333,7 @@ fun Dashboard(
     }
 
     val destination = when (tab) {
+        Tab.PLANNER -> if (inArchive) "archive" else null
         Tab.ACADEMICS -> state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
         Tab.PROFILE -> when {
             settingsOpen -> "settings"
@@ -344,12 +342,24 @@ fun Dashboard(
         }
         else -> null
     }
-    val pageTransition = key(tab, active?.id, state.account?.id) {
-        updateTransition(destination, label = "Dashboard page")
+    val pageMotion = key(tab, active?.id, state.account?.id) {
+        rememberPageMotion(
+            destination,
+            enabled = accountScreenMode == null,
+            intercept = if (inArchive && (selection.deleting || selected.isNotEmpty())) {
+                { if (!selection.deleting) selection.update(emptyList()) }
+            } else null,
+        ) {
+            when (tab) {
+                Tab.ACADEMICS -> selectedCourseId = null
+                Tab.PROFILE -> { settingsOpen = false; predictorOpen = false }
+                Tab.PLANNER -> plannerView = PlannerView.AGENDA
+                Tab.HOME -> Unit
+            }
+        }
     }
-    // Both pages are drawn during navigation. Protect every frame containing Profile.
-    val predictorOnly = destination == "predictor" && pageTransition.currentState == destination &&
-        !pageTransition.isRunning && !state.loadError
+    // Profile must be protected even while partially revealed behind the predictor.
+    val predictorOnly = destination == "predictor" && !pageMotion.parentVisible && !state.loadError
     val secureWindow = accountScreenMode != null || (tab == Tab.PROFILE && !predictorOnly)
     DisposableEffect(secureWindow) {
         onSecureWindowChanged(secureWindow)
@@ -403,7 +413,9 @@ fun Dashboard(
 
     val syncResources = androidx.compose.ui.platform.LocalResources.current
     val syncScope = rememberCoroutineScope()
-    var launchingSync by remember { mutableStateOf(false) }
+    var launchingSync by rememberSaveable { mutableStateOf(false) }
+    var refresh by model.refresh
+    val feedback = rememberActionHaptics()
     var cooldownToast by remember { mutableStateOf<Toast?>(null) }
     val syncLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
@@ -412,7 +424,12 @@ fun Dashboard(
         pullRefreshing = false
         showAccountSetup = false
         editingPortalAccount = false
-        if (result.resultCode == Activity.RESULT_OK) {
+        val handle = refresh
+        if (handle != null) {
+            if (result.resultCode == Activity.RESULT_OK) {
+                handle.completion.success(feedback) { handle.stage = PillStage.UPDATED }
+            } else refresh = null
+        } else if (result.resultCode == Activity.RESULT_OK) {
             timetableEditorRequest = null
             model.clearTimetableError()
             selectedCourseId = null
@@ -420,7 +437,7 @@ fun Dashboard(
         }
     }
 
-    fun launchPortalSync(accountId: String) {
+    fun launchPortalSync(accountId: String, inApp: Boolean = false) {
         if (launchingSync) return
         launchingSync = true
         syncScope.launch {
@@ -438,7 +455,10 @@ fun Dashboard(
                     return@launch
                 }
                 model.clearError()
-                syncLauncher.launch(Intent(context, PortalSyncActivity::class.java)
+                val target = if (inApp) PortalRefreshActivity::class.java else PortalSyncActivity::class.java
+                refresh = if (inApp) RefreshHandle() else null
+                syncLauncher.launch(Intent(context, target)
+                    .apply { refresh?.let { putExtras(android.os.Bundle().apply { putBinder(RefreshHandle.KEY, it) }) } }
                     .putExtra(PortalSyncActivity.EXTRA_DARK, dark))
                 launched = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
@@ -447,6 +467,7 @@ fun Dashboard(
                 Toast.makeText(context, R.string.sync_start_failed, Toast.LENGTH_SHORT).show()
             } finally {
                 if (!launched) {
+                    refresh = null
                     launchingSync = false
                     pullRefreshing = false
                 }
@@ -466,79 +487,22 @@ fun Dashboard(
             showAccountSetup = true
             return
         }
-        if (fromPull) pullRefreshing = true
-        launchPortalSync(account.id)
+        if (launchingSync) return
+        val inApp = state.lastSyncAt != null && active != null
+        pullRefreshing = fromPull && !inApp
+        launchPortalSync(account.id, inApp)
     }
 
     BackHandler(
         accountScreenMode == null &&
             tab != Tab.HOME &&
-            !(tab == Tab.ACADEMICS && selectedCourseId != null),
+            destination == null,
     ) {
         tab = Tab.HOME
     }
 
-    DashboardTheme(dark) {
-        if (confirming && inArchive && active != null && !archiveBusy) {
-            ArchiveConfirmation(selected.size, { confirming = false }) {
-                confirming = false
-                selection.deleting = true
-                val ids = selection.ids.toSet()
-                archiveScope.launch {
-                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-                        val duration = 180 + 40 * (ids.size - 1).coerceIn(0, 5)
-                        androidx.compose.animation.core.animate(0f, duration.toFloat(),
-                            animationSpec = androidx.compose.animation.core.tween(duration,
-                                easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f))) { time, _ ->
-                            selection.exitTime = time
-                        }
-                    }
-                    model.deletePlans(active.id, ids) { selection.update(emptyList()) }
-                }
-            }
-        }
-        if (!state.loaded || !state.accountLoaded) {
-            HomeSkeleton()
-            return@DashboardTheme
-        }
-
-        if (accountScreenMode != null) {
-            PortalAccountScreen(
-                mode = accountScreenMode,
-                dark = dark,
-                busy = busy,
-                initialAccount = state.account,
-                storeError = error,
-                onClearError = model::clearError,
-                onSubmit = { usn, dob, verification, launchSync ->
-                    model.configureAccount(usn, dob, verification) { saved ->
-                        if (launchSync) {
-                            launchPortalSync(saved.id)
-                        } else {
-                            editingPortalAccount = false
-                            showAccountSetup = false
-                        }
-                    }
-                },
-                onDismiss = when (accountScreenMode) {
-                    OnboardingMode.FRESH_INSTALL -> null
-                    OnboardingMode.SETUP -> {
-                        {
-                            model.clearError()
-                            showAccountSetup = false
-                        }
-                    }
-                    OnboardingMode.EDIT -> {
-                        {
-                            model.clearError()
-                            editingPortalAccount = false
-                        }
-                    }
-                },
-            )
-            return@DashboardTheme
-        }
-
+    @Composable
+    fun DashboardBody() {
         val backdrop = rememberGraphicsLayer()
         val editorRequest = timetableEditorRequest
         if (editorRequest != null && active != null) {
@@ -598,14 +562,14 @@ fun Dashboard(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
-                if (inArchive && selected.isEmpty()) restored?.let { id ->
+                if (showRestored) restored?.let { id ->
                     RestoredNotice(backdrop) {
                         restored = null
                         plannerView = PlannerView.AGENDA
                         focusedPlanId = id
                     }
                 }
-                if (tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
+                if (!showRestored && tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
                     PlannerGlassAddButton(backdrop, plannerView) {
                         if (plannerView == PlannerView.WEEK) {
                             model.clearTimetableError()
@@ -622,20 +586,20 @@ fun Dashboard(
                     ArchiveBar(backdrop, selection, archiveIds, archiveBusy) { confirming = true }
                 } else TabBar(tab, backdrop) { nextTab ->
                     model.clearError()
-                    if (nextTab == Tab.ACADEMICS && tab == Tab.ACADEMICS && selectedCourseId != null) {
-                        selectedCourseId = null
-                    }
-                    if (nextTab == Tab.PROFILE && tab == Tab.PROFILE) { settingsOpen = false; predictorOpen = false }
+                    // Leaving this tab disposes its animation scope. Honor an already committed pop.
+                    if (tab == Tab.ACADEMICS && nextTab != tab && pageMotion.closing) selectedCourseId = null
+                    if (nextTab == tab && tab != Tab.PLANNER && destination != null) pageMotion.back()
                     tab = nextTab
                 }
             },
         ) { insets ->
             val syncActionLabel = stringResource(R.string.academics_sync_action)
-            val pullEnabled = !state.loadError &&
+            val pullEnabled = !launchingSync && !state.loadError &&
                 state.account != null &&
                 tab == Tab.ACADEMICS
             @Composable
-            fun PageScrollBody(detail: CourseSnapshot?, showingPredictor: Boolean, showingSettings: Boolean) {
+            fun PageScrollBody(detail: CourseSnapshot?, showingPredictor: Boolean, showingSettings: Boolean, showingArchive: Boolean) {
+                val visiblePlannerView = if (inArchive && !showingArchive) PlannerView.AGENDA else plannerView
                 key(tab, detail?.course?.id, active?.id, state.account?.id, showingSettings, showingPredictor) {
                     val scroll = when {
                         tab == Tab.ACADEMICS && detail == null ->
@@ -648,7 +612,7 @@ fun Dashboard(
                         tab == Tab.ACADEMICS && detail == null -> Modifier.sectionSwipe { next ->
                             academicsSection = if (next) AcademicsSection.MARKS else AcademicsSection.COURSES
                         }
-                        tab == Tab.PLANNER && plannerView != PlannerView.ARCHIVE -> Modifier.sectionSwipe { next ->
+                        tab == Tab.PLANNER && visiblePlannerView != PlannerView.ARCHIVE -> Modifier.sectionSwipe { next ->
                             plannerView = if (next) PlannerView.WEEK else PlannerView.AGENDA
                         }
                         else -> Modifier
@@ -743,13 +707,13 @@ fun Dashboard(
                                     if (detail != null && academicsSection == AcademicsSection.MARKS) {
                                         MarksCourseDetailScreen(
                                             snapshot = detail,
-                                            onBack = { selectedCourseId = null },
+                                            onBack = pageMotion::back,
                                         )
                                     } else if (detail != null) {
                                         CourseDetailScreen(
                                             snapshot = detail.copy(course = detail.course.copy(threshold = attendanceTarget.toDouble())),
                                             today = currentDate,
-                                            onBack = { selectedCourseId = null },
+                                            onBack = pageMotion::back,
                                         )
                                     } else {
                                         if (active != null && semesterHistory.size > 1) {
@@ -780,7 +744,7 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.PLANNER -> {
-                                    if (active != null && semesterHistory.size > 1 && plannerView != PlannerView.ARCHIVE) {
+                                    if (active != null && semesterHistory.size > 1 && visiblePlannerView != PlannerView.ARCHIVE) {
                                         PreviousSemesterBanner(
                                             active = active,
                                             semesterHistory = semesterHistory,
@@ -792,7 +756,8 @@ fun Dashboard(
                                     PlannerScreen(
                                         selection = selection,
                                         planSaving = planSaving,
-                                        view = plannerView,
+                                        view = visiblePlannerView,
+                                        onArchiveBack = pageMotion::back,
                                         onViewChange = { plannerView = it },
                                         addingPlan = addingPlan,
                                         onAddHandled = { addingPlan = false },
@@ -811,7 +776,7 @@ fun Dashboard(
                                             model.clearTimetableError()
                                             timetableEditorRequest = it
                                         },
-                                        focusedPlanId = focusedPlanId,
+                                        focusedPlanId = if (inArchive && !showingArchive) null else focusedPlanId,
                                         onClearFocusedPlan = { focusedPlanId = null },
                                         onToggleReminders = ::handleToggleReminders,
                                         onOpenNotificationSettings = ::handleOpenNotificationSettings,
@@ -820,7 +785,7 @@ fun Dashboard(
                                 }
                                 Tab.PROFILE -> {
                                     if (showingPredictor) {
-                                        dev.msritian.credits.CreditsGpaPage(state.courses) { predictorOpen = false }
+                                        dev.msritian.credits.CreditsGpaPage(state.courses, pageMotion::back)
                                     } else ProfileScreen(
                                         onPredict = { predictorOpen = true },
                                         attendanceTarget = attendanceTarget,
@@ -835,10 +800,10 @@ fun Dashboard(
                                             dev.msritian.widget.HomeWidgetManager.refresh(context)
                                         },
                                         settingsOpen = showingSettings,
-                                        onSettingsChange = { settingsOpen = it },
+                                        onSettingsChange = { if (it) settingsOpen = true else pageMotion.back() },
                                         state = state,
                                         semesterHistory = semesterHistory,
-                                        busy = busy,
+                                        busy = busy || launchingSync,
                                         error = error,
                                         onAppearance = model::chooseAppearance,
                                         onToggleReminders = ::handleToggleReminders,
@@ -871,7 +836,9 @@ fun Dashboard(
                         drawLayer(backdrop)
                     },
                 ) {
-                    DashboardPageTransition(pageTransition) { page ->
+                    DashboardPageTransition(pageMotion) { isDetail ->
+                        val page = if (isDetail) destination else null
+                        val showingArchive = inArchive && isDetail
                         val showingPredictor = tab == Tab.PROFILE && page == "predictor"
                         val showingSettings = tab == Tab.PROFILE && page == "settings"
                         val detail = if (tab == Tab.ACADEMICS && page != null) {
@@ -905,41 +872,87 @@ fun Dashboard(
                                     )
                                 },
                             ) {
-                                PageScrollBody(detail, showingPredictor, showingSettings)
+                                PageScrollBody(detail, showingPredictor, showingSettings, showingArchive)
                             }
                         } else {
                             Box(Modifier.fillMaxSize()) {
-                                PageScrollBody(detail, showingPredictor, showingSettings)
+                                PageScrollBody(detail, showingPredictor, showingSettings, showingArchive)
                             }
                         }
                     }
                 }
             }
         }
+        val handle = refresh
+        val stage = handle?.stage
+        BackHandler(handle != null && launchingSync) { handle?.cancel?.invoke() }
+        SyncPill(stage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
+            if (refresh === handle) refresh = null
+        }
     }
-}
 
-// Keep the incoming and outgoing pages alive at their own scroll offsets.
-// The detail remains above the parent on both push and pop.
-@Composable
-private fun DashboardPageTransition(transition: Transition<String?>, content: @Composable (String?) -> Unit) {
-    transition.AnimatedContent(
-        modifier = Modifier.fillMaxSize().clipToBounds(),
-        transitionSpec = {
-            val push = targetState != null
-            val motion = tween<androidx.compose.ui.unit.IntOffset>(
-                durationMillis = if (push) 350 else 310,
-                easing = CubicBezierEasing(.22f, .78f, .22f, 1f),
+    DashboardTheme(dark) {
+        if (confirming && inArchive && active != null && !archiveBusy) {
+            ArchiveConfirmation(selected.size, { confirming = false }) {
+                confirming = false
+                selection.deleting = true
+                val ids = selection.ids.toSet()
+                archiveScope.launch {
+                    if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        val duration = 180 + 40 * (ids.size - 1).coerceIn(0, 5)
+                        androidx.compose.animation.core.animate(0f, duration.toFloat(),
+                            animationSpec = androidx.compose.animation.core.tween(duration,
+                                easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f))) { time, _ ->
+                            selection.exitTime = time
+                        }
+                    }
+                    model.deletePlans(active.id, ids) { selection.update(emptyList()) }
+                }
+            }
+        }
+        if (!state.loaded || !state.accountLoaded) {
+            HomeSkeleton()
+            return@DashboardTheme
+        }
+
+        @Composable
+        fun AccountPage(mode: OnboardingMode, dismiss: (() -> Unit)?) {
+            PortalAccountScreen(
+                mode = mode,
+                dark = dark,
+                busy = busy,
+                initialAccount = state.account,
+                storeError = error,
+                onClearError = model::clearError,
+                onSubmit = { usn, dob, verification, launchSync ->
+                    model.configureAccount(usn, dob, verification) { saved ->
+                        if (launchSync) {
+                            launchPortalSync(saved.id)
+                        } else {
+                            editingPortalAccount = false
+                            showAccountSetup = false
+                        }
+                    }
+                },
+                onDismiss = dismiss,
             )
-            val enter = slideInHorizontally(motion) { if (push) it else -it / 4 }
-            val exit = slideOutHorizontally(motion) { if (push) -it / 4 else it }
-            (enter togetherWith exit).apply { targetContentZIndex = if (push) 1f else 0f }
-                .using(null)
-        },
-    ) { page ->
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            .testTag(if (page == null) "dashboard_parent" else "dashboard_detail")) {
-            content(page)
+        }
+        if (accountScreenMode == OnboardingMode.FRESH_INSTALL) {
+            AccountPage(accountScreenMode, null)
+            return@DashboardTheme
+        }
+        val accountMotion = rememberPageMotion(
+            accountScreenMode,
+            intercept = if (busy) { {} } else null,
+        ) {
+            model.clearError()
+            if (accountScreenMode == OnboardingMode.EDIT) editingPortalAccount = false
+            else showAccountSetup = false
+        }
+
+        DashboardPageTransition(accountMotion, tagPages = false) { isAccount ->
+            if (isAccount && accountScreenMode != null) AccountPage(accountScreenMode, accountMotion::back)
+            else DashboardBody()
         }
     }
 }
@@ -997,7 +1010,6 @@ private fun ProfileScreen(
         )
     }
 
-    BackHandler(enabled = settingsOpen) { onSettingsChange(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (settingsOpen) {
             IconButton(onClick = { onSettingsChange(false) },

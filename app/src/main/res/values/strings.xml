@@ -92,7 +92,8 @@
     <string name="portal_recover_blocked_window">Pop-ups and extra tabs are blocked during sync. Tap Restart session to return to the portal. Saved records are unchanged.</string>
     <string name="portal_recover_blocked_download">File downloads are blocked during sync. Tap Restart session to return to the portal. Saved records are unchanged.</string>
     <string name="portal_recover_load_error">Check your internet connection and verify parents.msrit.edu is reachable, then tap Try again. Saved records are unchanged.</string>
-    <string name="portal_recover_security_error">Could not establish a trusted HTTPS connection to the portal. Check your device date and time or network, or open parents.msrit.edu in your browser. Saved records are unchanged.</string>
+    <string name="portal_recover_security_error">Check your date, time and network. You can open parents.msrit.edu separately in your browser. If the security warning persists, do not sign in. Browser activity won’t sync to the app. Your saved records are unchanged.</string>
+    <string name="portal_continue_browser">Continue in browser</string>
     <string name="portal_recover_offline">Turn off airplane mode or connect to Wi-Fi or mobile data, then tap Try again. Saved records are unchanged.</string>
     <string name="portal_recover_page_stopped">The portal page stopped before finishing. Check your connection and tap Try again. Saved records are unchanged.</string>
     <string name="portal_recover_session_crashed">Android closed the private browser session. Tap Restart session to start a new sign-in. Saved records are unchanged.</string>
@@ -186,4 +187,9 @@
     <string name="portal_entry_close">Close</string>
     <string name="sync_cooldown">Sync is available every 5 minutes. Try again in %1$d:%2$02d.</string>
     <string name="sync_start_failed">Couldn’t start sync. Try again.</string>
+    <string name="sync_pill_signing_in">Signing in…</string>
+    <string name="sync_pill_fetching">Fetching your data…</string>
+    <string name="sync_pill_cie">Fetching CIE…</string>
+    <string name="sync_pill_saving">Wrapping up…</string>
+    <string name="sync_pill_updated">Updated</string>
 </resources>

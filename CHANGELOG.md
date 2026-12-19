@@ -1,5 +1,21 @@
 # Changes
 
+## 1.0.17 · Portal browser fallback
+
+- Choose Continue in browser when the app cannot verify the portal’s HTTPS connection. The browser opens the official portal separately. Browser activity does not import data into MSRITian.
+- Updated the on-device security code confidence threshold to 0.90 while retaining agreement across both models and both image views.
+- Predictive Back now dismisses detail pages to the right from either edge.
+
+## 1.0.16 · Predictive Back and Planner
+
+- Preview the previous page during Back on course details, Marks, Archive, Settings, Credits & GPA, and account editing or setup. Cancel the gesture to stay on the page. Material sheets use Android's predictive Back support.
+- Swipe to edit a to-do without waiting for the row to spring back. Completion and unarchive actions carry through when you switch tabs or leave the app during the animation.
+
+## 1.0.15 · In-app sync
+
+- After the first successful sync, refresh from the current page and follow progress in a floating glass pill. Back cancels before saving. When verification or recovery needs attention, the full portal screen opens.
+- Updated appears after a successful save with a strong confirmation on supported devices. This uses Android’s VIBRATE permission. Failures and cancellations use separate feedback.
+
 ## 1.0.14 · Planner and predictions
 
 - Academics attendance advice follows the Profile target, with custom percentages from 50 to 100. The glass slider thumb is transparent.
