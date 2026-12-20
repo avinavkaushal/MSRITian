@@ -29,10 +29,10 @@ class QuickTourTest {
         assertFalse(computeAttendanceTargetStats(17, 20, 92.0)!!.meetsTarget)
     }
 
-    @Test fun academicAndPlannerDemosWaitForNext() {
+    @Test fun tourWaitsForExplicitNavigation() {
         assertEquals("HOME ATTENDANCE MARKS GPA ADD SWIPE ARCHIVE BELL PROFILE WIDGET PDF",
             QuickTourStep.entries.joinToString(" ") { it.name })
-        assertEquals(listOf(QuickTourStep.WIDGET), QuickTourStep.entries.filter { it.automatic })
+        assertTrue(QuickTourStep.entries.none { it.automatic })
     }
 }
 

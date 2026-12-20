@@ -1,8 +1,8 @@
 # Portal feasibility and decision log
 
-## Current decision · 1.0.17
+## Current decision · 1.0.19
 
-**Source review.** Student-initiated Android sync uses private GeckoView. Normal semester reads are sequential again as of 1.0.15. The earlier paired timing trial did not establish the cause of later connection failures. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
+**Source review.** Manual and foreground Android sync use private GeckoView. The two daily foreground windows start at midnight and noon IST. Normal semester reads are sequential again as of 1.0.15. The earlier paired timing trial did not establish the cause of later connection failures. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
 
 **Participant report.** The owner reported a complete Android semester import. This does not establish institutional endorsement or iPhone compatibility.
 
@@ -574,3 +574,25 @@ Source review · The overlay now measures and places a guide only when its targe
 ### 1.0.18 · Credits & GPA light theme
 
 Participant report · Blue light extended below the card. Source review found an explicit 12 dp accent-colored shadow in both themes. Light mode now has zero external elevation on this card. The dark shadow, border and interior highlights remain unchanged.
+
+### 1.0.19 local follow-ups · 20 December 2026
+
+**Documentation review.** No independently documented approval was found for a verification-preserving automatic refresh on foreground entry. The initial follow-up therefore left sync student-initiated.
+
+**Device observation.** On a Samsung SM-A528B running Android 14, 11 synthetic instrumentation tests passed across Quick Tour, Credits & GPA, Marks and Courses in a separate debug package without Internet permission. This run did not exercise live refresh or open GitHub.
+
+**Owner decision.** The owner subsequently superseded the earlier restriction and requested foreground use of the existing Sync action in two daily windows beginning at midnight and noon IST. The existing verification and cooldown still apply. A successful manual sync satisfies the window. A separate per-account DataStore marker consumes the automatic attempt before dispatch, including failure or interruption. This change does not establish institutional approval.
+
+**Offline and device evidence.** Five fake-clock tests with temporary DataStore files passed, including simultaneous opens and reopening after interruption. The SM-A528B accepted the signed local 1.0.19 update from `app/build/outputs/apk/release/app-release.apk` in place. Installed SHA-256 matched `8f71c516dc27ed65710588800551f75b7240907a718698d3af0e2785d6b0dace`. The archived verified build remains separate. No live foreground sync was exercised.
+
+### Marks calculator preferences · 1.0.19 local update
+
+**Decision.** A published T3 zero alone cannot establish whether the course uses T3. Automatic uses three tests when a supported course reports a positive T3 score, a positive maximum or a class average. Otherwise it uses two where applicable. This is a calculator default, not a conclusion about the course. Published zeros remain visible. Profile overrides apply only to supported methods. Lab totals still use their component maxima internally.
+
+**Device observation.** The SM-A528B passed the isolated offline Marks test with synthetic courses. Best 2 of 3 persisted through an activity and database reopen, the published 0/30 remained visible, and the lab retained its 31/40 total without a Sum option.
+
+### Per-course methods · local 1.0.19
+
+**Decision and device observation.** A calculator method selected explicitly stays with the profile, semester and course until Reset restores the current Profile preference. The isolated SM-A528B test used two synthetic courses and verified independent selections after reopening, a changed Profile preference and resetting one course without losing the other selection.
+
+**Participant report.** The owner reported that portal advisors permitted syncing despite an expired or invalid certificate. The certificate condition was not independently checked. The app still requires valid server authentication before sync.

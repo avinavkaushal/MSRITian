@@ -57,7 +57,6 @@ private val activeProfile = stringPreferencesKey("active_profile")
 private val theme = stringPreferencesKey("theme")
 private val lastDemoSync = longPreferencesKey("last_demo_sync")
 private val onboardingDismissedKey = booleanPreferencesKey("onboarding_dismissed")
-private fun lastPortalSyncKey(accountId: String) = longPreferencesKey("last_portal_sync_$accountId")
 data class DemoSyncState(val connected: Boolean = false, val reading: Boolean = false,
     val message: String = "", val committing: Boolean = false)
 
@@ -346,6 +345,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
 
     private val store = PortalSyncEnvironment.preferences(application)
     private val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+    internal suspend fun claimForegroundSync(accountId: String, window: Long, lastSuccess: Long) =
+        ForegroundSyncWindow.claim(store, accountId, window, PortalSyncEnvironment.clock(), lastSuccess)
+
     // Only a successful portal save starts the timer. Ignore imported course timestamps.
     internal suspend fun remainingSyncWait(accountId: String): Int {
         val last = store.data.first()[lastPortalSyncKey(accountId)]

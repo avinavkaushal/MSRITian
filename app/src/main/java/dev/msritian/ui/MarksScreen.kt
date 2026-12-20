@@ -67,7 +67,6 @@ import dev.msritian.data.evaluateMarksTarget
 import dev.msritian.data.marksTargetPresets
 import dev.msritian.data.parseMarksNumber
 import dev.msritian.data.scenarioMaxScore
-import dev.msritian.data.singleTestLab
 import dev.msritian.data.usesThreeTests
 import kotlin.math.abs
 
@@ -247,6 +246,9 @@ private fun FinalCieCircularGauge(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarksCourseDetailScreen(
+    preferredMethod: MarksScenario?,
+    courseMethod: MarksScenario?,
+    onCourseMethod: (MarksScenario?) -> Unit,
     snapshot: CourseSnapshot,
     onBack: () -> Unit,
 ) {
@@ -254,17 +256,11 @@ internal fun MarksCourseDetailScreen(
     val course = snapshot.course
 
     val scenarios = remember(snapshot.assessments) { availableMarksScenarios(snapshot.assessments) }
-    val isSingleTestLab = remember(snapshot.assessments) { singleTestLab(snapshot.assessments) != null }
-    val initialScenario = remember(snapshot.assessments) { defaultMarksScenario(snapshot.assessments) }
-
-    var selectedScenario by rememberSaveable(course.id) { mutableStateOf(initialScenario) }
-    val effectiveScenario = if (selectedScenario in scenarios) selectedScenario else initialScenario
-    LaunchedEffect(effectiveScenario) {
-        if (selectedScenario != effectiveScenario) {
-            selectedScenario = effectiveScenario
-        }
+    val initialScenario = remember(snapshot.assessments, preferredMethod) {
+        defaultMarksScenario(snapshot.assessments, preferredMethod)
     }
 
+    val effectiveScenario = courseMethod?.takeIf { it in scenarios } ?: initialScenario
     val includeCie3 = effectiveScenario.usesThreeTests()
     val visibleComponents = remember(snapshot.assessments, includeCie3) {
         applicableMarksComponents(snapshot.assessments, includeCie3 = includeCie3)
@@ -328,7 +324,7 @@ internal fun MarksCourseDetailScreen(
     val hasActiveEstimateInput = estimateInputs.any { (id, value) ->
         value.isNotBlank() && calculatorSlots.any { it.id == id && !it.isLocked && it.effectiveMax != null }
     }
-    val isModified = effectiveScenario != initialScenario ||
+    val isModified = courseMethod != null ||
         targetCustomized ||
         hasActiveEstimateInput || pendingZeroIds.isNotEmpty()
 
@@ -430,7 +426,6 @@ internal fun MarksCourseDetailScreen(
     MarksTargetCalculatorCard(
         courseMaxCie = course.maxCie,
         scenarios = scenarios,
-        isSingleTestLab = isSingleTestLab,
         selectedScenario = effectiveScenario,
         slots = calculatorSlots,
         scenarioMax = scenarioMax,
@@ -438,9 +433,7 @@ internal fun MarksCourseDetailScreen(
         estimateInputs = estimateInputs,
         evaluation = evaluation,
         isModified = isModified,
-        onScenarioSelect = { scenario ->
-            selectedScenario = scenario
-        },
+        onScenarioSelect = onCourseMethod,
         onTargetChange = { value, customized ->
             targetInput = value
             targetCustomized = customized
@@ -457,7 +450,7 @@ internal fun MarksCourseDetailScreen(
             }
         },
         onReset = {
-            selectedScenario = initialScenario
+            onCourseMethod(null)
             val resetMax = scenarioMaxScore(
                 buildMarksCalculatorSlots(snapshot, initialScenario),
                 initialScenario,
@@ -591,15 +584,10 @@ internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
                 )
             }
         }
-        if (isModified) {
-            TertiaryButton(
-                onClick = onReset,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                modifier = Modifier.testTag("marks_calc_reset"),
-            ) {
-                Text("Reset")
-            }
-        }
+        SliderResetAction(
+            isModified, "Reset", Modifier.testTag("marks_calc_reset"),
+            onClick = onReset,
+        )
     }
 }
 
@@ -608,7 +596,6 @@ internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
 private fun MarksTargetCalculatorCard(
     courseMaxCie: Double?,
     scenarios: List<MarksScenario>,
-    isSingleTestLab: Boolean,
     selectedScenario: MarksScenario,
     slots: List<MarksCalculatorSlot>,
     scenarioMax: Double,
@@ -633,10 +620,7 @@ private fun MarksTargetCalculatorCard(
     ) {
         MarksCalculatorHeader(isModified, onReset)
 
-        if (!isSingleTestLab && scenarios.size == 1 && slots.isNotEmpty()) {
-            Text("Direct sum", style = MsritianTheme.typography.caption, color = colors.muted)
-        }
-        if (scenarios.size > 1) {
+        if (scenarios.singleOrNull() != MarksScenario.DIRECT_SUM) {
             FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()

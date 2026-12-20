@@ -45,6 +45,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
@@ -932,5 +934,24 @@ internal fun TagBadge(
             style = MsritianTheme.typography.captionMedium,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
         )
+    }
+}
+
+// Keep the same FlowRow wrap point even when the action is absent.
+@Composable
+internal fun SliderResetAction(visible: Boolean, label: String, modifier: Modifier, onClick: () -> Unit) {
+    val padding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+    Box {
+        Text(
+            label,
+            modifier = Modifier.clearAndSetSemantics { }
+                .defaultMinSize(minWidth = 58.dp, minHeight = MsritianButtonDefaults.MinTouchHeight)
+                .padding(padding),
+            style = MaterialTheme.typography.labelLarge,
+            color = androidx.compose.ui.graphics.Color.Transparent,
+        )
+        if (visible) TertiaryButton(onClick = onClick, modifier = modifier, contentPadding = padding) {
+            Text(label)
+        }
     }
 }

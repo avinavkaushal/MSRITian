@@ -171,12 +171,11 @@ internal fun hasCie3EvidenceForItem(assessment: Assessment): Boolean {
             (assessment.maximum != null || assessment.average != null))
 }
 
-/**
- * Returns whether CIE3 has actual published scores or explicit applicability metadata.
- * When false, courses default to the two-test view ("old default 2").
- */
-fun hasCie3Evidence(assessments: List<Assessment>): Boolean =
-    assessments.any(::hasCie3EvidenceForItem)
+// Keep published zeros visible, but never infer applicability from a zero alone.
+fun hasCie3Evidence(assessments: List<Assessment>): Boolean = assessments.any {
+    hasCie3EvidenceForItem(it) &&
+        ((it.marks ?: 0.0) > 0 || (it.maximum ?: 0.0) > 0 || it.average != null)
+}
 
 fun hasTestComponents(assessments: List<Assessment>): Boolean = assessments.any { assessment ->
     assessment.publication != Publication.INAPPLICABLE &&
@@ -228,19 +227,24 @@ fun availableMarksScenarios(assessments: List<Assessment>): List<MarksScenario> 
     val test3Inapplicable = isRoleExplicitlyInapplicable(assessments, MarksComponentRole.TEST_3)
     if (test2Inapplicable) return listOf(MarksScenario.DIRECT_SUM)
     return if (test3Inapplicable) {
-        listOf(MarksScenario.AVG_2_TESTS, MarksScenario.DIRECT_SUM)
+        listOf(MarksScenario.AVG_2_TESTS)
     } else {
-        listOf(
-            MarksScenario.AVG_2_TESTS,
-            MarksScenario.AVG_3_TESTS,
-            MarksScenario.BEST_2_OF_3,
-            MarksScenario.DIRECT_SUM,
-        )
+        marksMethodChoices
     }
 }
 
-fun defaultMarksScenario(assessments: List<Assessment>): MarksScenario {
+val marksMethodChoices = listOf(
+    MarksScenario.AVG_2_TESTS,
+    MarksScenario.AVG_3_TESTS,
+    MarksScenario.BEST_2_OF_3,
+)
+
+fun defaultMarksScenario(
+    assessments: List<Assessment>,
+    preferred: MarksScenario? = null,
+): MarksScenario {
     val available = availableMarksScenarios(assessments)
+    if (preferred != null && preferred in available) return preferred
     return when {
         MarksScenario.AVG_3_TESTS in available && hasCie3Evidence(assessments) -> MarksScenario.AVG_3_TESTS
         MarksScenario.AVG_2_TESTS in available -> MarksScenario.AVG_2_TESTS

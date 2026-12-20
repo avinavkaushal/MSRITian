@@ -166,6 +166,7 @@ class QuickTourUiTest {
             for (step in QuickTourStep.entries.drop(1)) {
                 check(await(step.title) { it.isHeading }.isHeading)
                 await(step.cue)
+                if (step == QuickTourStep.WIDGET) check(!step.automatic)
                 if (step.automatic && android.animation.ValueAnimator.areAnimatorsEnabled() &&
                     !app.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled
                 ) {
@@ -184,7 +185,7 @@ class QuickTourUiTest {
                 }
             }
             click("Done")
-            await("Academic alerts", scroll = true)
+            await("Today", scroll = true)
             assertEquals(originalPreferences, prefs.all)
             assertEquals(courses, runBlocking { repo.courses(profile.id).first() })
             assertEquals(tasks, runBlocking { repo.plans(profile.id).first() })

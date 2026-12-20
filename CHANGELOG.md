@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0.19 · Android 11 support and course preferences
+
+- MSRITian now supports **Android 11 and newer on ARM64**. This update also fixes widget compatibility and browser selection on older Android versions.
+- Choose a default Marks method in **Profile → Preferences → Marks calculator**. Automatic uses course data to choose between two and three tests. A zero alone keeps the two-test default. Select a method in a course to save an override. Reset restores the current Profile preference.
+- After your first successful sync, opening the app can trigger one foreground sync per window, starting at **midnight and noon IST**. A successful manual sync counts. Failed, interrupted or cooldown-blocked automatic attempts won’t retry in the same window. Certificate and verification checks remain in place.
+- Marks and Attendance controls stay in place when Reset appears. Credits & GPA shows each course code, name and CIE score on separate lines.
+- The Widgets tour step waits for Next. Finishing the tour returns to Home. Send feedback opens a blank GitHub issue.
+
 ## 1.0.18 · Quick Tour and Academics
 
 - Replay the Quick Tour from Settings. Follow the academic calculators and Planner gestures at your own pace using sample data.

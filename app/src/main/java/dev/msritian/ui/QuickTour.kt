@@ -44,7 +44,7 @@ internal enum class QuickTourStep(val title: String, val cue: String, val automa
     ARCHIVE("Archive", "Find completed tasks here."),
     BELL("Planner notifications", "Choose whether to get deadline reminders."),
     PROFILE("Preferences", "Choose your lab batch and attendance target."),
-    WIDGET("Widgets", "Preview a timetable or to-do widget.", true),
+    WIDGET("Widgets", "Preview a timetable or to-do widget."),
     PDF("PDF export", "Choose what to include in your semester report."),
 }
 

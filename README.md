@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img alt="Android 14 or newer" src="https://img.shields.io/badge/Android-14%2B-207A55?style=flat-square">
+  <img alt="Android 11 or newer" src="https://img.shields.io/badge/Android-11%2B-207A55?style=flat-square">
   <img alt="ARM64 only" src="https://img.shields.io/badge/ABI-arm64--v8a-36587D?style=flat-square">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-7F52FF?style=flat-square">
   <img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack_Compose-315CB5?style=flat-square">
@@ -28,7 +28,7 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 | --- | --- |
 | **Home** | Check overall attendance and upcoming deadlines. Pick a calendar date and tap a class to adjust or cancel it for that day. |
 | **Academics → Attendance** | Filter courses below your attendance target. Open a course to review sessions and see how attending or missing classes affects your percentage. |
-| **Academics → Marks** | Open a course to review Continuous Internal Evaluation (CIE) scores and try estimates for pending assessments. Published marks stay locked. |
+| **Academics → Marks** | Open a course to review Continuous Internal Evaluation (CIE) scores and try estimates for pending assessments. Published marks stay locked. Choose the default method under **Profile → Preferences → Marks calculator**. Choosing a method in a course saves it for that course until Reset restores the current Profile preference. |
 | **Planner → To-do** | Tap **Add To-do** to create a task. Use the bell to manage notifications or open the archive to review past items. |
 | **Planner → Week** | View the full timetable across all lab batches. Use **Add class** to add a recurring class. |
 | **Profile** | Check the last sync time, set your attendance target, and choose your lab batch. Tap the eye icon to reveal published GPA records. |
@@ -42,6 +42,8 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 4. If **Confirm your semester** appears, check the semester on your portal timetable, select the matching number, and tap the save button showing that semester. Once the import succeeds, the app returns to **Home**.
 
 ### Refresh your records
+
+After your first successful sync, the first eligible foreground open in each half of the day triggers Sync. The windows begin at midnight and noon India time. A successful manual sync counts for that window. A failed, interrupted or cooldown-blocked automatic attempt won’t retry until the next window. Verification prompts still apply.
 
 Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics** course or marks list. After a successful sync, wait five minutes before refreshing the same account. If a refresh fails, your previously saved records remain available.
 
@@ -64,7 +66,7 @@ Open **Profile → Settings** to edit your login or manage **To-do notifications
 
 ## Build and install
 
-The app requires **Android 14 or newer (API 34+)** and an **ARM64** device or emulator.
+The app requires **Android 11 or newer (API 30+)** and an **ARM64** device or emulator.
 
 Open the repository in Android Studio and install Android SDK Platform **37.2** through SDK Manager. Use Android Studio’s bundled JDK for Gradle. For command-line builds, point `JAVA_HOME` at that JDK and set `ANDROID_HOME` to your SDK directory.
 

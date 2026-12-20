@@ -925,15 +925,10 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 style = MsritianTheme.typography.headline,
                 color = colors.text,
             )
-            if (isGoalCustomized) {
-                TertiaryButton(
-                    onClick = { storedGoal = officialThreshold },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("goal_reset_button"),
-                ) {
-                    Text("Use default ${number(officialThreshold)}%")
-                }
-            }
+            SliderResetAction(
+                isGoalCustomized, "Use default ${number(officialThreshold)}%", Modifier.testTag("goal_reset_button"),
+                onClick = { storedGoal = officialThreshold },
+            )
         }
 
         when (baseline.mode) {

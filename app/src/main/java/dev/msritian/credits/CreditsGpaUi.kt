@@ -30,7 +30,7 @@ import dev.msritian.R
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.GroupedListCard
-import dev.msritian.ui.GroupedRow
+import androidx.compose.ui.text.font.FontWeight
 import dev.msritian.ui.HairlineDivider
 import dev.msritian.ui.MsritianTheme
 import dev.msritian.ui.TertiaryButton
@@ -173,15 +173,20 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
             DisposableEffect(roster) { onDispose { save() } }
             val see = exam(i)
             val cie = course.finalCie?.let(::formatCreditValue) ?: "—"
-            val label = predictions[i].grade?.let {
-                if (blocks[i] != null) "Manual · ${it.letter}" else "SEE ${formatCreditValue(see)} · ${it.letter}"
-            }
+            val maximum = course.maxCie?.let(::formatCreditValue) ?: "—"
             GroupedListCard {
-                GroupedRow(
-                    title = course.name,
-                    subtitle = "${course.code} · CIE $cie" + (label?.let { " · $it" } ?: ""),
-                    trailing = { if (preview == null) key(course.id) { CreditPicker(row, codes) } else Text("4 cr") },
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(course.code, style = type.caption, color = colors.muted)
+                        Text(course.name, style = type.headline)
+                        Text("CIE $cie / $maximum", style = type.body, fontWeight = FontWeight.SemiBold)
+                    }
+                    if (preview == null) key(course.id) { CreditPicker(row, codes) } else Text("4 cr")
+                }
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
                     val block = blocks[i]
                     if (block != null) {
@@ -247,7 +252,6 @@ private fun ExamSlider(cie: Double, see: Double, finish: () -> Unit, onChange: (
             modifier = Modifier.semantics { contentDescription = "Semester end marks"; stateDescription = summary },
         )
     }
-    Text("Minimum SEE for each grade · pass mark 17.5", style = type.caption, color = colors.muted)
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.forEach { target ->
             val need = target.requiredSee(cie)

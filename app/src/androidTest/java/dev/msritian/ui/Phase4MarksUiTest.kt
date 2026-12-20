@@ -296,6 +296,10 @@ class Phase4MarksUiTest {
         }
         val initialSaved = runBlocking { repo.courses(profileId).first() }
 
+        val display = app.getSharedPreferences("home_display", android.content.Context.MODE_PRIVATE)
+        val keys = listOf("marks_method", "marks_method_$cs401Id", "marks_method_$cs402Id")
+        val previous = keys.associateWith { display.getString(it, null) }
+        display.edit().apply { keys.forEach { remove(it) } }.commit()
         var activity = launch()
         try {
             awaitLabel("Welcome back")
@@ -368,6 +372,7 @@ class Phase4MarksUiTest {
             // Calculator defaults to Avg 2 tests and 40/50 target; both CIE 2 & Assignment 2 open -> 21 combined points
             awaitLabel("Target calculator")
             awaitLabel("Avg 2 tests")
+            assertNoLabel("Sum")
             awaitLabel("Need 21 points combined.")
 
             // Enter hypothetical 9/10 in Assignment 2 (editable index 2: 0=target, 1=CIE2, 2=Assignment2)
@@ -386,6 +391,9 @@ class Phase4MarksUiTest {
             // Reset restores defaults and closes cleanly
             click("Reset")
             awaitLabel("Need 21 points combined.")
+            // Deliberately pin the current default before changing Profile.
+            click("Avg 2 tests")
+            awaitLabel("Reset")
             click("Marks")
             awaitLabel("Final CIE by subject")
 
@@ -399,6 +407,8 @@ class Phase4MarksUiTest {
             awaitLabel("Max 35.67/50 counting zero.")
             click("Best 2 of 3")
             awaitLabel("Target met at 44/50 counting zero.")
+            click("Avg 3 tests")
+            awaitLabel("Max 35.67/50 counting zero.")
             click("Marks")
             awaitLabel("Final CIE by subject")
 
@@ -409,9 +419,18 @@ class Phase4MarksUiTest {
             awaitLabel("Lab Test")
             awaitLabel("Viva")
             awaitLabel("Unavailable")
-            awaitLabelContaining("Direct sum")
+            awaitLabel("Target calculator")
+            assertNoLabelContaining("Direct sum")
+            assertNoLabel("Sum")
             click("Marks")
             awaitLabel("Final CIE by subject")
+
+            click("Profile")
+            click("Marks calculator")
+            awaitLabel("Marks target calculator")
+            assertNoLabel("Sum")
+            click("Best 2 of 3")
+            awaitLabel("Best 2 of 3")
 
             // Verify zero mutation to Room and offline reopen
             assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
@@ -426,7 +445,22 @@ class Phase4MarksUiTest {
             awaitLabel("47 / 50")
             awaitLabel("31 / 40")
             awaitLabel("0 / 20")
+            click("Synthetic Compilers")
+            awaitLabel("Max 35.67/50 counting zero.")
+            click("Reset")
+            awaitLabel("Target met at 44/50 counting zero.")
+            assertEquals(null, display.getString("marks_method_$cs402Id", null))
+            assertNoLabel("Sum")
+            click("Marks")
+            click("Synthetic Operating Systems")
+            awaitLabel("Need 21 points combined.")
+            awaitLabel("Reset")
+            assertEquals("AVG_2_TESTS", display.getString("marks_method_$cs401Id", null))
+            click("Marks")
+            click("Synthetic Compilers")
+            awaitLabel("Target met at 44/50 counting zero.")
         } finally {
+            display.edit().apply { previous.forEach { (key, value) -> putString(key, value) } }.commit()
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
             store.forget()

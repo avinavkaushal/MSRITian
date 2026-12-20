@@ -52,6 +52,34 @@ class Phase4MarksCalculationsTest {
     }
 
     @Test
+    fun zeroAloneDoesNotSelectThreeTestsOrDisappear() {
+        val two = listOf(assessment("t1", "T1"), assessment("t2", "T2"))
+        val zero = assessment("t3", "T3", publication = Publication.PUBLISHED, marks = 0.0)
+        assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(two + zero))
+        assertEquals(zero, applicableMarksComponents(two + zero, false).last().assessment)
+        for (third in listOf(zero.copy(marks = 9.0), zero.copy(maximum = 30.0),
+            zero.copy(average = 12.0), assessment("t3", "T3", average = 14.0))) {
+            assertEquals(MarksScenario.AVG_3_TESTS, defaultMarksScenario(two + third))
+        }
+    }
+
+    @Test
+    fun preferencesOnlyOverrideSupportedCourses() {
+        val two = listOf(assessment("t1", "T1"), assessment("t2", "T2"))
+        val three = two + assessment("t3", "T3", maximum = 30.0)
+        val restricted = two + assessment("t3", "T3", publication = Publication.INAPPLICABLE)
+        val lab = listOf(assessment("t1", "T1", maximum = 30.0), assessment("a1", "A1", maximum = 20.0))
+        assertEquals(3, marksMethodChoices.size)
+        assertFalse(MarksScenario.DIRECT_SUM in availableMarksScenarios(three))
+        for (method in marksMethodChoices) {
+            assertEquals(method, defaultMarksScenario(two, method))
+            assertEquals(method, defaultMarksScenario(three, method))
+            assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(restricted, method))
+            assertEquals(MarksScenario.DIRECT_SUM, defaultMarksScenario(lab, method))
+        }
+    }
+
+    @Test
     fun importedZeroCanBeOpenedAndRestoredWithoutChangingTheCourse() {
         val source = snapshot(finalCie = 31.0, maxCie = 40.0, assessments = listOf(
             assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 22.0, maximum = 30.0),
@@ -435,7 +463,7 @@ class Phase4MarksCalculationsTest {
             ),
         )
         assertEquals(
-            listOf(MarksScenario.AVG_2_TESTS, MarksScenario.DIRECT_SUM),
+            listOf(MarksScenario.AVG_2_TESTS),
             availableMarksScenarios(twoTestOnly.assessments),
         )
         assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(twoTestOnly.assessments))

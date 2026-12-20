@@ -539,3 +539,9 @@ Final checks · Both updated tour tests passed on the isolated phone installatio
 ### 1.0.18 (48) · Credits & GPA light card
 
 The compact signed update path is `app/build/verified/1.0.18/MSRITian-v1.0.18-light-card.apk`. Verification for this visual change uses local checks only. ADB is reserved for the requested in-place upgrade and installed APK comparison.
+
+### Course method overrides · local 1.0.19
+
+The isolated Samsung test uses `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` built with the offline manifest and application ID suffix `.offlineui19`. Confirm the separate package, instrumentation target and absence of INTERNET before use. The regular signed local update uses `app/build/outputs/apk/release/app-release.apk`.
+
+The signed 1.0.19 release APK installed on the Galaxy A52s has SHA-256 `6d6da170f6b22998a7d196f230c8f654136787422e66870f8ffeabd3b17a9c23`. The isolated Marks test passed after the course override changes. The release build passed 154 JVM tests, 41 JavaScript tests, signature verification and 16 KB alignment checks. Release lint reported 0 errors, 37 warnings and 2 hints. The last debug lint run reported a separate API 33 compatibility error in debug-only SyncService. No live portal sync was exercised for this release check.

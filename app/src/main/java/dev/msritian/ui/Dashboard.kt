@@ -188,6 +188,10 @@ fun Dashboard(
     val attendancePrefs = remember(context) {
         context.getSharedPreferences("home_display", Context.MODE_PRIVATE)
     }
+    var marksMethod by remember(attendancePrefs) {
+        val saved = attendancePrefs.getString("marks_method", null)
+        mutableStateOf(marksMethodChoices.firstOrNull { it.name == saved })
+    }
     var attendanceTarget by remember(attendancePrefs, state.account?.id) {
         mutableIntStateOf(attendancePrefs.getInt("attendance_target", 85).coerceIn(attendanceTargetRange))
     }
@@ -422,6 +426,7 @@ fun Dashboard(
 
     val syncResources = androidx.compose.ui.platform.LocalResources.current
     val syncScope = rememberCoroutineScope()
+    var pendingWindow by remember { mutableStateOf<Long?>(null) }
     var launchingSync by rememberSaveable { mutableStateOf(false) }
     var refresh by model.refresh
     val feedback = rememberActionHaptics()
@@ -451,13 +456,24 @@ fun Dashboard(
         }
     }
 
-    fun launchPortalSync(accountId: String, inApp: Boolean = false) {
+    fun launchPortalSync(accountId: String, inApp: Boolean = false, foregroundWindow: Long? = null) {
         if (launchingSync) return
+        pendingWindow = null
         launchingSync = true
         syncScope.launch {
             var launched = false
             try {
+                if (foregroundWindow != null) {
+                    val success = state.lastSyncAt ?: return@launch
+                    if (!model.claimForegroundSync(accountId, foregroundWindow, success)) return@launch
+                }
                 val wait = model.remainingSyncWait(accountId)
+                if (foregroundWindow != null && (
+                    lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED ||
+                        state.account?.id != accountId || busy ||
+                        ForegroundSyncWindow.current(PortalSyncEnvironment.clock()) != foregroundWindow
+                    )
+                ) return@launch
                 if (wait > 0) {
                     cooldownToast?.cancel()
                     cooldownToast = Toast.makeText(
@@ -489,7 +505,7 @@ fun Dashboard(
         }
     }
 
-    fun requestSync(fromPull: Boolean = false) {
+    fun requestSync(fromPull: Boolean = false, foregroundWindow: Long? = null) {
         if (busy) {
             pullRefreshing = false
             return
@@ -504,7 +520,36 @@ fun Dashboard(
         if (launchingSync) return
         val inApp = state.lastSyncAt != null && active != null
         pullRefreshing = fromPull && !inApp
-        launchPortalSync(account.id, inApp)
+        launchPortalSync(account.id, inApp, foregroundWindow)
+    }
+
+    // A start is an opportunity, not a timer. Ignore returns from our own sync activity.
+    DisposableEffect(lifecycleOwner, model) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!launchingSync && refresh == null) {
+                    pendingWindow = ForegroundSyncWindow.current(PortalSyncEnvironment.clock())
+                }
+                Lifecycle.Event.ON_STOP -> pendingWindow = null
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val resumed by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(pendingWindow, resumed, state.loaded, state.accountLoaded, active?.id, state.lastSyncAt) {
+        val window = pendingWindow ?: return@LaunchedEffect
+        if (resumed != Lifecycle.State.RESUMED || !state.loaded || !state.accountLoaded) return@LaunchedEffect
+        // Account and Room profile arrive on separate flows during cold start.
+        if (state.account != null && (active == null || state.lastSyncAt == null)) return@LaunchedEffect
+        pendingWindow = null
+        val account = state.account ?: return@LaunchedEffect
+        val success = state.lastSyncAt ?: return@LaunchedEffect
+        if (success < window && active?.belongsToAccount(account.id) == true &&
+            !state.loadError && !state.accountLoadError && accountScreenMode == null &&
+            !busy && !launchingSync && refresh == null && tourStep == null && !showOffer
+        ) requestSync(foregroundWindow = window)
     }
 
     BackHandler(
@@ -596,7 +641,11 @@ fun Dashboard(
                 onDismiss = { tourStep = null },
                 onContinue = {
                     val next = QuickTourStep.entries.getOrNull(stage.step.ordinal + 1)
-                    if (next == null) tourStep = null else showTourStep(next)
+                    if (next == null) {
+                        settingsOpen = false
+                        tab = Tab.HOME
+                        tourStep = null
+                    } else showTourStep(next)
                 },
             )
         }
@@ -763,7 +812,21 @@ fun Dashboard(
                                     if (showingPredictor) {
                                         dev.msritian.credits.CreditsGpaPage(if (stage == null) state.courses else listOf(tourCourse), pageMotion::back)
                                     } else if (detail != null && academicsSection == AcademicsSection.MARKS) {
+                                        // Course IDs include the profile and semester. Tour selections are temporary.
+                                        val methodKey = if (stage == null) "marks_method_${detail.course.id}" else null
+                                        var courseMethod by remember(methodKey) {
+                                            val saved = methodKey?.let { attendancePrefs.getString(it, null) }
+                                            mutableStateOf(marksMethodChoices.firstOrNull { it.name == saved })
+                                        }
                                         MarksCourseDetailScreen(
+                                            courseMethod = courseMethod,
+                                            onCourseMethod = { method ->
+                                                courseMethod = method
+                                                if (methodKey != null) attendancePrefs.edit {
+                                                    if (method == null) remove(methodKey) else putString(methodKey, method.name)
+                                                }
+                                            },
+                                            preferredMethod = if (stage == null) marksMethod else null,
                                             snapshot = detail,
                                             onBack = pageMotion::back,
                                         )
@@ -851,6 +914,11 @@ fun Dashboard(
                                 }
                                 Tab.PROFILE -> {
                                     ProfileScreen(
+                                        marksMethod = marksMethod,
+                                        onMarksMethod = {
+                                            marksMethod = it
+                                            attendancePrefs.edit { putString("marks_method", it?.name) }
+                                        },
                                         attendanceTarget = attendanceTarget,
                                         labBatch = labBatch,
                                         onTarget = {
@@ -968,7 +1036,6 @@ fun Dashboard(
             if (refresh === handle) refresh = null
         }
         val step = tourStep
-        val resumed by lifecycleOwner.lifecycle.currentStateFlow.collectAsState()
         val homeReady = resumed == Lifecycle.State.RESUMED && tab == Tab.HOME && accountScreenMode == null &&
             state.account != null && state.courses.isNotEmpty() && state.lastSyncAt != null &&
             !busy && !launchingSync && handle == null && !pullRefreshing && !state.loadError &&
@@ -1066,6 +1133,8 @@ fun Dashboard(
 
 @Composable
 private fun ProfileScreen(
+    marksMethod: MarksScenario?,
+    onMarksMethod: (MarksScenario?) -> Unit,
     attendanceTarget: Int,
     labBatch: String?,
     onTarget: (Int) -> Unit,
@@ -1199,7 +1268,7 @@ private fun ProfileScreen(
             }
             dev.msritian.credits.ProfileGpa(state.profile?.id)
             Column(Modifier.tourAnchor(QuickTourStep.PROFILE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch)
+                ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch, marksMethod, onMarksMethod)
             }
         }
         settingsOpen && state.accountLoadError -> {
@@ -1377,22 +1446,21 @@ private fun ProfileFooter() {
             textDecoration = TextDecoration.Underline,
             modifier = Modifier
                 .testTag("profile_feedback")
-                .clickable(role = Role.Button) { openFeedbackEmail(context) }
+                .clickable(role = Role.Button) { openFeedbackIssue(context) }
                 .padding(horizontal = 12.dp, vertical = 14.dp),
         )
     }
 }
 
-private fun openFeedbackEmail(context: Context) {
-    val email = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:avinavkaushal9525@gmail.com"))
+private fun openFeedbackIssue(context: Context) {
+    val issue = Intent(
+        Intent.ACTION_VIEW,
+        Uri.parse("https://github.com/avinavkaushal/MSRITian/issues/new"),
+    )
     try {
-        context.startActivity(Intent(email).setPackage("com.google.android.gm"))
+        context.startActivity(issue)
     } catch (_: ActivityNotFoundException) {
-        try {
-            context.startActivity(email)
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.profile_no_email_app, Toast.LENGTH_SHORT).show()
-        }
+        Toast.makeText(context, R.string.profile_no_feedback_app, Toast.LENGTH_SHORT).show()
     }
 }
 
