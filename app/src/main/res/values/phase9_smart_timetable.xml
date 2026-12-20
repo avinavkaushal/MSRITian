@@ -6,10 +6,10 @@
     <string name="smart_moved_badge">Moved</string>
     <string name="smart_paused_holiday_badge">Paused · Holiday</string>
     <string name="smart_restore_action">Restore</string>
-    <string name="smart_add_for_date_action">Add for date</string>
+    <string name="smart_add_for_date_action">Add extra class</string>
     <string name="smart_changes_section_title">Changes &amp; paused</string>
     <string name="smart_override_sheet_title">Adjust class for the date</string>
-    <string name="smart_override_extra_sheet_title">Add one-off class</string>
+    <string name="smart_override_extra_sheet_title">Add extra class</string>
     <string name="smart_override_scope_note">Applies only to this date. Original weekly and portal timetable records stay unchanged.</string>
     <string name="smart_override_cancel_class">Cancel for this date</string>
     <string name="smart_override_keep_holiday">Keep class on this holiday</string>

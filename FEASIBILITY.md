@@ -596,3 +596,7 @@ Participant report · Blue light extended below the card. Source review found an
 **Decision and device observation.** A calculator method selected explicitly stays with the profile, semester and course until Reset restores the current Profile preference. The isolated SM-A528B test used two synthetic courses and verified independent selections after reopening, a changed Profile preference and resetting one course without losing the other selection.
 
 **Participant report.** The owner reported that portal advisors permitted syncing despite an expired or invalid certificate. The certificate condition was not independently checked. The app still requires valid server authentication before sync.
+
+### Source licensing · 1.0.20
+
+**Owner decision.** Adopt PolyForm Strict 1.0.0 and grant students permission to build an APK from the unmodified source for their own noncommercial use. The [license](LICENSE.md) contains the official text and the [README](README.md#license) records the additional permission.

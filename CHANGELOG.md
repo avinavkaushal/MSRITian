@@ -1,5 +1,12 @@
 # Changes
 
+## 1.0.20 · Attendance calendar and Marks refinements
+
+- The course attendance calendar opens on today and stays the same height when you change months. Use the latest-session shortcut to jump back to the most recent recorded class.
+- Attendance chart selections show a simpler percentage label. The Marks calculator removes the Imported badge while keeping maximum-score notices.
+- Use **Add extra class** to add a class for a single date.
+- MSRITian adopts [PolyForm Strict 1.0.0](LICENSE.md) with permission for students to build and run unmodified APKs locally for noncommercial use.
+
 ## 1.0.19 · Android 11 support and course preferences
 
 - MSRITian now supports **Android 11 and newer on ARM64**. This update also fixes widget compatibility and browser selection on older Android versions.

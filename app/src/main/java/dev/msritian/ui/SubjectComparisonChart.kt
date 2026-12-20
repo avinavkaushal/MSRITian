@@ -76,7 +76,7 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
     val current = courses.firstOrNull { it.id == selected }
     fun label(course: Course): String {
         val value = course.chartValue(marks)
-        if (!marks) return value?.let { "${number(it)}% · ${attendanceBand(it)}" } ?: "Attendance unavailable"
+        if (!marks) return value?.let { "${number(it)}%" } ?: "Attendance unavailable"
         val raw = course.finalCie ?: return "Final CIE pending"
         val max = course.maxCie ?: return "${number(raw)} · Maximum unavailable"
         val original = "${number(raw)}/${number(max)}"
@@ -137,7 +137,8 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
                     courses.forEach { course ->
                         val width = slotWidths[course.id] ?: (MIN_CHART_SLOT_DP * fontScale).dp
                         val value = course.chartValue(marks)
-                        val description = "${course.code} · ${course.name} · ${label(course)}"
+                        val description = "${course.code} · ${course.name} · ${label(course)}" +
+                            if (!marks && value != null) " · ${attendanceBand(value)}" else ""
                         val chosen = current?.id == course.id
                         val tint = when {
                             marks || value == null -> colors.accent

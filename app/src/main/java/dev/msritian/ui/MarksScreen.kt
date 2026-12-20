@@ -856,7 +856,6 @@ private fun CalculatorSlotItem(
                     style = MsritianTheme.typography.bodySecondary,
                     color = colors.text,
                 )
-                SlotBadge("Imported")
                 if (slot.effectiveMax == null) {
                     SlotBadge("Max unknown")
                 } else if (slot.maxInferred) {

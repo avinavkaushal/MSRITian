@@ -17,6 +17,7 @@
   <a href="#first-sync">First sync</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#build-and-install">Build and install</a> ·
+  <a href="#license">License</a> ·
   <a href="#project-guide">Project guide</a>
 </p>
 
@@ -66,6 +67,8 @@ Open **Profile → Settings** to edit your login or manage **To-do notifications
 
 ## Build and install
 
+Follow these steps to build and run an unmodified APK locally for noncommercial use under the [student build permission](#license).
+
 The app requires **Android 11 or newer (API 30+)** and an **ARM64** device or emulator.
 
 Open the repository in Android Studio and install Android SDK Platform **37.2** through SDK Manager. Use Android Studio’s bundled JDK for Gradle. For command-line builds, point `JAVA_HOME` at that JDK and set `ANDROID_HOME` to your SDK directory.
@@ -83,6 +86,12 @@ To install on one connected device, enable USB debugging, approve the computer o
 ```sh
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+## License
+
+MSRITian’s original code is licensed under [PolyForm Strict License 1.0.0](LICENSE.md). As an additional permission, students may build an APK locally from the unmodified MSRITian source and install and run that APK on their own devices or emulators for noncommercial use.
+
+The additional permission covers local builds and use. For details on viewing and forking the repository on GitHub, see [GitHub’s terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). Third-party components are subject to their own licenses.
 
 ## Project guide
 

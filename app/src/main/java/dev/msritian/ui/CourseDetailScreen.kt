@@ -27,7 +27,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -346,27 +345,16 @@ private fun CourseCalendarCard(
     val slotsByDate = remember(slots) { groupCourseSlotsByDate(slots) }
     val latestSlotDate = remember(slotsByDate, today) { initialCourseCalendarDate(slotsByDate, today) }
 
-    var hadSlots by rememberSaveable(course.id) { mutableStateOf(slots.isNotEmpty()) }
-    var selectedDateIso by rememberSaveable(course.id) { mutableStateOf(latestSlotDate.toString()) }
+    var selectedDateIso by rememberSaveable(course.id) { mutableStateOf(today.toString()) }
     var displayedMonthIso by rememberSaveable(course.id) {
-        mutableStateOf(YearMonth.from(latestSlotDate).toString())
+        mutableStateOf(YearMonth.from(today).toString())
     }
 
-    LaunchedEffect(slots.isNotEmpty(), latestSlotDate) {
-        if (!hadSlots && slots.isNotEmpty()) {
-            hadSlots = true
-            selectedDateIso = latestSlotDate.toString()
-            displayedMonthIso = YearMonth.from(latestSlotDate).toString()
-        } else if (slots.isEmpty()) {
-            hadSlots = false
-        }
+    val selectedDate = remember(selectedDateIso, today) {
+        runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { today }
     }
-
-    val selectedDate = remember(selectedDateIso, latestSlotDate) {
-        runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { latestSlotDate }
-    }
-    val displayedMonth = remember(displayedMonthIso, latestSlotDate) {
-        runCatching { YearMonth.parse(displayedMonthIso) }.getOrElse { YearMonth.from(latestSlotDate) }
+    val displayedMonth = remember(displayedMonthIso, today) {
+        runCatching { YearMonth.parse(displayedMonthIso) }.getOrElse { YearMonth.from(today) }
     }
     val monthTitle = remember(displayedMonth, locale) {
         DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
@@ -377,24 +365,38 @@ private fun CourseCalendarCard(
     val hasAdvanceSlots = remember(slotsByDate, today) {
         slotsByDate.values.any { it.isAdvance(today) }
     }
-    val weeks = remember(displayedMonth) { monthGridWeeks(displayedMonth) }
+    val weeks = remember(displayedMonth) {
+        val monthWeeks = monthGridWeeks(displayedMonth)
+        // Keep the controls and the content below the grid in place across months.
+        monthWeeks + List(6 - monthWeeks.size) { List<LocalDate?>(7) { null } }
+    }
+    fun showMonth(month: YearMonth) {
+        val date = slotsByDate.keys
+            .filter { YearMonth.from(it) == month }
+            .maxOrNull()
+            ?: if (YearMonth.from(today) == month) today else month.atDay(1)
+        displayedMonthIso = month.toString()
+        selectedDateIso = date.toString()
+    }
     val selectedDaySlots = remember(slotsByDate, selectedDate) {
         slotsByDate[selectedDate]?.slots.orEmpty()
     }
 
     GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = MsritianButtonDefaults.MinTouchHeight),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = stringResource(R.string.course_detail_calendar_title),
+                modifier = Modifier.weight(1f),
                 style = MsritianTheme.typography.headline,
                 color = colors.text,
             )
-            if (slotsByDate.isNotEmpty() && displayedMonth != YearMonth.from(latestSlotDate)) {
+            if (slotsByDate.isNotEmpty() && selectedDate != latestSlotDate) {
                 TertiaryButton(
                     onClick = {
                         displayedMonthIso = YearMonth.from(latestSlotDate).toString()
@@ -408,6 +410,7 @@ private fun CourseCalendarCard(
             } else {
                 Text(
                     text = "${slots.size} ${if (slots.size == 1) "session" else "sessions"}",
+                    modifier = Modifier.padding(horizontal = 10.dp),
                     style = MsritianTheme.typography.caption.tabularFigures(),
                     color = colors.muted,
                 )
@@ -420,7 +423,7 @@ private fun CourseCalendarCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TertiaryButton(
-                onClick = { displayedMonthIso = displayedMonth.minusMonths(1).toString() },
+                onClick = { showMonth(displayedMonth.minusMonths(1)) },
                 modifier = Modifier
                     .testTag("course_calendar_prev_month")
                     .semantics { contentDescription = "Previous month" },
@@ -452,7 +455,7 @@ private fun CourseCalendarCard(
                 )
             }
             TertiaryButton(
-                onClick = { displayedMonthIso = displayedMonth.plusMonths(1).toString() },
+                onClick = { showMonth(displayedMonth.plusMonths(1)) },
                 modifier = Modifier
                     .testTag("course_calendar_next_month")
                     .semantics { contentDescription = "Next month" },

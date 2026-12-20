@@ -545,3 +545,9 @@ The compact signed update path is `app/build/verified/1.0.18/MSRITian-v1.0.18-li
 The isolated Samsung test uses `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` built with the offline manifest and application ID suffix `.offlineui19`. Confirm the separate package, instrumentation target and absence of INTERNET before use. The regular signed local update uses `app/build/outputs/apk/release/app-release.apk`.
 
 The signed 1.0.19 release APK installed on the Galaxy A52s has SHA-256 `6d6da170f6b22998a7d196f230c8f654136787422e66870f8ffeabd3b17a9c23`. The isolated Marks test passed after the course override changes. The release build passed 154 JVM tests, 41 JavaScript tests, signature verification and 16 KB alignment checks. Release lint reported 0 errors, 37 warnings and 2 hints. The last debug lint run reported a separate API 33 compatibility error in debug-only SyncService. No live portal sync was exercised for this release check.
+
+### 1.0.20 (50) · Attendance calendar and Marks refinements
+
+Signed APK at `app/build/verified/1.0.20/MSRITian-v1.0.20.apk` with SHA-256 `1afe60cdc6e1f3ed5ff3fdae46133e0ba20bdb779df7a772f1a240b435bca1f6`. It matches the Gradle release output and the v1.0.19 signing certificate. Verified 16 KB alignment, ARM64, minimum SDK 30, target SDK 34 and the packaged portal scripts. The release APK excludes synthetic fixtures.
+
+154 JVM and 41 JavaScript tests passed. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 37 warnings and 2 hints. Debug lint reproduced the existing API 33 `InputStream.readNBytes` error in debug-only `SyncService`. No physical-device, emulator or live sync checks were run for this release.
