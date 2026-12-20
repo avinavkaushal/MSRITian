@@ -53,7 +53,7 @@ class QuickTourUiTest {
     ): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 10_000
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val current = nodes()
             val match = current.firstOrNull {
                 (it.text?.toString() == label || it.contentDescription?.toString() == label) && accepts(it)

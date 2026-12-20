@@ -12,6 +12,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Binder
+import android.os.Build
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -300,10 +301,28 @@ internal object HomeWidgetManager {
         }
     }
 
+    // Android 11 can retain an empty remote adapter across service process death.
+    // Rebind once per process, keeping identity stable during ordinary refreshes.
+    private val legacyAdapterEpoch by lazy { android.os.SystemClock.elapsedRealtimeNanos() }
+
     private val pendingTodos = ConcurrentHashMap.newKeySet<Pair<String, String>>()
 
     internal fun cachedTodoItems(context: Context): List<TodoWidgetItem> {
         val cached = cachedTodoState
+        if (cached == null && Build.VERSION.SDK_INT < 31) {
+            // Android 11 can rebind the collection before the process cache is warm.
+            // Return the stored rows on this factory callback, then refresh the header.
+            val token = Binder.clearCallingIdentity()
+            try {
+                val snapshot = runBlocking(Dispatchers.IO) {
+                    refreshMutex.withLock { cachedTodoState?.second ?: resolveTodoSnapshot(context) }
+                }
+                refresh(context)
+                return (snapshot as? TodoWidgetSnapshot.Todo)?.items.orEmpty().take(TODO_WIDGET_MAX_ITEMS)
+            } finally {
+                Binder.restoreCallingIdentity(token)
+            }
+        }
         if (cached == null) {
             refresh(context)
             return emptyList()
@@ -311,7 +330,7 @@ internal object HomeWidgetManager {
         return (cached.second as? TodoWidgetSnapshot.Todo)?.items.orEmpty().take(TODO_WIDGET_MAX_ITEMS)
     }
 
-    // The launcher toggles the native CheckBox and dims its parent before dispatching the tap.
+    // Both controls dispatch the same profile and item identity.
     internal suspend fun completeTodoItem(context: Context, profileId: String, itemId: String): Boolean {
         val key = profileId to itemId
         if (!pendingTodos.add(key)) return false
@@ -325,6 +344,14 @@ internal object HomeWidgetManager {
                     } catch (_: Exception) {
                         false
                     }
+                }
+                if (Build.VERSION.SDK_INT < 31) {
+                    // The legacy button has no checked state. Always re-read Room after the write,
+                    // including when a stale tap is rejected or a saved item has changed.
+                    val changed = write.await()
+                    refreshNow(context)
+                    if (changed) PlannerReminderManager.reconcile(context)
+                    return@coroutineScope changed
                 }
                 if (android.animation.ValueAnimator.areAnimatorsEnabled()) kotlinx.coroutines.delay(350)
                 val updated = refreshMutex.withLock {
@@ -599,7 +626,7 @@ internal object HomeWidgetManager {
             requestCode = REQUEST_CODE_NEXT_DAY_BASE + safeId,
         )
 
-        val variants = WidgetSize.entries.associateWith { size ->
+        fun render(size: WidgetSize): RemoteViews =
             if (size == WidgetSize.COMPACT) {
                 renderCompact(context, display).apply {
                     setOnClickPendingIntent(R.id.widget_root, openDatePending)
@@ -626,8 +653,29 @@ internal object HomeWidgetManager {
                     }
                 }
             }
+
+        return sizedWidget(context, appWidgetId, ::render)
+    }
+
+    private fun sizedWidget(
+        context: Context,
+        appWidgetId: Int,
+        render: (WidgetSize) -> RemoteViews,
+    ): RemoteViews {
+        if (Build.VERSION.SDK_INT >= 31) {
+            val variants = WidgetSize.entries.associateWith(render)
+            return RemoteViews(variants.mapKeys { (size, _) -> SizeF(size.width, size.height) })
         }
-        return RemoteViews(variants.mapKeys { (size, _) -> SizeF(size.width, size.height) })
+
+        val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
+        val narrow = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
+        fun legacySize(width: Int, other: Int) =
+            if (legacyWidgetCompact(width, other)) WidgetSize.COMPACT else WidgetSize.STANDARD
+        val portrait = legacySize(narrow, wide)
+        val landscape = legacySize(wide, narrow)
+        return if (portrait == landscape) render(portrait)
+        else RemoteViews(render(landscape), render(portrait))
     }
 
     private fun stepDayPendingIntent(
@@ -655,7 +703,7 @@ internal object HomeWidgetManager {
         val height: Float,
     ) {
         COMPACT(110f, 110f),
-        STANDARD(200f, 110f),
+        STANDARD(WIDGET_LIST_WIDTH_DP.toFloat(), 110f),
         TALL(212f, 196f),
         LARGE(288f, 222f),
         EXPANDED(340f, 258f),
@@ -914,7 +962,7 @@ internal object HomeWidgetManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
 
-        val variants = WidgetSize.entries.associateWith { size ->
+        return sizedWidget(context, appWidgetId) { size ->
             val compact = size == WidgetSize.COMPACT
             renderTodoWidget(context, snapshot, compact).apply {
                 setOnClickPendingIntent(R.id.todo_widget_header_tap, openPending)
@@ -925,7 +973,8 @@ internal object HomeWidgetManager {
                         val adapterIntent = Intent(context, TodoWidgetService::class.java).apply {
                             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                             putExtra(TodoWidgetIntents.EXTRA_COMPACT, compact)
-                            data = "msritian://todo-widget/$safeId/$mode".toUri()
+                            val uri = "msritian://todo-widget/$safeId/$mode"
+                            data = if (Build.VERSION.SDK_INT < 31) "$uri/$legacyAdapterEpoch".toUri() else uri.toUri()
                         }
                         @Suppress("DEPRECATION")
                         setRemoteAdapter(R.id.todo_widget_list, adapterIntent)
@@ -940,7 +989,6 @@ internal object HomeWidgetManager {
                 }
             }
         }
-        return RemoteViews(variants.mapKeys { (size, _) -> SizeF(size.width, size.height) })
     }
 
     internal fun renderTodoWidget(
@@ -1031,13 +1079,20 @@ internal object HomeWidgetManager {
             else -> R.drawable.todo_check_normal
         }
         rowViews.setInt(R.id.todo_row_ring, "setBackgroundResource", ringDrawable)
-        rowViews.setCompoundButtonChecked(R.id.todo_row_ring, (item.profileId to item.id) in pendingTodos)
+        if (Build.VERSION.SDK_INT >= 31) {
+            rowViews.setCompoundButtonChecked(R.id.todo_row_ring, (item.profileId to item.id) in pendingTodos)
+        }
+        val actionTitle = if (Build.VERSION.SDK_INT < 31) {
+            listOf(item.title, formatTodoItemSubtitle(item)).filter { it.isNotBlank() }.joinToString(", ")
+        } else item.title
         rowViews.setContentDescription(
             R.id.todo_row_ring,
-            context.getString(R.string.todo_widget_complete_desc, item.title),
+            context.getString(R.string.todo_widget_complete_desc, actionTitle),
         )
         rowViews.setTextViewText(R.id.todo_row_title, item.title)
-        if (!compact) {
+        if (compact && Build.VERSION.SDK_INT < 31) {
+            rowViews.setTextViewText(R.id.todo_row_subtitle, item.dateText)
+        } else if (!compact) {
             val overdueColor = context.getColor(R.color.todo_widget_overdue)
             rowViews.setTextViewText(
                 R.id.todo_row_subtitle,

@@ -1,6 +1,5 @@
 package dev.msritian.history
 
-import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,7 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.annotation.Keep
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -19,6 +17,7 @@ import dev.msritian.data.AcademicRepository
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.SystemNotificationStatus
+import dev.msritian.reminders.notificationStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
@@ -45,9 +44,7 @@ internal class AndroidAcademicChangeNotifierPort(
     private val context: Context,
 ) : AcademicChangeNotifierPort {
     override fun post(payload: AcademicNotificationPayload) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return
-        }
+        if (!notificationStatus(context, ACADEMIC_CHANGES_CHANNEL_ID).canPost) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         ensureAcademicChangeNotificationChannel(context)
         val notification = buildAcademicChangeNotification(context, payload)
@@ -76,17 +73,7 @@ internal class AndroidAcademicChangeNotifierPort(
 
 internal fun checkAcademicNotificationStatus(context: Context): SystemNotificationStatus {
     AcademicChangeManager.statusOverride?.let { return it }
-    val permissionGranted =
-        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-    val nm = context.getSystemService(NotificationManager::class.java)
-    val appEnabled = nm?.areNotificationsEnabled() == true
-    val channel = nm?.getNotificationChannel(ACADEMIC_CHANGES_CHANNEL_ID)
-    val channelEnabled = channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
-    return SystemNotificationStatus(
-        permissionGranted = permissionGranted,
-        appNotificationsEnabled = appEnabled,
-        channelEnabled = channelEnabled,
-    )
+    return notificationStatus(context, ACADEMIC_CHANGES_CHANNEL_ID)
 }
 
 internal fun ensureAcademicChangeNotificationChannel(context: Context) {

@@ -53,13 +53,13 @@ class Phase4MarksUiTest {
 
     private fun assertNoLabel(label: String) {
         runner.uiAutomation.waitForIdle(300, 5000)
-        runner.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         assertEquals("Unexpected UI label found: $label", 0, countVisibleLabels(label))
     }
 
     private fun assertNoLabelContaining(substring: String) {
         runner.uiAutomation.waitForIdle(300, 5000)
-        runner.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         val matches = findNodes {
             it.isVisibleToUser && (
                 it.text?.toString()?.contains(substring, ignoreCase = true) == true ||
@@ -93,7 +93,7 @@ class Phase4MarksUiTest {
     ): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) return match
             scrollIntoView(findNodes(predicate).firstOrNull())
@@ -109,7 +109,7 @@ class Phase4MarksUiTest {
     ) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) {
                 var action: AccessibilityNodeInfo? = match
@@ -140,7 +140,7 @@ class Phase4MarksUiTest {
     private fun setEditableField(index: Int, value: String) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val editables = findNodes { it.isEditable }
             if (index >= editables.size) scrollIntoView(null)
             val target = editables.getOrNull(index)

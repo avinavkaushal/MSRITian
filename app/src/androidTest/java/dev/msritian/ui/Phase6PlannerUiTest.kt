@@ -98,7 +98,7 @@ class Phase6PlannerUiTest {
     ): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) return match
             scrollIntoView(findNodes(predicate).firstOrNull())
@@ -114,7 +114,7 @@ class Phase6PlannerUiTest {
     ) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) {
                 var action: AccessibilityNodeInfo? = match
@@ -152,7 +152,7 @@ class Phase6PlannerUiTest {
 
     private fun assertNoLabel(label: String) {
         runner.uiAutomation.waitForIdle(250, 5000)
-        runner.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         val count = findNodes {
             it.isVisibleToUser &&
                 (it.text?.toString() == label || it.contentDescription?.toString() == label)
@@ -162,7 +162,7 @@ class Phase6PlannerUiTest {
 
     private fun assertNoLabelContaining(substring: String) {
         runner.uiAutomation.waitForIdle(250, 5000)
-        runner.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         val count = findNodes {
             it.isVisibleToUser && (
                 it.text?.toString()?.contains(substring) == true ||
@@ -180,7 +180,7 @@ class Phase6PlannerUiTest {
         val title = app.getString(R.string.planner_reminders_title)
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes {
                 it.isVisibleToUser && (
                     it.text?.toString()?.contains(title) == true ||
@@ -208,7 +208,7 @@ class Phase6PlannerUiTest {
     private fun setEditableField(index: Int, value: String) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val editables = findNodes { it.isEditable }
             if (index >= editables.size) scrollIntoView(null)
             val target = editables.getOrNull(index)

@@ -1,0 +1,136 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/todo_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/todo_widget_card_background"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/todo_widget_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:orientation="horizontal"
+        android:paddingStart="14dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="2dp">
+
+        <LinearLayout
+            android:id="@+id/todo_widget_header_tap"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:minHeight="48dp"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/todo_widget_title"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/todo_widget_title"
+                android:textColor="@color/todo_widget_text"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/todo_widget_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:paddingStart="6dp"
+                android:paddingEnd="2dp"
+                android:text="@string/todo_widget_all_clear"
+                android:textColor="@color/todo_widget_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/todo_widget_add_button"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="@string/todo_widget_add_desc"
+            android:padding="14dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_todo_add" />
+    </LinearLayout>
+
+    <ListView
+        android:id="@+id/todo_widget_list"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:cacheColorHint="@android:color/transparent"
+        android:clipToPadding="false"
+        android:divider="@null"
+        android:dividerHeight="0dp"
+        android:fadingEdgeLength="22dp"
+        android:listSelector="@android:color/transparent"
+        android:paddingStart="4dp"
+        android:paddingEnd="10dp"
+        android:paddingBottom="8dp"
+        android:requiresFadingEdge="vertical"
+        android:scrollbars="none" />
+
+    <LinearLayout
+        android:id="@+id/todo_widget_empty"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/todo_widget_empty_icon"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:layout_marginBottom="4dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_todo_empty_check" />
+
+        <TextView
+            android:id="@+id/todo_widget_empty_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:maxLines="1"
+            android:text="@string/todo_widget_empty_title"
+            android:textColor="@color/todo_widget_text"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/todo_widget_empty_subtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="2"
+            android:text="@string/todo_widget_empty_subtitle"
+            android:textColor="@color/todo_widget_muted"
+            android:textSize="11sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/todo_widget_empty_add"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:minHeight="48dp"
+            android:paddingHorizontal="10dp"
+            android:text="@string/todo_widget_empty_add_action"
+            android:textColor="@color/todo_widget_accent"
+            android:textSize="13sp" />
+    </LinearLayout>
+</LinearLayout>

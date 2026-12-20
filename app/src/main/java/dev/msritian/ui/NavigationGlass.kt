@@ -62,6 +62,7 @@ private const val GLASS = """
     }
 """
 
+@androidx.annotation.RequiresApi(33)
 private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean): RenderEffect {
     lens.apply {
         setFloatUniform("bounds", size.width.toFloat(), size.height.toFloat())
@@ -77,6 +78,17 @@ private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, d
 
 @Composable
 internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean) {
+    if (android.os.Build.VERSION.SDK_INT < 33) {
+        // Also backs Quick Tour cues, where page text must not show through.
+        Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface))
+        return
+    }
+    ShaderGlass(backdrop, dark)
+}
+
+@androidx.annotation.RequiresApi(33)
+@Composable
+private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean) {
     val colors = MaterialTheme.colorScheme
     var origin by remember { mutableStateOf(Offset.Zero) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }

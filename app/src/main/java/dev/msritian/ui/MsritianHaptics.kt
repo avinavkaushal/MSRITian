@@ -148,6 +148,7 @@ internal class PlatformActionHaptics(
     }
 
     private fun strongConfirmation(): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 33) return false
         val vibrator = view.context.getSystemService(android.os.VibratorManager::class.java)
             ?.defaultVibrator ?: return false
         if (!vibrator.hasVibrator()) return false

@@ -117,7 +117,9 @@ internal fun rememberPageMotion(
     val currentIntercept by rememberUpdatedState(intercept)
     val motion = remember { PageMotion(scope, destination != null, { currentCommit() }, { currentIntercept }) }
     LaunchedEffect(motion) { motion.enter() }
-    PredictiveBackHandler(enabled = enabled && motion.open) { events ->
+    if (android.os.Build.VERSION.SDK_INT < 34) {
+        androidx.activity.compose.BackHandler(enabled = enabled && motion.open) { motion.back() }
+    } else PredictiveBackHandler(enabled = enabled && motion.open) { events ->
         val gesture = motion.Gesture()
         try {
             events.collect { gesture.update(it) }

@@ -1,8 +1,8 @@
 package dev.msritian.ui
 
 import android.Manifest
-import android.content.Intent
-import android.provider.Settings
+import android.os.Build
+import dev.msritian.reminders.openNotificationSettings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -82,7 +82,8 @@ internal fun AcademicAlertSettings(account: String, modifier: Modifier = Modifie
                 onValueChange = { enable ->
                     when {
                         !enable || status.canPost -> save(enable)
-                        !status.permissionGranted -> permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        Build.VERSION.SDK_INT >= 33 && !status.permissionGranted ->
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
                         else -> denied = true
                     }
                 },
@@ -101,8 +102,7 @@ internal fun AcademicAlertSettings(account: String, modifier: Modifier = Modifie
         if (!status.canPost && (denied || optedIn || status.permissionGranted)) {
             Text("Android is blocking academic alerts.")
             TextButton(onClick = {
-                context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                openNotificationSettings(context, ACADEMIC_CHANGES_CHANNEL_ID)
             }) { Text("Open notification settings") }
         }
     }

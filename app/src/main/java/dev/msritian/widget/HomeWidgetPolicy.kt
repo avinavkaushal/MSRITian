@@ -20,6 +20,15 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+internal const val WIDGET_LIST_WIDTH_DP = 200
+
+// Pre-31 launchers report the portrait and landscape widths as a range.
+// A missing dimension inherits the known one; initial placement defaults to the 250dp list.
+internal fun legacyWidgetCompact(width: Int, alternateWidth: Int): Boolean {
+    val available = if (width > 0) width else alternateWidth
+    return available in 1 until WIDGET_LIST_WIDTH_DP
+}
+
 internal const val TIMETABLE_WIDGET_MIN_DAY_OFFSET = -1
 internal const val TIMETABLE_WIDGET_MAX_DAY_OFFSET = 6
 

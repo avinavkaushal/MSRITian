@@ -9,11 +9,13 @@
     android:minHeight="52dp"
     android:orientation="horizontal">
 
-    <CheckBox
+    <ImageButton
         android:id="@+id/todo_row_ring"
+        android:contentDescription="@string/planner_reminder_action_done"
         android:layout_width="48dp"
         android:layout_height="48dp"
-        android:button="@null"
+        android:focusable="true"
+        android:importantForAccessibility="yes"
         android:background="@drawable/todo_check_normal"
         android:backgroundTint="@null" />
 

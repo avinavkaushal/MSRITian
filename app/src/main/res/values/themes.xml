@@ -2,7 +2,6 @@
     <!-- Window defaults cover the launch interval before Compose reads the appearance preference. -->
     <style name="MSRITian" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">#FCFCFC</item>
-        <item name="android:windowSplashScreenBackground">#FCFCFC</item>
         <item name="android:colorAccent">#1B4ED8</item>
         <item name="android:fontFamily">@font/inter</item>
     </style>

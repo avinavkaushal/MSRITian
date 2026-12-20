@@ -334,7 +334,7 @@ class Phase12FeaturesTest {
         val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setPackage(context.packageName)
         val receivers = context.packageManager.queryBroadcastReceivers(
             intent,
-            PackageManager.ResolveInfoFlags.of(0L),
+            0,
         )
         val widgetReceiver = receivers.firstOrNull {
             it.activityInfo.name == MsritianHomeWidgetProvider::class.java.name
@@ -344,13 +344,13 @@ class Phase12FeaturesTest {
 
         val actionReceiverInfo = context.packageManager.getReceiverInfo(
             ComponentName(context, TimetableWidgetActionReceiver::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse(actionReceiverInfo.exported)
 
         val serviceInfo = context.packageManager.getServiceInfo(
             ComponentName(context, TimetableWidgetService::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse(serviceInfo.exported)
         assertEquals(android.Manifest.permission.BIND_REMOTEVIEWS, serviceInfo.permission)
@@ -363,26 +363,26 @@ class Phase12FeaturesTest {
 
         val todoActionReceiverInfo = context.packageManager.getReceiverInfo(
             ComponentName(context, TodoWidgetActionReceiver::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse(todoActionReceiverInfo.exported)
 
         val todoActionActivityInfo = context.packageManager.getActivityInfo(
             ComponentName(context, TodoWidgetActionActivity::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse(todoActionActivityInfo.exported)
 
         val todoServiceInfo = context.packageManager.getServiceInfo(
             ComponentName(context, TodoWidgetService::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse(todoServiceInfo.exported)
         assertEquals(android.Manifest.permission.BIND_REMOTEVIEWS, todoServiceInfo.permission)
 
         val packageInfo = context.packageManager.getPackageInfo(
             context.packageName,
-            PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+            PackageManager.GET_PERMISSIONS,
         )
         val perms = packageInfo.requestedPermissions?.toList().orEmpty()
         assertFalse("android.permission.SCHEDULE_EXACT_ALARM" in perms)

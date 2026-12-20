@@ -29,6 +29,17 @@ import java.time.ZoneId
 import java.util.Locale
 
 class HomeWidgetPolicyTest {
+    @Test
+    fun legacyLayoutUsesTheListBreakpointAndHandlesPartialLauncherOptions() {
+        assertTrue(legacyWidgetCompact(110, 300))
+        assertTrue(legacyWidgetCompact(199, 300))
+        assertFalse(legacyWidgetCompact(200, 110))
+        assertFalse(legacyWidgetCompact(300, 110))
+        assertTrue(legacyWidgetCompact(0, 160))
+        assertFalse(legacyWidgetCompact(0, 250))
+        assertFalse(legacyWidgetCompact(0, 0))
+    }
+
     private val accountA = "a".repeat(32)
     private val accountB = "b".repeat(32)
     private val zone = ZoneId.of("Asia/Kolkata")

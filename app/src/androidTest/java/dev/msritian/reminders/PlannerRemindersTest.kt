@@ -105,11 +105,12 @@ class PlannerRemindersTest {
         PortalAccountStore(app).forget()
     }
 
+    @Suppress("DEPRECATION")
     @Test
     fun manifestLacksExactAlarmAndReceiverIsNonExported() {
         val packageInfo = app.packageManager.getPackageInfo(
             app.packageName,
-            PackageManager.PackageInfoFlags.of(PackageManager.GET_PERMISSIONS.toLong()),
+            PackageManager.GET_PERMISSIONS,
         )
         val requested = packageInfo.requestedPermissions?.toList().orEmpty()
         assertTrue(Manifest.permission.POST_NOTIFICATIONS in requested)
@@ -121,7 +122,7 @@ class PlannerRemindersTest {
 
         val receiverInfo = app.packageManager.getReceiverInfo(
             ComponentName(app, PlannerReminderReceiver::class.java),
-            PackageManager.ComponentInfoFlags.of(0L),
+            0,
         )
         assertFalse("PlannerReminderReceiver must not be exported", receiverInfo.exported)
     }
@@ -147,6 +148,7 @@ class PlannerRemindersTest {
             notificationTag = tag,
         )
 
+        assertTrue(notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
         assertEquals(Notification.VISIBILITY_PRIVATE, notification.visibility)
         assertEquals("Secret OS Viva Draft", notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString())
         assertEquals("Exam · CS301 · 09:30", notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString())
@@ -278,6 +280,13 @@ class PlannerRemindersTest {
             assertEquals("CS301", notifier.posted.single().courseCode)
             assertNull(alarm.activeScheduledMillis)
             assertEquals(setOf(notificationTagForPlan(profileA4.id, "a-timed")), notifier.activeNotificationTags())
+
+            // Once dismissed, delivery must not repeat on a duplicate alarm or resume.
+            notifier.active.clear()
+            PlannerReminderManager.handleBroadcast(app, PlannerReminderIntents.ACTION_FIRE_REMINDER, null, null)
+            PlannerReminderManager.reconcile(app)
+            assertEquals(1, notifier.posted.size)
+            assertTrue(notifier.activeNotificationTags().isEmpty())
 
             // Reschedule delivered item to 12:00 -> old active notification cancelled and 12:00 scheduled.
             val rescheduledA = renamedA.copy(minute = 720)

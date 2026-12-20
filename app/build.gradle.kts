@@ -15,10 +15,10 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId = "dev.acadence.sessioncheck"
-        minSdk = 34
+        minSdk = 30
         targetSdk = 34
-        versionCode = 48
-        versionName = "1.0.18"
+        versionCode = 49
+        versionName = "1.0.19"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

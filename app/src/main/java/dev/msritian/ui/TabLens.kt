@@ -61,6 +61,7 @@ private const val TAB_LENS_SHADER = """
     }
 """
 
+@androidx.annotation.RequiresApi(33)
 private class TabLensEffect(density: Float) {
     private val shader = RuntimeShader(TAB_LENS_SHADER)
     init { shader.setFloatUniform("dp", density) }
@@ -94,6 +95,7 @@ internal fun Modifier.tabLens(
     heightScale: () -> Float,
     lift: () -> Float,
 ): Modifier {
+    if (android.os.Build.VERSION.SDK_INT < 33) return this
     val density = LocalDensity.current.density
     val hardware = LocalView.current.isHardwareAccelerated
     val lens = remember(density, hardware) {

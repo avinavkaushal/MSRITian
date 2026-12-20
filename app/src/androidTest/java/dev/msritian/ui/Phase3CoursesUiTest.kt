@@ -96,7 +96,7 @@ class Phase3CoursesUiTest {
 
     private fun assertNoLabel(label: String) {
         runner.uiAutomation.waitForIdle(300, 5000)
-        runner.uiAutomation.clearCache()
+        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         assertEquals("Unexpected UI label found: $label", 0, countVisibleLabels(label))
     }
 
@@ -124,7 +124,7 @@ class Phase3CoursesUiTest {
     ): AccessibilityNodeInfo {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) return match
             scrollIntoView(findNodes(predicate).firstOrNull())
@@ -140,7 +140,7 @@ class Phase3CoursesUiTest {
     ) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) {
                 var action: AccessibilityNodeInfo? = match
@@ -181,7 +181,7 @@ class Phase3CoursesUiTest {
     private fun setEditableField(index: Int, value: String) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
+            if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
             val editables = findNodes { it.isEditable }
             if (index >= editables.size) scrollIntoView(null)
             val target = editables.getOrNull(index)
@@ -991,7 +991,7 @@ class Phase3CoursesUiTest {
                 runner.uiAutomation.waitForIdle(400, 5000)
                 val deadline = SystemClock.elapsedRealtime() + 5000
                 while (SystemClock.elapsedRealtime() < deadline) {
-                    runner.uiAutomation.clearCache()
+                    if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
                     val node = findNodes { it.isVisibleToUser && it.text?.toString() == label }.firstOrNull()
                     if (node != null) {
                         return android.graphics.Rect().also { node.getBoundsInScreen(it) }.top
@@ -1077,7 +1077,7 @@ class Phase3CoursesUiTest {
                 // During the slide the outgoing title carries the same text as the course row.
                 val deadline = SystemClock.elapsedRealtime() + 5000
                 while (SystemClock.elapsedRealtime() < deadline) {
-                    runner.uiAutomation.clearCache()
+                    if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
                     if (findNodes { it.contentDescription?.toString() == "Back to courses" }.isEmpty()) break
                     SystemClock.sleep(100)
                 }

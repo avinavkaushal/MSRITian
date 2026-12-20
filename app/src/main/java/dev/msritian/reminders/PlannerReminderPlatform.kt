@@ -1,6 +1,7 @@
 package dev.msritian.reminders
 
 import android.Manifest
+import android.os.Build
 import android.app.Activity
 import android.app.AlarmManager
 import android.app.Application
@@ -82,11 +83,16 @@ internal data class SystemNotificationStatus(
 
 internal fun checkSystemNotificationStatus(context: Context): SystemNotificationStatus {
     PlannerReminderManager.statusOverride?.let { return it }
-    val permissionGranted =
+    return notificationStatus(context, PLANNER_REMINDER_CHANNEL_ID)
+}
+
+internal fun notificationStatus(context: Context, channelId: String): SystemNotificationStatus {
+    // Android 11–12 have app and channel switches but no runtime notification permission.
+    val permissionGranted = Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
     val nm = context.getSystemService(NotificationManager::class.java)
     val appEnabled = nm?.areNotificationsEnabled() == true
-    val channel = nm?.getNotificationChannel(PLANNER_REMINDER_CHANNEL_ID)
+    val channel = nm?.getNotificationChannel(channelId)
     val channelEnabled = channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
     return SystemNotificationStatus(
         permissionGranted = permissionGranted,
@@ -108,7 +114,26 @@ internal fun ensureReminderNotificationChannel(context: Context) {
     nm.createNotificationChannel(channel)
 }
 
-internal fun openNotificationSettings(context: Context): Boolean {
+internal fun openNotificationSettings(
+    context: Context,
+    channelId: String = PLANNER_REMINDER_CHANNEL_ID,
+): Boolean {
+    if (Build.VERSION.SDK_INT < 34) {
+        val status = notificationStatus(context, channelId)
+        if (status.permissionGranted && status.appNotificationsEnabled && !status.channelEnabled) {
+            val channelIntent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(channelIntent)
+                return true
+            } catch (_: ActivityNotFoundException) {
+                // Fall back to the app notification screen.
+            }
+        }
+    }
     val notificationIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -261,9 +286,7 @@ internal class AndroidReminderNotifierPort(private val context: Context) : Remin
         triggerAtMillis: Long,
         notificationTag: String,
     ) {
-        if (context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            return
-        }
+        if (!notificationStatus(context, PLANNER_REMINDER_CHANNEL_ID).canPost) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         ensureReminderNotificationChannel(context)
         val notification = buildPlannerReminderNotification(

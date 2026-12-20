@@ -401,7 +401,7 @@ fun Dashboard(
         val status = checkSystemNotificationStatus(context)
         when {
             status.canPost -> model.setPlannerRemindersEnabled(true)
-            !status.permissionGranted -> {
+            android.os.Build.VERSION.SDK_INT >= 33 && !status.permissionGranted -> {
                 val shouldShowRationale = context.findActivity()
                     ?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
                 if (!state.plannerReminders.permissionRequested || shouldShowRationale) {
@@ -1327,7 +1327,10 @@ private fun rememberInstalledVersionName(): String? {
     val context = LocalContext.current
     return remember(context.packageName) {
         runCatching {
-            context.packageManager.getPackageInfo(
+            if (android.os.Build.VERSION.SDK_INT < 33) {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            } else context.packageManager.getPackageInfo(
                 context.packageName,
                 PackageManager.PackageInfoFlags.of(0L),
             ).versionName

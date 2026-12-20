@@ -209,6 +209,7 @@ private enum class TabHapticEvent {
  * Devices such as coin/ERM motors report neither and receive lighter classic fallbacks.
  */
 internal fun supportsRichHaptics(context: Context): Boolean {
+    if (android.os.Build.VERSION.SDK_INT < 34) return false
     val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
         ?: context.getSystemService(Vibrator::class.java)
         ?: return false
