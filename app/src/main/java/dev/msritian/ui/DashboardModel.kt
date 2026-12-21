@@ -8,7 +8,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
@@ -30,13 +29,10 @@ import dev.msritian.reminders.PlannerReminderPrefs
 import dev.msritian.reminders.SystemNotificationStatus
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.ensureReminderNotificationChannel
-import dev.msritian.sync.DemoPortal
 import dev.msritian.widget.HomeWidgetManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -55,10 +51,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal val Context.prodDashboardPreferences: DataStore<Preferences> by preferencesDataStore("dashboard")
 private val activeProfile = stringPreferencesKey("active_profile")
 private val theme = stringPreferencesKey("theme")
-private val lastDemoSync = longPreferencesKey("last_demo_sync")
 private val onboardingDismissedKey = booleanPreferencesKey("onboarding_dismissed")
-data class DemoSyncState(val connected: Boolean = false, val reading: Boolean = false,
-    val message: String = "", val committing: Boolean = false)
 
 private const val APPEARANCE_CACHE_PREFS = "dashboard_appearance"
 private const val APPEARANCE_CACHE_KEY = "theme"
@@ -678,69 +671,6 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         require(section.trim().length <= 20) { "Enter a section up to 20 characters." }
         repository.applyBatch(AcademicBatch(profile))
         select(profile.id)
-    }
-
-    private val portal = DemoPortal { file -> application.assets.open("sync_demo/$file") }
-    private val _sync = MutableStateFlow(DemoSyncState())
-    val sync = _sync.asStateFlow()
-    val lastSync = prefs.map { it[lastDemoSync] }
-    private var syncJob: Job? = null
-
-    fun loadDemo() = syncDemo(null)
-
-    internal fun saveDemoPreview(preview: AcademicBatch) = syncDemo(preview)
-
-    private fun syncDemo(preview: AcademicBatch?) {
-        if (!_busy.compareAndSet(false, true)) return
-        clearError()
-        _sync.value = DemoSyncState(connected = true, reading = true, message = "Opening demo semester…")
-        syncJob = viewModelScope.launch {
-            try {
-                val target = preview?.profile?.id ?: DEMO_PROFILE
-                val previous = repository.courses(target).first()
-                val batch = preview ?: portal.read(updated = previous.isNotEmpty()) { completed, total ->
-                    _sync.value = DemoSyncState(true, true, "Reading course ${completed + 1} of $total")
-                    delay(400) // Simulated page latency allows the foreground demo to be interrupted.
-                }
-                _sync.value = DemoSyncState(true, true, "Saving semester…", committing = true)
-                if (!repository.applyDemo(batch)) {
-                    _sync.value = DemoSyncState(message = "Newer demo marks are already saved.")
-                    return@launch
-                }
-                store.edit {
-                    it[activeProfile] = target
-                    if (target == DEMO_PROFILE) it[lastDemoSync] = System.currentTimeMillis()
-                }
-                val changes = batch.courses.flatMap { snapshot ->
-                    val old = previous.find { it.course.id == snapshot.course.id }
-                    snapshot.assessments.filter { item ->
-                        old != null && old.assessments.firstOrNull { it.key == item.key } != item
-                    }.map { "${snapshot.course.code} ${it.label}" }
-                }
-                val result = when {
-                    previous.isEmpty() -> "Synced ${batch.courses.size} courses"
-                    changes.isEmpty() && batch.courses.any { row ->
-                        previous.none { it.course.copy(savedAt = 0) == row.course && it.slots.toSet() == row.slots.toSet() }
-                    } -> "Semester updated"
-                    changes.isEmpty() -> "Up to date"
-                    else -> "Updated " + changes.joinToString()
-                }
-                _sync.value = DemoSyncState(true, message = result)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                _sync.value = DemoSyncState(preview == null, message = "Demo sync failed. Try again.")
-            } finally {
-                _busy.value = false
-            }
-        }
-    }
-
-    fun stopDemo(expire: Boolean) {
-        if (_sync.value.committing) return
-        syncJob?.cancel()
-        _sync.value = DemoSyncState(connected = !expire, message =
-            if (expire) "Demo session expired. Reconnect to sync." else "Sync cancelled.")
     }
 
     fun savePortal(batch: AcademicBatch, readAt: Long, done: () -> Unit) = write(done) {

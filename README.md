@@ -66,9 +66,11 @@ Open **Profile → Preferences**. The **Attendance target** defaults to 85% and 
 
 ## App updates
 
-If you have v1.0.21 or earlier, [download the latest APK](https://github.com/avinavkaushal/MSRITian/releases/latest) and install it over your existing app once.
+**Moving from v1.0.23 or earlier to v1.0.24 or later requires a one-time reinstall.** The signing certificate changed. First obtain the new production APK and check its version. Once you have it, uninstall the old app and install the new APK. Uninstalling deletes local data, including unsynced planner entries. The older in-app updater cannot perform this migration.
 
-Starting with v1.0.22, the release build checks GitHub for a newer stable version when you open the dashboard, once every 24 hours after a successful check. You can also tap **Profile → Check for updates** at any time. An offline check leaves your saved records available and can retry on a later open.
+**Already on v1.0.24 or later?** Install future [production updates](https://github.com/avinavkaushal/MSRITian/releases/latest) over the existing app to keep your data. Do not uninstall for routine updates.
+
+The release build checks GitHub for a newer stable version when you open the dashboard, once every 24 hours after a successful check. You can also tap **Profile → Check for updates** at any time. An offline check leaves your saved records available and can retry on a later open.
 
 Choose **Later** to wait a day or **Update now** to download the APK. After verification, allow installs from MSRITian if Android asks, return to the app and tap **Install**. Confirm the update without uninstalling the app to keep your data.
 
@@ -95,6 +97,8 @@ From the repository root, run the included Gradle wrapper. On Windows, use `grad
 ```
 
 **Debug APK** — `app/build/outputs/apk/debug/app-debug.apk`
+
+The debug package `dev.acadence.sessioncheck.debug` installs alongside the GitHub release and starts with separate storage. It does not update an older installation using the production package ID. Keep the original installation if you need its records. See [release checks and upgrade compatibility](RELEASE.md).
 
 To install on one connected device, enable USB debugging, approve the computer on the device, and run the following with Android SDK Platform-Tools on your `PATH`.
 

@@ -8,4 +8,17 @@ local.properties
 *.apk
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pkcs12
+*.key
+*.pem
+*.keychain-db
+*.dmg
+keystore.properties
+signing.properties
+key.properties
+.env
+.env.*
+__pycache__/
 captures/

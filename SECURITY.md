@@ -6,6 +6,8 @@ The sync window blocks screen capture until the dedicated error screen has rende
 
 ## App updates
 
+Starting at v1.0.24, production APKs use a dedicated signing certificate. The expected public SHA-256 fingerprint is `ccc886e90ca9daf988bb270e5bf894bbe2a1ea34dea8dc3f7afe32a3cad8dffb`. The earlier debug certificate is deliberately excluded. There is no certificate lineage or transition build. The [local release process](RELEASE.md) checks the pinned fingerprint before and after signing. The production key and its encrypted backups are kept outside the checkout. GitHub Actions receives no signing credentials.
+
 The release dashboard checks the public GitHub Releases API for avinavkaushal/MSRITian. GitHub sees normal network metadata such as the IP address. The request uses no account credentials, student data or portal session. Only successful checks start the 24-hour interval. The manual check bypasses it.
 
 A student must choose to download. Accept only a matching versioned APK from the repository over HTTPS and restrict redirects to GitHub asset hosts. Check the exact length and GitHub SHA-256 digest, then require the installed package name and signer set, the advertised version name and a higher Android version code. A rebuild signed with a different key cannot update this installation. Verification failures stop before installer handoff.

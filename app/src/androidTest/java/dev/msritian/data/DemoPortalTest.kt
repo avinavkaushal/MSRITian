@@ -8,7 +8,7 @@ import org.junit.Test
 import java.io.IOException
 
 class DemoPortalTest {
-    private val assets = InstrumentationRegistry.getInstrumentation().targetContext.assets
+    private val assets = InstrumentationRegistry.getInstrumentation().context.assets
 
     @Test fun readsAllLinkedPagesAndAppliesOnlyCompleteSnapshots() = runBlocking {
         var interrupt = false

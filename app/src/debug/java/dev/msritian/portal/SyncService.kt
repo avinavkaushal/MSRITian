@@ -151,9 +151,7 @@ internal fun readLocalPost(client: Socket): String {
     fun header(key: String) = lines.single { it.startsWith("$key:",true) }.substringAfter(':').trim()
     require(header("Host")=="127.0.0.1:${SyncLink.PORT}")
     require(header("Content-Type")=="application/octet-stream")
-    val length = header("Content-Length").toInt()
-    require(length in 100..240000)
-    return String(input.readNBytes(length).also { require(it.size==length) },Charsets.US_ASCII)
+    return readLocalBody(input, header("Content-Length").toInt())
 }
 
 private fun writeResponse(client: Socket, data: String) {

@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0.24 · Production signing
+
+- The production build now uses a dedicated signing certificate. Moving from 1.0.23 or earlier requires uninstalling once. This clears local data. Future production versions will use the same certificate for in-place updates.
+- Developers can install the debug app alongside the production build. Demo pages now ship only in the instrumentation APK.
+
 ## 1.0.23 · Sync error reporting
 
 - Take a screenshot of the sync error screen. Other sync screens remain protected.

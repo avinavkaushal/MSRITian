@@ -10,7 +10,21 @@ node --test app/src/test/js/*.mjs
 ./gradlew :app:assembleRelease :app:lintRelease
 ```
 
-The instrumentation APK packages synthetic pages under `assets/synthetic/`. The production APK must contain the two portal scripts and the release manifest without synthetic pages. Assembling instrumentation tests does not run them on a device. The default release is unsigned at `app/build/outputs/apk/release/app-release-unsigned.apk`.
+The instrumentation APK packages synthetic pages under `assets/synthetic/` and `assets/sync_demo/`. The production APK must contain the two portal scripts and the release manifest without either fixture directory. The test package targets `dev.acadence.sessioncheck.debug`. Assembling instrumentation tests does not run them on a device. The default release is unsigned at `app/build/outputs/apk/release/app-release-unsigned.apk`. Follow the [compact packaging and signature checks](RELEASE.md) before considering distribution.
+
+## 1.0.24 (54) · Production signing
+
+Signed local APK at `app/build/verified/1.0.24/MSRITian-v1.0.24.apk`, SHA-256 `567b32e2a58b044dcb30e5fc6346d3334887b4d35aea982369de787a61e29ad5`. Verified the production certificate, package, version, 16 KB alignment, ARM64, compact native libraries, extension contents and fixture exclusion. The historical debug signer failed verification as intended. Signing from the encrypted iCloud backup reproduced the production APK digest. The checksum and R8 mapping are archived alongside the APK.
+
+Passed 163 JVM, 41 JavaScript and six host signing and packaging tests. Both lint variants had zero errors, with 46 debug and 43 release warnings. The offline API 37 ARM64 emulator rejected the archived debug-signed 1.0.23 → production 1.0.24 replacement, then accepted a fresh install. Debug and production had separate UIDs. A discarded lower-code test APK signed with the local recovery copy upgraded in place to production code 54, retained its original installation timestamp and reopened to onboarding offline. Three updater instrumentation tests passed. These were ADB checks. No physical phone, live portal, public release or live in-app download was tested.
+
+## Release reliability phase 1 · local checkout after 1.0.23
+
+- Built from a temporary copy to preserve the archived signed outputs. The local copies are `app/build/phase1/apk/debug/app-debug.apk`, `app/build/phase1/apk/androidTest/debug/app-debug-androidTest.apk` and `app/build/phase1/apk/release/app-release-unsigned.apk`. The last is a 124,074,442-byte **unsigned** compact package for inspection only. The public version and version code did not change.
+- Passed 163 JVM tests, 41 JavaScript tests and four verifier tests. Debug lint improved from one error to zero with 40 warnings. Release lint reported zero errors and 37 warnings. Each had two hints. The unsigned package passed the ABI, 16 KB ZIP alignment, native compression, script, manifest and fixture checks. The unmodified archived APK triggered the expected legacy signer warning and failed the new fixture check.
+- On an offline disposable ARM64 API 37 emulator, 11 instrumentation tests passed across two runs. These covered DemoPortalTest, BrowserDemoTest, the bounded loopback POST method in SyncLinkTest, AppUpdateTest and AcademicRepositoryTest. Synthetic records reopened with corrections, nulls and published zeroes intact. This was a database reopen check separate from the APK upgrade tests.
+- The debug and production packages installed side by side with distinct UIDs. Both sets of widget providers registered. Verified the separate update authority and instrumentation target. The two archived ADB upgrade paths, 1.0.21 → 1.0.23 and 1.0.22 → 1.0.23, preserved their respective first-install timestamps. The adjacent upgrade reopened to onboarding with airplane mode enabled.
+- Cancellation at Android's update confirmation preserved 1.0.22. Subsequent attempts through Downloads returned to the file list without confirmation on two disposable emulators, despite a matching on-device APK digest. No completed interactive installation, actual in-app handoff or populated production data upgrade was verified. No API 30–32 images were installed. No physical phone, live account, full instrumentation suite, signer migration or hosted CI run was used.
 
 ## Using the historical checks
 

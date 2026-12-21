@@ -1,10 +1,26 @@
 # Portal feasibility and decision log
 
-## Current decision · 1.0.23
+## Current decision · 1.0.24
+
+**Owner decision.** The small pilot group can reinstall. Replace the former debug signing identity directly with a dedicated production key. Keep the production package ID, retire the local debug signing option and require the same production certificate on future releases. No rotation or transition release. This supersedes the earlier continuity requirement for 1.0.23.
+
+**Local verification.** The new certificate was verified against the APK and independently encrypted recovery copies. macOS reported the iCloud Drive backup uploaded. On an offline ARM64 API 37 emulator, Android rejected replacement of the legacy installation, accepted a clean install and preserved the first-install timestamp on a same-key upgrade. No public release was made. See [release instructions](RELEASE.md).
+
+## 1.0.23
 
 **Participant report.** A student could not screenshot a failed sync. The cause of the sync failure and its connection to course count remain unknown.
 
 **Owner decision and source review.** Allow capture on the dedicated sync error screen and provide a copy action. Semester confirmation shares the failed state, so enable capture only after rendering the sanitized error. Keep the portal, confirmation, cancellation and retry protected. Show the course position when available. A position identifies the current course, not a count of successfully saved records.
+
+### 1.0.23 distribution review
+
+**Artifact observation.** The [published v1.0.23 APK](https://github.com/avinavkaushal/MSRITian/releases/tag/v1.0.23) digest from GitHub matches the archive recorded in TESTING.md. The archived APK has debugging disabled. Its signing certificate and package ID match those of a fresh local debug build. The release contains eight fictional pages under `assets/sync_demo/`. The instrumentation folder `assets/synthetic/` is absent. Earlier statements about excluding synthetic pages need this distinction.
+
+**Source review.** The in-app updater requires identical current signer sets. Changing the certificate without a transition would make the updater reject the candidate. The review did not establish key backup status or test an installer transition. No change to signing or distribution was made.
+
+**Phase 1 local changes.** Give debug builds a separate package ID and keep both fixture directories in the instrumentation APK. The local unsigned compact build passed the [packaging checks](RELEASE.md). Keep signing continuity and production suitability separate. The verifier warns on the historical debug certificate and rejects unknown signers. Secure key recovery remains unconfirmed.
+
+**Emulator observation.** On disposable ARM64 API 37, archived 1.0.21 and 1.0.22 each upgraded to 1.0.23 by ADB with the first-install time retained. The two package IDs and their widget registrations coexisted. Cancelling the Android update dialog kept 1.0.22 installed. Subsequent APK opens through Downloads returned to the file list, including on a second emulator. The cause remains unknown. These tests did not exercise the in-app updater or establish record retention across a production upgrade.
 
 ## 1.0.22
 

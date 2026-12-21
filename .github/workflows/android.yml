@@ -1,0 +1,42 @@
+name: Android checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests-and-packaging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Android platform and verification tools
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0"'
+      - name: Test release checks and JavaScript
+        run: |
+          python3 -m unittest discover -s tools
+          node --test app/src/test/js/*.mjs
+      - name: Build, test and lint without a release key
+        run: |
+          ./gradlew --no-daemon --continue -PcompactApk=true \
+            :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest \
+            :app:lintDebug :app:assembleRelease :app:lintRelease
+      - name: Verify production, debug and instrumentation packaging
+        run: |
+          python3 tools/verify_apk.py app/build/outputs/apk/release/app-release-unsigned.apk --unsigned \
+            --debug-apk app/build/outputs/apk/debug/app-debug.apk \
+            --test-apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

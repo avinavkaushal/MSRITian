@@ -54,7 +54,8 @@ class DemoShareActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
             }
             val model: DashboardModel = viewModel()
-            val sync by model.sync.collectAsState()
+            val demo: DemoImportModel = viewModel()
+            val sync = demo.state
             val preview = remember(payload) { browserSemester(payload) }
             DashboardTheme(dark) {
                 val colors = MsritianTheme.colors
@@ -80,7 +81,7 @@ class DemoShareActivity : ComponentActivity() {
                         ) {
                             val batch = preview
                             if (portal) {
-                                PortalPreview(model, payload!!) {
+                                PortalPreview(model, payload) {
                                     startActivity(Intent(this@DemoShareActivity, MainActivity::class.java)
                                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                                     finish()
@@ -141,7 +142,7 @@ class DemoShareActivity : ComponentActivity() {
                                             Text(sync.message)
                                         }
                                     }
-                                    if (sync.connected && !sync.reading) {
+                                    if (sync.saved) {
                                         PrimaryButton(
                                             onClick = {
                                                 startActivity(Intent(this@DemoShareActivity, MainActivity::class.java)
@@ -152,7 +153,7 @@ class DemoShareActivity : ComponentActivity() {
                                         ) { Text("Open dashboard") }
                                     } else if (sync.message.isEmpty()) {
                                         PrimaryButton(
-                                            onClick = { model.saveDemoPreview(batch) },
+                                            onClick = { demo.save(batch) },
                                             modifier = Modifier.fillMaxWidth(),
                                         ) { Text("Save demo semester") }
                                     }
@@ -160,7 +161,7 @@ class DemoShareActivity : ComponentActivity() {
                             }
                             TertiaryButton(
                                 onClick = { finish() },
-                                enabled = !sync.reading && !model.busy.collectAsState().value,
+                                enabled = !sync.saving && !model.busy.collectAsState().value,
                                 modifier = Modifier.fillMaxWidth(),
                             ) { Text("Close") }
                         }

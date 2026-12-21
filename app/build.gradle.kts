@@ -17,12 +17,15 @@ android {
         applicationId = "dev.acadence.sessioncheck"
         minSdk = 30
         targetSdk = 34
-        versionCode = 53
-        versionName = "1.0.23"
+        versionCode = 54
+        versionName = "1.0.24"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -30,9 +33,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            // Explicit local upgrades only. Normal release builds remain unsigned.
-            if (providers.gradleProperty("localUpgrade").orNull == "true") {
-                signingConfig = signingConfigs.getByName("debug")
+            // Signing is a separate local step. Gradle and CI never receive release credentials.
+            check(providers.gradleProperty("localUpgrade").orNull != "true") {
+                "Debug-signed releases are retired. Use the production signing procedure in RELEASE.md."
             }
         }
     }
