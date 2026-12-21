@@ -13,7 +13,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.doOnPreDraw
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.msritian.portal.PortalSyncActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.PlannerReminderIntents
 import dev.msritian.ui.Appearance
@@ -62,6 +65,14 @@ class MainActivity : ComponentActivity() {
                 homeTapRequest = homeTapRequest,
                 onConsumeHomeTap = { homeTapRequest = null },
             )
+        }
+        // Let the first dashboard frame draw before starting the browser runtime.
+        window.decorView.doOnPreDraw { view ->
+            view.post {
+                if (!isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    PortalSyncActivity.prewarmRuntime(applicationContext)
+                }
+            }
         }
     }
 

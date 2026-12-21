@@ -43,6 +43,10 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 3. Tap **Sync semester**. Complete any remaining verification prompts in the portal. The app starts fetching your records automatically when the portal dashboard opens.
 4. If **Confirm your semester** appears, check the semester on your portal timetable, select the matching number, and tap the save button showing that semester. Once the import succeeds, the app returns to **Home**.
 
+### How long does sync take?
+
+Two tests on a Galaxy A52s with saved verification took about 23–24 seconds. The app reads separate portal pages for each course, loading up to two at once with short pauses to limit portal load. Your connection, course count, portal response times and verification prompts can change the total.
+
 ### Refresh your records
 
 After your first successful sync, the first eligible foreground open in each half of the day triggers Sync. The windows begin at midnight and noon India time. A successful manual sync counts for that window. A failed, interrupted or cooldown-blocked automatic attempt won’t retry until the next window. Verification prompts still apply.

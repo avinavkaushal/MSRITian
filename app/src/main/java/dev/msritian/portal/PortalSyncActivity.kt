@@ -1312,7 +1312,7 @@ open class PortalSyncActivity : ComponentActivity() {
         showSignIn(SIGN_IN_FALLBACK_TIMEOUT_MS)
         if (fromPort == null) return
         lifecycleScope.launch {
-            kotlinx.coroutines.delay(5_000)
+            kotlinx.coroutines.delay(3_000)
             if (verification !== pending || gen != sessionGeneration ||
                 fromPort !== activePort || browserFailedClosed || tearingDown ||
                 isFinishing || isDestroyed || !uiState.secondaryAvailable ||
@@ -1754,6 +1754,9 @@ open class PortalSyncActivity : ComponentActivity() {
                 .put("type", "readSemester")
                 .put("readId", readId)
                 .put("includeSchedule", true)
+                .put("pairCourseReads", true)
+                .put("pairScheduleReads", true)
+                .put("pairTimetableWeeks", true)
                 .put("codes", JSONArray(rosterSnapshot.map { it.code })),
         )
     }
@@ -2615,6 +2618,19 @@ open class PortalSyncActivity : ComponentActivity() {
 
         @Volatile
         private var pendingClearData: GeckoResult<Void>? = null
+
+        // Prepare only the process runtime. A private session and portal navigation
+        // still require the normal sync flow and account checks.
+        @androidx.annotation.MainThread
+        internal fun prewarmRuntime(context: Context) {
+            if (sharedRuntime != null) return
+            try {
+                getOrCreateRuntime(context.applicationContext)
+            } catch (_: RuntimeException) {
+                // Keep the dashboard usable and leave initialization to sync.
+                return
+            }
+        }
 
         private fun getOrCreateRuntime(context: Context): GeckoRuntime {
             sharedRuntime?.let { return it }

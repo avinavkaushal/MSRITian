@@ -551,3 +551,11 @@ The signed 1.0.19 release APK installed on the Galaxy A52s has SHA-256 `6d6da170
 Signed APK at `app/build/verified/1.0.20/MSRITian-v1.0.20.apk` with SHA-256 `1afe60cdc6e1f3ed5ff3fdae46133e0ba20bdb779df7a772f1a240b435bca1f6`. It matches the Gradle release output and the v1.0.19 signing certificate. Verified 16 KB alignment, ARM64, minimum SDK 30, target SDK 34 and the packaged portal scripts. The release APK excludes synthetic fixtures.
 
 154 JVM and 41 JavaScript tests passed. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 37 warnings and 2 hints. Debug lint reproduced the existing API 33 `InputStream.readNBytes` error in debug-only `SyncService`. No physical-device, emulator or live sync checks were run for this release.
+
+### 1.0.21 (51) · Faster semester sync
+
+Signed compact APK at `app/build/verified/1.0.21/MSRITian-v1.0.21.apk` with SHA-256 `4d679dcf054d0483224723ad38567bb4553df6dd57cb28ef17eebeb455b09b22`. Verified the upgrade certificate, 16 KB alignment, ARM64, minimum SDK 30 and target SDK 34. Checked the compiled three-second secondary delay, pairing flags, 400 ms pacing and packaged extension 2.27 against source. No timing logger, profiling payloads or synthetic assets were found in the release APK.
+
+154 JVM and 41 JavaScript tests passed, including concurrency, pacing, cancellation and failure handling. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 37 warnings and 2 hints. Debug lint reproduced the existing API 33 issue in debug-only `SyncService`.
+
+**Device evidence.** On a Galaxy A52s running Android 14, two instrumented test syncs with saved verification and the final settings completed on the first attempt in 23.916 s and 23.082 s. The release removes those diagnostics. Device instrumentation and a new live sync with the release APK were not run.

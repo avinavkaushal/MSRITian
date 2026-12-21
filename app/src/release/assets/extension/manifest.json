@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "MSRITian private course bridge",
-  "version": "2.23",
+  "version": "2.27",
   "incognito": "spanning",
   "browser_specific_settings": {
     "gecko": {

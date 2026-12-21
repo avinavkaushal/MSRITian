@@ -228,9 +228,9 @@ function runBridge({
       portListener(readId == null ? { type: "readCourse", code } : { type: "readCourse", code, readId });
       await new Promise(resolve => setTimeout(resolve, 15));
     },
-    triggerReadSemester: async (codes, readId = 1, waitMs = 20, profile = false, pairCourseReads = false) => {
+    triggerReadSemester: async (codes, readId = 1, waitMs = 20, pairCourseReads = false) => {
       assert.ok(portListener, "port listener must be registered");
-      portListener({ type: "readSemester", codes, readId, profile, pairCourseReads });
+      portListener({ type: "readSemester", codes, readId, pairCourseReads });
       await new Promise(resolve => setTimeout(resolve, waitMs));
     },
     triggerCancel: (readId = 1) => {
@@ -623,7 +623,7 @@ test("semester read fetches sequentially, emits progress and single semesterPayl
     },
   });
 
-  // 500ms polite delay * 2 transitions + overhead -> wait 1200ms
+  // Allow for two 400 ms transitions and test overhead.
   await session.triggerReadSemester(["CS301", "CSL302", "HS303"], 7, 1200);
 
   assert.deepEqual(
@@ -668,7 +668,7 @@ test("semester read fetches sequentially, emits progress and single semesterPayl
   assert.ok(!JSON.stringify(session.messages).includes("1MS24ZZ000"), "must never leak USN");
 });
 
-test("explicit profiling pair reads overlap at most two fetches in one course and preserve pacing and payload", async () => {
+test("paired course reads overlap at most two fetches in one course and preserve pacing and payload", async () => {
   const origin = "https://parents.msrit.edu";
   const { dashboardTable, docs, htmlByQuery } = threeCourseFixtures(origin);
   const codes = ["CS301", "CSL302", "HS303"];
@@ -702,17 +702,17 @@ test("explicit profiling pair reads overlap at most two fetches in one course an
         };
       },
     });
-    await session.triggerReadSemester(codes, 11, 2200, true, pairCourseReads);
+    await session.triggerReadSemester(codes, 11, 2200, pairCourseReads);
+    assert.equal(session.scheduledTimeouts.filter(ms => ms === 400).length, codes.length - 1);
     const payload = session.portMessages.find(m => m.type === "semesterPayload");
     assert.ok(payload, "complete semester payload");
-    assert.equal(payload.peakFetches, peak);
     assert.equal(inFlight, 0);
     assert.deepEqual(starts.map(([q]) => q), [
       "?att=cs301", "?cie=cs301", "?att=csl302", "?cie=csl302", "?att=hs303", "?cie=hs303",
     ]);
     for (let i = 2; i < starts.length; i += 2) {
       const priorFinished = Math.max(finishes[i - 2][1], finishes[i - 1][1]);
-      assert.ok(starts[i][1] - priorFinished >= 490, "full pacing after both prior course reads");
+      assert.ok(starts[i][1] - priorFinished >= 390, "full pacing after both prior course reads");
     }
     const decoded = JSON.parse(payload.payload);
     delete decoded.readAt;
@@ -726,7 +726,7 @@ test("explicit profiling pair reads overlap at most two fetches in one course an
   assert.deepEqual(paired.decoded, sequential.decoded);
 });
 
-test("profiling pair preserves first failure and aborts its sibling with no retry or later course", async () => {
+test("paired read preserves first failure and aborts its sibling with no retry or later course", async () => {
   const origin = "http://127.0.0.1:43210";
   const { dashboardTable, docs } = threeCourseFixtures(origin, "/dashboard");
   const codes = ["CS301", "CSL302", "HS303"];
@@ -761,16 +761,15 @@ test("profiling pair preserves first failure and aborts its sibling with no retr
         });
       },
     });
-    await session.triggerReadSemester(codes, 12, 100, true, true);
+    await session.triggerReadSemester(codes, 12, 100, true);
     assert.deepEqual(started, ["?att=cs301", "?cie=cs301"], expected);
     assert.ok(siblingAborted, expected);
     const errors = session.portMessages.filter(m => m.type === "readError");
     assert.equal(errors.length, 1, expected);
     assert.equal(errors[0].code, expected, expected);
-    assert.equal(errors[0].peakFetches, 2);
-    assert.equal(JSON.parse(errors[0].timing).filter(([, step]) => step === "request").length, 2);
+    assert.equal(errors[0].timing, undefined);
     assert.ok(!session.portMessages.some(m => m.type === "semesterPayload"), expected);
-    await session.triggerReadSemester(codes, 13, 20, true, true);
+    await session.triggerReadSemester(codes, 13, 20, true);
     assert.equal(started.length, 2, expected);
   }
 });
@@ -884,29 +883,26 @@ test("schedule and week pairing preserve the full payload and pacing between req
       },
     });
     await session.sendPortMessage({
-      type: "readSemester", readId: 16, profile: true, pairCourseReads: true, pairScheduleReads, pairTimetableWeeks,
+      type: "readSemester", readId: 16, pairCourseReads: true, pairScheduleReads, pairTimetableWeeks,
       includeSchedule: true, codes: ["24CS31"],
     }, 4200);
     const payload = session.portMessages.find(m => m.type === "semesterPayload");
     assert.ok(payload);
-    assert.equal(payload.peakFetches, 2);
     assert.equal(peak, 2);
     assert.equal(active.size, 0);
     assert.equal(landingOverlap, pairScheduleReads);
-    assert.equal(payload.schedulePairs, pairScheduleReads ? 1 : 0);
-    assert.equal(payload.weekPairs, pairTimetableWeeks ? 1 : 0);
     assert.equal(weekOverlap, pairTimetableWeeks);
     assert.equal(started.size, 7);
     if (pairScheduleReads) {
       const lastLanding = Math.max(finished.get(url("/timetable")), finished.get(url("/events")));
-      assert.ok(started.get(url("/timetable?w=2")) - lastLanding >= 490);
+      assert.ok(started.get(url("/timetable?w=2")) - lastLanding >= 390);
       if (pairTimetableWeeks) {
-        assert.ok(started.get(url("/timetable?w=0")) - lastLanding >= 490);
+        assert.ok(started.get(url("/timetable?w=0")) - lastLanding >= 390);
       } else {
-        assert.ok(started.get(url("/timetable?w=0")) - finished.get(url("/timetable?w=2")) >= 490);
+        assert.ok(started.get(url("/timetable?w=0")) - finished.get(url("/timetable?w=2")) >= 390);
       }
       const lastWeek = Math.max(finished.get(url("/timetable?w=2")), finished.get(url("/timetable?w=0")));
-      assert.ok(started.get(url("/exams")) - lastWeek >= 490);
+      assert.ok(started.get(url("/exams")) - lastWeek >= 390);
     }
     const progress = session.portMessages.filter(m => m.type === "readProgress").map(m => m.stage);
     assert.deepEqual(progress, ["Attendance", "CIE", "Timetable", "Events"]);
@@ -915,11 +911,8 @@ test("schedule and week pairing preserve the full payload and pacing between req
     assert.equal(decoded.events.events.length, 1);
     assert.ok(decoded.examHistory);
     delete decoded.readAt;
-    // Count actual pacing groups instead of asserting noisy host wall-clock timings.
-    const timing = JSON.parse(payload.timing);
-    const schedulePaces = timing.filter(([section, step]) =>
-      step === "pace" && ["Timetable", "Events", "Exam History"].includes(section));
-    assert.equal(schedulePaces.length, 5 - Number(pairScheduleReads) - Number(pairTimetableWeeks));
+    const paceCount = 5 - Number(pairScheduleReads) - Number(pairTimetableWeeks);
+    assert.equal(session.scheduledTimeouts.filter(ms => ms === 400).length, paceCount);
     return decoded;
   }
   const previous = await sample(false);
@@ -943,12 +936,11 @@ test("schedule pairing reuses inline events without sending their linked request
     },
   });
   await session.sendPortMessage({
-    type: "readSemester", readId: 18, includeSchedule: true, profile: true,
+    type: "readSemester", readId: 18, includeSchedule: true,
     pairCourseReads: true, pairScheduleReads: true, codes: ["24CS31"],
   }, 50);
   const payload = session.portMessages.find(m => m.type === "semesterPayload");
   assert.ok(payload);
-  assert.equal(payload.schedulePairs, 0);
   assert.ok(!requested.includes(url("/events")));
   assert.equal(JSON.parse(payload.payload).events.events.length, 1);
   assert.equal(requested.length, 6);
@@ -985,7 +977,7 @@ test("schedule and week pairing abort a peer on terminal failure and prevent fur
       },
     });
     await session.sendPortMessage({
-      type: "readSemester", readId: 17, includeSchedule: true, profile: true,
+      type: "readSemester", readId: 17, includeSchedule: true,
       pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true, codes: ["24CS31"],
     }, 100);
     const expected = [url("/att?c=24CS31"), url("/cie?c=24CS31"), url("/timetable"), url("/events")];
@@ -995,8 +987,6 @@ test("schedule and week pairing abort a peer on terminal failure and prevent fur
     const outcome = session.portMessages.filter(m => m.type === "readError");
     assert.equal(outcome.length, 1);
     assert.equal(outcome[0].code, error);
-    assert.equal(outcome[0].schedulePairs, 1);
-    assert.equal(outcome[0].weekPairs, weekPairs);
     assert.ok(!session.portMessages.some(m => m.type === "semesterPayload"));
   }
 });
@@ -1025,19 +1015,18 @@ test("week pairing does not fetch duplicate or ambiguous week links", async () =
       },
     });
     await session.sendPortMessage({
-      type: "readSemester", readId: 19, includeSchedule: true, profile: true,
+      type: "readSemester", readId: 19, includeSchedule: true,
       pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true, codes: ["24CS31"],
     }, 50);
     const payload = session.portMessages.find(m => m.type === "semesterPayload");
     assert.ok(payload);
-    assert.equal(payload.weekPairs, 0);
     assert.equal(requested.length, 6);
     assert.deepEqual(requested.filter(target => target.includes("timetable?w=")), [url(expectedWeek)]);
     assert.equal(JSON.parse(payload.payload).timetable.status, partial ? "PARTIAL" : "AVAILABLE");
   }
 });
 
-test("cancelling a profiling pair aborts both active reads and suppresses partial payload", async () => {
+test("cancelling a paired read aborts both active reads and suppresses partial payload", async () => {
   const origin = "http://127.0.0.1:43210";
   const { dashboardTable, docs } = threeCourseFixtures(origin, "/dashboard");
   const started = [];
@@ -1057,7 +1046,7 @@ test("cancelling a profiling pair aborts both active reads and suppresses partia
       });
     },
   });
-  await session.triggerReadSemester(["CS301", "CSL302", "HS303"], 14, 10, true, true);
+  await session.triggerReadSemester(["CS301", "CSL302", "HS303"], 14, 10, true);
   assert.equal(started.length, 2);
   session.triggerCancel(14);
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -1066,18 +1055,20 @@ test("cancelling a profiling pair aborts both active reads and suppresses partia
 });
 
 
-test("production semester sync ignores legacy pairing flags and reads one document at a time", async () => {
+test("production semester sync pairs requested documents without profiling", async () => {
   const origin = "http://127.0.0.1:43210";
   const { dashboardTable, docs, htmlByUrl, url, links } = schedulePairFixtures(origin);
   const active = new Set();
   const requested = [];
   let peak = 0;
+  let courseOverlap = false;
   let landingOverlap = false;
   let weekOverlap = false;
   const session = runBridge({
     origin, pathname: "/newparents/index.php", tables: [dashboardTable], links, domParserDocs: docs,
     fetchImpl: async target => {
       assert.ok(htmlByUrl.has(target));
+      if (target === url("/cie?c=24CS31")) courseOverlap = active.has(url("/att?c=24CS31"));
       if (target === url("/events")) landingOverlap = active.has(url("/timetable"));
       if (target === url("/timetable?w=0")) weekOverlap = active.has(url("/timetable?w=2"));
       requested.push(target);
@@ -1091,7 +1082,7 @@ test("production semester sync ignores legacy pairing flags and reads one docume
     },
   });
   await session.sendPortMessage({
-    type: "readSemester", readId: 30, includeSchedule: true,
+    type: "readSemester", readId: 30, includeSchedule: true, profile: true,
     pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true, codes: ["24CS31"],
   }, 200);
   const payload = session.portMessages.find(m => m.type === "semesterPayload");
@@ -1099,9 +1090,10 @@ test("production semester sync ignores legacy pairing flags and reads one docume
   assert.equal(payload.timing, undefined);
   assert.equal(payload.peakFetches, undefined);
   assert.equal(requested.length, 7);
-  assert.equal(peak, 1);
-  assert.equal(landingOverlap, false);
-  assert.equal(weekOverlap, false);
+  assert.equal(peak, 2);
+  assert.equal(courseOverlap, true);
+  assert.equal(landingOverlap, true);
+  assert.equal(weekOverlap, true);
   const decoded = JSON.parse(payload.payload);
   assert.equal(decoded.timetable.entries.length, 3);
   assert.equal(decoded.events.events.length, 1);
@@ -1138,7 +1130,7 @@ test("semester read on localhost loopback uses zero inter-course delay and prese
   assert.equal(fetched.length, 6);
   const payloads = session.portMessages.filter(m => m.type === "semesterPayload");
   assert.equal(payloads.length, 1);
-  assert.ok(!session.scheduledTimeouts.includes(500));
+  assert.ok(!session.scheduledTimeouts.includes(400));
 });
 
 test("incomplete dashboard suppresses readSemester while keeping single-course readCourse intact", async () => {

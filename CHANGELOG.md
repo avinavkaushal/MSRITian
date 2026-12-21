@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.21 · Faster semester sync
+
+- The app prepares the browser when the dashboard opens. Each sync still uses a fresh private session.
+- Attendance and CIE marks load together for each course. Timetable and calendar pages can also load together, with at most two requests at once.
+- Saved secondary verification now waits three seconds before submitting. Manual verification and the five-minute refresh cooldown remain available as before.
+
 ## 1.0.20 · Attendance calendar and Marks refinements
 
 - The course attendance calendar opens on today and stays the same height when you change months. Use the latest-session shortcut to jump back to the most recent recorded class.
