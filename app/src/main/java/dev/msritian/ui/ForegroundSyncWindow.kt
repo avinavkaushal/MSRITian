@@ -15,7 +15,7 @@ internal object ForegroundSyncWindow {
 
     fun current(clock: Clock): Long {
         val now = clock.instant().atZone(india)
-        return now.toLocalDate().atTime(if (now.hour < 12) 0 else 12, 0)
+        return now.toLocalDate().atTime(now.hour / 6 * 6, 0)
             .atZone(india).toInstant().toEpochMilli()
     }
 

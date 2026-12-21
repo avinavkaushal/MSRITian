@@ -425,7 +425,7 @@ class PortalOnboardingAndHapticsTest {
         }
         runner.waitForIdleSync()
         awaitLabel("Motion Sample")
-        awaitLabel(app.getString(R.string.sync_pill_signing_in))
+        awaitLabel("Syncing…")
         runner.runOnMainSync {
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             assertEquals(flags, portal.window.attributes.flags and flags)

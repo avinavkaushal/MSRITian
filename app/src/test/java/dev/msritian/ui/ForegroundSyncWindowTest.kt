@@ -25,11 +25,15 @@ class ForegroundSyncWindowTest {
     private suspend fun open(clock: Clock, success: Long = 0L) =
         ForegroundSyncWindow.claim(store, "sample", ForegroundSyncWindow.current(clock), clock, success)
 
-    @Test fun midnightAndNoonAreInclusiveInIndiaRegardlessOfDeviceZone() = runBlocking {
+    @Test fun fourSixHourWindowsAreInclusiveInIndiaRegardlessOfDeviceZone() = runBlocking {
         assertTrue(open(at("2026-12-31T18:29:59.999Z")))
         assertTrue(open(at("2026-12-31T18:30:00Z")))
+        assertFalse(open(at("2027-01-01T00:29:59.999Z")))
+        assertTrue(open(at("2027-01-01T00:30:00Z")))
         assertFalse(open(at("2027-01-01T06:29:59.999Z")))
         assertTrue(open(at("2027-01-01T06:30:00Z")))
+        assertFalse(open(at("2027-01-01T12:29:59.999Z")))
+        assertTrue(open(at("2027-01-01T12:30:00Z")))
         assertFalse(open(at("2027-01-01T18:29:59.999Z")))
         assertTrue(open(at("2027-01-01T18:30:00Z")))
     }
@@ -38,7 +42,8 @@ class ForegroundSyncWindowTest {
         val noon = at("2026-12-20T06:30:00Z")
         assertFalse(open(noon, noon.millis()))
         store.edit { it[lastPortalSyncKey("sample")] = noon.millis() }
-        assertFalse(open(at("2026-12-20T18:29:59Z")))
+        assertFalse(open(at("2026-12-20T12:29:59Z")))
+        assertTrue(open(at("2026-12-20T12:30:00Z")))
         assertTrue(open(at("2026-12-20T18:30:00Z")))
     }
 

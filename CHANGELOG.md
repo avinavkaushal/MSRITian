@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.22 · In-app updates and four daily sync windows
+
+- Check for updates in Profile or let the app check GitHub daily. Review release notes and download a verified update inside the app.
+- The first eligible app open can sync once per six-hour window, starting at midnight, 6 AM, noon and 6 PM IST.
+- The floating pill opens with “Syncing…”. The full semester screen keeps “Signing in…”.
+
 ## 1.0.21 · Faster semester sync
 
 - The app prepares the browser when the dashboard opens. Each sync still uses a fresh private session.

@@ -559,3 +559,15 @@ Signed compact APK at `app/build/verified/1.0.21/MSRITian-v1.0.21.apk` with SHA-
 154 JVM and 41 JavaScript tests passed, including concurrency, pacing, cancellation and failure handling. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 37 warnings and 2 hints. Debug lint reproduced the existing API 33 issue in debug-only `SyncService`.
 
 **Device evidence.** On a Galaxy A52s running Android 14, two instrumented test syncs with saved verification and the final settings completed on the first attempt in 23.916 s and 23.082 s. The release removes those diagnostics. Device instrumentation and a new live sync with the release APK were not run.
+
+### 1.0.22 (52) · In-app updates and foreground sync
+
+Signed compact APK at `app/build/verified/1.0.22/MSRITian-v1.0.22.apk` with SHA-256 `b566a1f0131449ab4276cf4e5aac32c1c53bea21aab364bdd56ab7093e200169`. The signing certificate matches 1.0.21. Verified 16 KB alignment, package ID, ARM64, minimum SDK 30, target SDK 34, the install permission, both portal scripts and absence of synthetic assets.
+
+158 JVM and 41 JavaScript tests passed. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 38 warnings and 2 hints. The new warning suggests using the KTX URI helper in the installer settings link.
+
+**Device observations.** An in-place installation on the Galaxy A52s (Android 14) reports 1.0.22, code 52. The installed base APK matches the SHA-256 above. No live sync or physical vibration check was triggered on the phone. Debug lint reproduced the existing API 33 issue in debug-only `SyncService`.
+
+**Isolated emulator.** Six focused instrumentation checks passed on an ARM64 API 37 emulator after dismissing a system UI timeout dialog. They covered synthetic release metadata, installed-package and archive comparisons, provider access, haptic settings, the “Syncing…” pill with manual fallback and synthetic completion through “Updated” and dismissal.
+
+**Public release check on the isolated emulator.** A temporary debug version override (1.0.20, code 50) exercised the new updater against the public v1.0.21 release. The manual check found the correct release, reported progress through 100%, verified the APK and resolved the Android installer. The downloaded SHA-256 matched the v1.0.21 record above. Installation confirmation and replacement through the Android installer were not exercised. The version override and network test were external to the checkout.

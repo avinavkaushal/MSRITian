@@ -67,7 +67,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.msritian.R
+import dev.msritian.updates.UpdateModel
+import dev.msritian.updates.UpdateState
 import dev.msritian.backup.BackupExportSummary
 import dev.msritian.backup.BackupRestoreSummary
 import dev.msritian.data.*
@@ -157,6 +160,7 @@ fun Dashboard(
     homeTapRequest: HomeTapRequest? = null,
     onConsumeHomeTap: () -> Unit = {},
 ) {
+    val updates = viewModel<UpdateModel>()
     val state by model.state.collectAsStateWithLifecycle()
     val earlyAppearance by model.appearance.collectAsStateWithLifecycle()
     val semesterHistory by model.semesterHistory.collectAsStateWithLifecycle()
@@ -527,7 +531,7 @@ fun Dashboard(
     DisposableEffect(lifecycleOwner, model) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START -> if (!launchingSync && refresh == null) {
+                Lifecycle.Event.ON_START -> if (!launchingSync && refresh == null && updates.state == UpdateState.Idle) {
                     pendingWindow = ForegroundSyncWindow.current(PortalSyncEnvironment.clock())
                 }
                 Lifecycle.Event.ON_STOP -> pendingWindow = null
@@ -914,6 +918,7 @@ fun Dashboard(
                                 }
                                 Tab.PROFILE -> {
                                     ProfileScreen(
+                                        onCheckUpdates = { updates.check(automatic = false) },
                                         marksMethod = marksMethod,
                                         onMarksMethod = {
                                             marksMethod = it
@@ -1115,6 +1120,17 @@ fun Dashboard(
             AccountPage(accountScreenMode, null)
             return@DashboardTheme
         }
+        // Give foreground sync, account setup and tour prompts priority over release checks.
+        val canShowUpdate = resumed == Lifecycle.State.RESUMED && accountScreenMode == null &&
+            !busy && !launchingSync && refresh == null && !showOffer && tourStep == null &&
+            !showSemesterSwitcher && timetableEditorRequest == null && !confirming
+        LaunchedEffect(canShowUpdate, pendingWindow) {
+            if (canShowUpdate && pendingWindow == null) {
+                delay(1000)
+                updates.check(automatic = true)
+            }
+        }
+        if (canShowUpdate) AppUpdateDialog(updates)
         val accountMotion = rememberPageMotion(
             accountScreenMode,
             intercept = if (busy) { {} } else null,
@@ -1133,6 +1149,7 @@ fun Dashboard(
 
 @Composable
 private fun ProfileScreen(
+    onCheckUpdates: () -> Unit,
     marksMethod: MarksScenario?,
     onMarksMethod: (MarksScenario?) -> Unit,
     attendanceTarget: Int,
@@ -1316,6 +1333,11 @@ private fun ProfileScreen(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
         )
+        SecondaryButton(
+            onClick = onCheckUpdates,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().testTag("profile_check_updates"),
+        ) { Text("Check for updates") }
         return
     }
     GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {

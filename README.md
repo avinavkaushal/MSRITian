@@ -45,11 +45,11 @@ MSRITian is an independent student project with no affiliation to Ramaiah Instit
 
 ### How long does sync take?
 
-Two tests on a Galaxy A52s with saved verification took about 23–24 seconds. The app reads separate portal pages for each course, loading up to two at once with short pauses to limit portal load. Your connection, course count, portal response times and verification prompts can change the total.
+Two tests on a physical Android phone with saved verification took about 23–24 seconds. The app reads separate portal pages for each course, loading up to two at once with short pauses to limit portal load. Your connection, course count, portal response times and verification prompts can change the total.
 
 ### Refresh your records
 
-After your first successful sync, the first eligible foreground open in each half of the day triggers Sync. The windows begin at midnight and noon India time. A successful manual sync counts for that window. A failed, interrupted or cooldown-blocked automatic attempt won’t retry until the next window. Verification prompts still apply.
+After your first successful sync, the first eligible foreground open in each six-hour window triggers Sync. The windows begin at midnight, 6 AM, noon and 6 PM India time. A successful manual sync counts for that window. A failed, interrupted or cooldown-blocked automatic attempt won’t retry until the next window. Verification prompts still apply.
 
 Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics** course or marks list. After a successful sync, wait five minutes before refreshing the same account. If a refresh fails, your previously saved records remain available.
 
@@ -61,6 +61,14 @@ Open **Profile → Preferences**. The **Attendance target** defaults to 85% and 
 
 > [!TIP]
 > **Why does my attendance count differ from the portal?** The portal may already include future sessions. MSRITian preserves the portal percentage and labels those sessions **Recorded in advance**. Each session joins your running count on its local date, even offline.
+
+## App updates
+
+If you have v1.0.21 or earlier, [download the latest APK](https://github.com/avinavkaushal/MSRITian/releases/latest) and install it over your existing app once.
+
+Starting with v1.0.22, the release build checks GitHub for a newer stable version when you open the dashboard, once every 24 hours after a successful check. You can also tap **Profile → Check for updates** at any time. An offline check leaves your saved records available and can retry on a later open.
+
+Choose **Later** to wait a day or **Update now** to download the APK. After verification, allow installs from MSRITian if Android asks, return to the app and tap **Install**. Confirm the update without uninstalling the app to keep your data.
 
 ## Privacy
 

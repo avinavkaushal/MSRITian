@@ -1,10 +1,14 @@
 # Portal feasibility and decision log
 
-## Current decision · 1.0.21
+## Current decision · 1.0.22
 
-**Source review.** Manual and foreground sync use private GeckoView. Daily foreground windows start at midnight and noon IST. The app reads up to two academic pages at a time and waits 400 ms between groups. Saved secondary verification waits three seconds before a single submission. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
+**Source review.** Manual and foreground sync use private GeckoView. Daily foreground windows start at midnight, 6 AM, noon and 6 PM IST. The app reads up to two academic pages at a time and waits 400 ms between groups. Saved secondary verification waits three seconds before a single submission. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
 
 **Participant report.** The owner reported a complete Android semester import. This does not establish institutional endorsement or iPhone compatibility.
+
+**Owner decision · local 1.0.22.** Keep the existing foreground-only sync checks and per-account attempt marker. Change only the opening label in the floating pill to “Syncing…”. The full-screen flow keeps “Signing in…”. Source review found one success haptic when “Updated” appears, with dismissal after 900 ms.
+
+**Source review · app updates.** The public GitHub latest release for v1.0.21 included a SHA-256 digest and a versioned APK. Check stable releases independently of private portal sessions. Require a user action before downloading and Android confirmation for installation. People on 1.0.21 and earlier must install 1.0.22 manually to receive future in-app update prompts.
 
 ## Historical evidence and decisions
 
@@ -608,3 +612,7 @@ Participant report · Blue light extended below the card. Source review found an
 **Device observation.** On a Galaxy A52s, two runs with a 400 ms pause between groups and a four-second secondary delay took 24.678 s and 23.988 s. With a three-second delay the two runs took 23.916 s and 23.082 s. Both completed on the first attempt. Portal response times varied. These measurements come from the instrumented test builds and cannot predict performance for every student.
 
 **Decision.** Keep the three-second delay, bounded paired reads, runtime warm-up and five-minute cooldown. Remove experimental timing and failure logs from the release. The browser still starts each sync with a fresh private session. Retain manual verification and stop on denial or connection failure.
+
+### Local app updater · 1.0.22
+
+**Device observation.** An isolated API 37 emulator using the new updater with a temporary older debug version detected, downloaded and verified the public v1.0.21 APK. Android resolved the installer intent. The final user confirmation was not exercised. A separate USB upgrade on the Galaxy A52s installed the signed local 1.0.22 APK with a matching checksum.

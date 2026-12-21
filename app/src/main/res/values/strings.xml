@@ -181,7 +181,7 @@
     <string name="portal_entry_close">Close</string>
     <string name="sync_cooldown">Sync is available every 5 minutes. Try again in %1$d:%2$02d.</string>
     <string name="sync_start_failed">Couldn’t start sync. Try again.</string>
-    <string name="sync_pill_signing_in">Signing in…</string>
+    <string name="sync_pill_signing_in">Syncing…</string>
     <string name="sync_pill_fetching">Fetching your data…</string>
     <string name="sync_pill_cie">Fetching CIE…</string>
     <string name="sync_pill_saving">Wrapping up…</string>

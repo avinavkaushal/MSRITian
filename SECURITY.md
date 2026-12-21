@@ -1,5 +1,13 @@
 # Privacy and security
 
+## App updates
+
+The release dashboard checks the public GitHub Releases API for avinavkaushal/MSRITian. GitHub sees normal network metadata such as the IP address. The request uses no account credentials, student data or portal session. Only successful checks start the 24-hour interval. The manual check bypasses it.
+
+A student must choose to download. Accept only a matching versioned APK from the repository over HTTPS and restrict redirects to GitHub asset hosts. Check the exact length and GitHub SHA-256 digest, then require the installed package name and signer set, the advertised version name and a higher Android version code. A rebuild signed with a different key cannot update this installation. Verification failures stop before installer handoff.
+
+The APK stays in private cache. Only verified files are eligible for temporary read grants through the non-exported update provider. Android controls permission to install from this source and asks for installation confirmation.
+
 ## Embedded sync
 
 The session-check activity opens the official site in the default browser. Academic sync runs separately in the app. Synthetic loopback pages and the fixture server are confined to test builds. Production sync has no dependency on an external browser extension or pairing service.
