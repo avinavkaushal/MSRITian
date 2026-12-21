@@ -1,5 +1,9 @@
 # Privacy and security
 
+## Sync error reporting
+
+The sync window blocks screen capture until the dedicated error screen has rendered with the browser hidden. Retrying restores protection before reopening the browser. Semester confirmation and cancellation remain protected. Error messages use app resources. **Copy error details** writes only diagnostic codes, the stage, course position and total when available, and app and Android versions to the system clipboard. The app does not send the report. Never include portal text, exceptions, account details, course names or verification data.
+
 ## App updates
 
 The release dashboard checks the public GitHub Releases API for avinavkaushal/MSRITian. GitHub sees normal network metadata such as the IP address. The request uses no account credentials, student data or portal session. Only successful checks start the 24-hour interval. The manual check bypasses it.

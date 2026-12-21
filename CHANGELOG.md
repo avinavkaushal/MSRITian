@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0.23 · Sync error reporting
+
+- Take a screenshot of the sync error screen. Other sync screens remain protected.
+- Tap **Copy error details** to share the error code, stage, course progress when available, and app and Android versions. The report excludes login details and academic records.
+
 ## 1.0.22 · In-app updates and four daily sync windows
 
 - Check for updates in Profile or let the app check GitHub daily. Review release notes and download a verified update inside the app.

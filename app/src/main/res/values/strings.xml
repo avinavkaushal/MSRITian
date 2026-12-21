@@ -186,4 +186,7 @@
     <string name="sync_pill_cie">Fetching CIE…</string>
     <string name="sync_pill_saving">Wrapping up…</string>
     <string name="sync_pill_updated">Updated</string>
+    <string name="portal_copy_error">Copy error details</string>
+    <string name="portal_error_copied">Error details copied</string>
+    <string name="portal_copy_failed">Could not copy. You can take a screenshot here.</string>
 </resources>

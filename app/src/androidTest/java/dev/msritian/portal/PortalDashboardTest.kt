@@ -385,6 +385,50 @@ class PortalDashboardTest {
         }
     }
 
+    @Test fun onlyFailureAllowsCaptureAndCopiesSafeDetails() {
+        var fixture = SyntheticFixture.SEMESTER_EXPIRED
+        PortalSyncEnvironment.configureTestEnvironment(database) {
+            FixtureTarget(SyntheticFixtureServer(runner.context.assets, fixture) {})
+        }
+        val store = PortalAccountStore(app)
+        store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 1))
+        val activity = runner.startActivitySync(
+            Intent(app, PortalSyncActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        fun secure(): Boolean {
+            var result = false
+            runner.runOnMainSync {
+                result = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
+            }
+            return result
+        }
+        try {
+            assertTrue(secure())
+            awaitLabel(app.getString(R.string.portal_fail_verification_required))
+            eventually { !secure() }
+            click(app.getString(R.string.portal_copy_error))
+            val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
+            eventually {
+                clipboard.primaryClip?.getItemAt(0)?.text?.toString()?.startsWith(
+                    "Error: VERIFICATION_REQUIRED\nStage: CIE\nCourse progress: 2/3\nMSRITian ",
+                ) == true
+            }
+            fixture = SyntheticFixture.SEMESTER_CANCEL
+            click("Sign in again")
+            eventually { secure() }
+            click(app.getString(R.string.portal_sync_cancel_read))
+            awaitLabel(app.getString(R.string.portal_sync_return_dashboard))
+            assertTrue(secure())
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(database)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun recoveryDoesNotRetryDeniedRequests() {
         val policy = PortalBridgePolicy
         val failures = PortalBridgePolicy.FailureReason.entries

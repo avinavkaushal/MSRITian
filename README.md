@@ -55,6 +55,8 @@ Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics*
 
 If MSRITian cannot verify the portal’s secure connection, **Continue in browser** opens the official HTTPS address in your default browser. MSRITian sends no saved credentials or session data. If the browser also shows a security warning, wait until the connection is secure before signing in. To refresh the app, return to MSRITian and tap **Try again**.
 
+If sync fails, tap **Copy error details** or take a screenshot of the error screen. The report includes the error code, sync stage, course progress when available, and app and Android versions. Nothing is sent automatically.
+
 ### Personalize your dashboard
 
 Open **Profile → Preferences**. The **Attendance target** defaults to 85% and controls the below-target count on Home and the filter in Academics. **Lab batch** defaults to **All**. Choose your batch to filter the Home calendar while keeping all batches visible in **Planner → Week**. Refreshing keeps both preferences.

@@ -571,3 +571,11 @@ Signed compact APK at `app/build/verified/1.0.22/MSRITian-v1.0.22.apk` with SHA-
 **Isolated emulator.** Six focused instrumentation checks passed on an ARM64 API 37 emulator after dismissing a system UI timeout dialog. They covered synthetic release metadata, installed-package and archive comparisons, provider access, haptic settings, the “Syncing…” pill with manual fallback and synthetic completion through “Updated” and dismissal.
 
 **Public release check on the isolated emulator.** A temporary debug version override (1.0.20, code 50) exercised the new updater against the public v1.0.21 release. The manual check found the correct release, reported progress through 100%, verified the APK and resolved the Android installer. The downloaded SHA-256 matched the v1.0.21 record above. Installation confirmation and replacement through the Android installer were not exercised. The version override and network test were external to the checkout.
+
+### 1.0.23 (53) · Sync error reporting
+
+Signed compact APK at `app/build/verified/1.0.23/MSRITian-v1.0.23.apk` with SHA-256 `eca83ad3f316357a873202736482b9cb6c4a56fa381eb28171b4e28f1a0ad365`. Verified the package, version, ARM64 ABI, 16 KB alignment, both portal scripts, absence of synthetic pages and matching signing certificate with the verified 1.0.22 APK.
+
+160 JVM and 41 JavaScript tests passed. Debug, instrumentation and release APKs assembled. Release lint reported 0 errors, 43 warnings and 2 hints. Debug lint reproduced the existing API 33 readNBytes error in debug-only SyncService.
+
+On an isolated Pixel 6 API 37 emulator, the focused synthetic session-expiry test passed after two timeouts during compilation. It checked the secure window flag on entry, error, retry and cancellation, and read back the copied error code, stage and course position. No physical phone, live portal, full instrumentation suite or hardware screenshot shortcut was tested.

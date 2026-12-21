@@ -1,6 +1,12 @@
 # Portal feasibility and decision log
 
-## Current decision · 1.0.22
+## Current decision · 1.0.23
+
+**Participant report.** A student could not screenshot a failed sync. The cause of the sync failure and its connection to course count remain unknown.
+
+**Owner decision and source review.** Allow capture on the dedicated sync error screen and provide a copy action. Semester confirmation shares the failed state, so enable capture only after rendering the sanitized error. Keep the portal, confirmation, cancellation and retry protected. Show the course position when available. A position identifies the current course, not a count of successfully saved records.
+
+## 1.0.22
 
 **Source review.** Manual and foreground sync use private GeckoView. Daily foreground windows start at midnight, 6 AM, noon and 6 PM IST. The app reads up to two academic pages at a time and waits 400 ms between groups. Saved secondary verification waits three seconds before a single submission. The external browser fallback is for viewing only. See [Architecture](ARCHITECTURE.md) and [Privacy and security](SECURITY.md).
 

@@ -104,8 +104,8 @@ open class PortalSyncActivity : ComponentActivity() {
         data object AccountChanged : SaveOutcome
         data object AccountUnavailable : SaveOutcome
         data object SemesterUnresolved : SaveOutcome
-        data class SemesterConflict(val message: String) : SaveOutcome
-        data class ValidationFailure(val message: String) : SaveOutcome
+        data object SemesterConflict : SaveOutcome
+        data object ValidationFailure : SaveOutcome
     }
 
     private data class UiState(
@@ -130,6 +130,7 @@ open class PortalSyncActivity : ComponentActivity() {
         val progressText: String = "",
         val failedClosed: Boolean = false,
         val failureReason: FailureReason? = null,
+        val errorDetails: String = "",
         val recoveryText: String = "",
         val saving: Boolean = false,
         val unresolvedPreview: PortalPreview? = null,
@@ -145,6 +146,8 @@ open class PortalSyncActivity : ComponentActivity() {
     private var uiState: UiState
         get() = state
         set(value) {
+            // Protect the window synchronously before any transition away from the error.
+            if (state.failedClosed && value !== state) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             state = value
             if (!floating) return
             // Startup precedes the decision to attempt automatic sign-in.
@@ -216,7 +219,7 @@ open class PortalSyncActivity : ComponentActivity() {
     private var pendingReadRoster: List<RosterEntry> = emptyList()
     private var lastProgressCurrent = 0
     private var browserFailedClosed = false
-    private var deferredFailure: Pair<FailureReason, String?>? = null
+    private var deferredFailure: FailureReason? = null
     private var tearingDown = false
     private var pendingStartRunnable: Runnable? = null
 
@@ -597,6 +600,22 @@ open class PortalSyncActivity : ComponentActivity() {
         onClose: () -> Unit,
     ) {
         val c = MaterialTheme.colorScheme
+        // The semester picker also uses FAILED. Only this composable can allow capture,
+        // after a frame containing the sanitized error has replaced the private portal.
+        androidx.compose.runtime.DisposableEffect(state) {
+            val observer = reviewContainer.viewTreeObserver
+            val committed = Runnable {
+                if (!isFinishing && !isDestroyed && uiState === state &&
+                    state.unresolvedPreview == null && geckoView.visibility == View.GONE
+                ) window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            observer.registerFrameCommitCallback(committed)
+            reviewContainer.invalidate()
+            onDispose {
+                if (observer.isAlive) observer.unregisterFrameCommitCallback(committed)
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        }
         val allowRestart = state.failureReason?.let(PortalBridgePolicy::allowsManualRestart) == true
         val restartLabel = when (state.failureReason) {
             FailureReason.VERIFICATION_REQUIRED,
@@ -642,6 +661,25 @@ open class PortalSyncActivity : ComponentActivity() {
                 }
             }
 
+            Text(state.errorDetails, style = MaterialTheme.typography.bodySmall)
+            SecondaryButton(
+                onClick = {
+                    val copied = runCatching {
+                        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                            android.content.ClipData.newPlainText("MSRITian", state.errorDetails),
+                        )
+                    }.isSuccess
+                    if (!copied || android.os.Build.VERSION.SDK_INT < 33) {
+                        android.widget.Toast.makeText(
+                            this@PortalSyncActivity,
+                            if (copied) R.string.portal_error_copied else R.string.portal_copy_failed,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            ) { Text(stringResource(R.string.portal_copy_error)) }
+
             if (state.failureReason == FailureReason.SECURITY_ERROR) {
                 var browserUnavailable by remember { mutableStateOf(false) }
                 SecondaryButton(
@@ -680,6 +718,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun startBrowserSession() {
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         teardownBrowserSession()
         val gen = ++sessionGeneration
         browserFailedClosed = false
@@ -1118,7 +1157,7 @@ open class PortalSyncActivity : ComponentActivity() {
             when (type) {
                 "contextError" -> failClosed(FailureReason.NOT_INCOGNITO_CONTEXT)
                 "pageNotice", "readError" ->
-                    failClosed(PortalBridgePolicy.mapReadErrorCode(json.optString("code")))
+                    failClosed(PortalBridgePolicy.mapReadErrorCode(json.optString("code")), source = json)
                 else -> failClosed(FailureReason.UNEXPECTED_PAYLOAD)
             }
         }
@@ -1441,7 +1480,7 @@ open class PortalSyncActivity : ComponentActivity() {
         if (incomplete || !PortalBridgePolicy.canReadSemester(entries, incomplete, semester)) {
             failClosed(
                 reason = FailureReason.UNEXPECTED_PAYLOAD,
-                detailOverride = getString(R.string.portal_recover_incomplete_roster),
+                recoveryRes = R.string.portal_recover_incomplete_roster,
             )
             return
         }
@@ -1626,7 +1665,7 @@ open class PortalSyncActivity : ComponentActivity() {
             }
         }
         clearReadState()
-        failClosed(reason)
+        failClosed(reason, source = json)
     }
 
     private fun handleSemesterPayloadMessage(json: JSONObject) {
@@ -1868,7 +1907,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 SaveOutcome.SemesterUnresolved -> {
                     uiState = uiState.copy(saving = false)
                     if (browserFailedClosed) {
-                        showFailureScreen(deferredFailure?.first ?: FailureReason.SEMESTER_UNRESOLVED)
+                        showFailureScreen(deferredFailure ?: FailureReason.SEMESTER_UNRESOLVED)
                     } else {
                         // Disconnect before waiting for input. Keep only the verified batch in
                         // activity memory. Confirmation runs the account and Room checks again.
@@ -1877,20 +1916,20 @@ open class PortalSyncActivity : ComponentActivity() {
                         uiState = uiState.copy(unresolvedPreview = preview)
                     }
                 }
-                is SaveOutcome.SemesterConflict -> {
+                SaveOutcome.SemesterConflict -> {
                     uiState = uiState.copy(saving = false)
                     if (!browserFailedClosed) {
-                        failClosed(FailureReason.SEMESTER_CONFLICT, detailOverride = outcome.message)
+                        failClosed(FailureReason.SEMESTER_CONFLICT)
                     } else {
-                        showFailureScreen(FailureReason.SEMESTER_CONFLICT, detailOverride = outcome.message)
+                        showFailureScreen(FailureReason.SEMESTER_CONFLICT)
                     }
                 }
-                is SaveOutcome.ValidationFailure -> {
+                SaveOutcome.ValidationFailure -> {
                     uiState = uiState.copy(saving = false)
                     if (!browserFailedClosed) {
-                        failClosed(FailureReason.UNEXPECTED_PAYLOAD, detailOverride = outcome.message)
+                        failClosed(FailureReason.UNEXPECTED_PAYLOAD, recoveryRes = R.string.portal_sync_save_error_generic)
                     } else {
-                        showFailureScreen(FailureReason.UNEXPECTED_PAYLOAD, detailOverride = outcome.message)
+                        showFailureScreen(FailureReason.UNEXPECTED_PAYLOAD, recoveryRes = R.string.portal_sync_save_error_generic)
                     }
                 }
             }
@@ -1955,17 +1994,12 @@ open class PortalSyncActivity : ComponentActivity() {
             SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (conflict: SemesterConflictException) {
-            SaveOutcome.SemesterConflict(
-                conflict.message ?: getString(R.string.portal_recover_semester_conflict),
-            )
+        } catch (_: SemesterConflictException) {
+            SaveOutcome.SemesterConflict
         } catch (_: UnresolvedSemesterException) {
             SaveOutcome.SemesterUnresolved
-        } catch (err: Throwable) {
-            val message = (err as? IllegalArgumentException)?.message
-                ?: (err as? ImportFailure)?.reason
-                ?: getString(R.string.portal_sync_save_error_generic)
-            SaveOutcome.ValidationFailure(message)
+        } catch (_: Throwable) {
+            SaveOutcome.ValidationFailure
         }
     }
 
@@ -2343,7 +2377,7 @@ open class PortalSyncActivity : ComponentActivity() {
         targetSession.promptDelegate = handler
     }
 
-    private fun failClosed(reason: FailureReason, detailOverride: String? = null) {
+    private fun failClosed(reason: FailureReason, recoveryRes: Int = failureRecoveryRes(reason), source: JSONObject? = null) {
         verification = null
         if (browserFailedClosed) return
         browserFailedClosed = true
@@ -2360,7 +2394,7 @@ open class PortalSyncActivity : ComponentActivity() {
             if (s.isOpen) s.stop()
         }
         if (uiState.saving) {
-            deferredFailure = reason to detailOverride
+            deferredFailure = reason
             updateContentVisibility(showReviewOrFailure = true)
             uiState = uiState.copy(
                 starting = false,
@@ -2369,10 +2403,10 @@ open class PortalSyncActivity : ComponentActivity() {
             )
             return
         }
-        showFailureScreen(reason, detailOverride)
+        showFailureScreen(reason, recoveryRes, source)
     }
 
-    private fun showFailureScreen(reason: FailureReason, detailOverride: String? = null) {
+    private fun showFailureScreen(reason: FailureReason, recoveryRes: Int = failureRecoveryRes(reason), source: JSONObject? = null) {
         deferredFailure = null
         trustedStudentName = null
         updateContentVisibility(showReviewOrFailure = true)
@@ -2380,9 +2414,13 @@ open class PortalSyncActivity : ComponentActivity() {
             syncStage = SyncStage.FAILED,
             failedClosed = true,
             failureReason = reason,
+            errorDetails = syncErrorDetails(
+                reason, uiState.syncStage, uiState.currentCourseIndex, uiState.roster.size,
+                source?.optString("code"), source?.optString("stage"), android.os.Build.VERSION.RELEASE,
+            ),
             statusText = getString(failureStringRes(reason)),
             statusIsError = true,
-            recoveryText = detailOverride ?: getString(failureRecoveryRes(reason)),
+            recoveryText = getString(recoveryRes),
         )
     }
 
