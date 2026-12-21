@@ -14,6 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/avinavkaushal/MSRITian/releases/latest">Download APK</a> ·
+  <a href="https://msritian.vercel.app/">Website</a> ·
   <a href="#first-sync">First sync</a> ·
   <a href="#privacy">Privacy</a> ·
   <a href="#build-and-install">Build and install</a> ·
