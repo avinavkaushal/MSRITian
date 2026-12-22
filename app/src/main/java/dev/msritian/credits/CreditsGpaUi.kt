@@ -3,6 +3,10 @@ package dev.msritian.credits
 import dev.msritian.ui.LocalTour
 import dev.msritian.ui.QuickTourStep
 import dev.msritian.ui.tourAnchor
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -207,7 +211,9 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                                 }
                             }
                         }
-                    } else ExamSlider(requireNotNull(course.finalCie), see, { save() }) { new ->
+                    } else ExamSlider(
+                        requireNotNull(course.finalCie), see, preview != null || row.effectiveCredits != null, { save() },
+                    ) { new ->
                         scores[i].floatValue = new
                         dirty.value = true
                     }
@@ -237,20 +243,38 @@ private fun Metric(label: String, value: Double?, modifier: Modifier = Modifier)
 }
 
 @Composable
-private fun ExamSlider(cie: Double, see: Double, finish: () -> Unit, onChange: (Float) -> Unit) {
+private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: () -> Unit, onChange: (Float) -> Unit) {
     val type = MsritianTheme.typography
     val colors = MsritianTheme.colors
     val grade = requireNotNull(predictGrade(cie, see))
     val summary = "${formatCreditValue(see)} / 50 · Total ${formatCreditValue(cie + see)} · ${grade.letter}"
+    val context = LocalContext.current.applicationContext
+    val hint = stringResource(R.string.gpa_set_credits_hint)
+    val toast = remember(context, hint) { android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_SHORT) }
+    DisposableEffect(hasCredits, toast) { onDispose { toast.cancel() } }
     Column(Modifier.tourAnchor(QuickTourStep.GPA)) {
         Text("SEE $summary", style = type.headline, color = colors.accent)
-        dev.msritian.ui.GlassSlider(
-            value = LocalTour.current?.let { 35f + it.motion.value * 8f } ?: see.toFloat(),
-            onValueChange = { onChange(round(it * 2f) / 2f) },
-            valueRange = 0f..50f,
-            onValueChangeFinished = finish,
-            modifier = Modifier.semantics { contentDescription = "Semester end marks"; stateDescription = summary },
-        )
+        Box {
+            dev.msritian.ui.GlassSlider(
+                value = LocalTour.current?.let { 35f + it.motion.value * 8f } ?: see.toFloat(),
+                onValueChange = { if (hasCredits) onChange(round(it * 2f) / 2f) },
+                valueRange = 0f..50f,
+                enabled = hasCredits,
+                onValueChangeFinished = finish,
+                modifier = if (hasCredits) Modifier.semantics {
+                    contentDescription = "Semester end marks"
+                    stateDescription = summary
+                } else Modifier.alpha(.5f).clearAndSetSemantics { },
+            )
+            if (!hasCredits) {
+                Box(Modifier.matchParentSize()
+                    .semantics { contentDescription = hint }
+                    .clickable { toast.show() }
+                    .pointerInput(toast) {
+                        detectHorizontalDragGestures(onDragStart = { toast.show() }) { _, _ -> }
+                    })
+            }
+        }
     }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.forEach { target ->
@@ -258,7 +282,10 @@ private fun ExamSlider(cie: Double, see: Double, finish: () -> Unit, onChange: (
             FilterChip(
                 selected = grade == target,
                 enabled = need != null,
-                onClick = { need?.let { onChange(it.toFloat()); finish() } },
+                onClick = {
+                    if (!hasCredits) toast.show()
+                    else need?.let { onChange(it.toFloat()); finish() }
+                },
                 label = { Text("${target.letter}  ${need?.let(::formatCreditValue) ?: "—"}") },
             )
         }

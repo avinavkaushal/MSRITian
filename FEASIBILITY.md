@@ -1,6 +1,76 @@
 # Portal feasibility and decision log
 
-## Current decision · 1.0.24
+## 1.0.27 (57)
+
+**Decision.** Combine the unpublished changes with a separate What-if simulator card. The attendance goal and simulator share the same local counts. GPA marks and grade shortcuts require a credit selection for that subject. Explicit zero is a selection for a non-credit subject.
+
+**Source review.** The floating sync pill previously installed a Back handler above the page handlers. Limit cancellation to Home and the explicit cancel control. Forward Back from the transparent refresh window to the dashboard while the browser is hidden. Keep visible portal interaction separate. A pending tour invitation now survives a failed initial attempt and is consumed when shown for the imported profile.
+
+**Emulator evidence.** Synthetic failed sign-in followed by retry and reopening offered the tour once. The API 37 emulator reported gesture mode but SystemUI reported its edge handler detached and disabled. A synthetic edge swipe did not return to the list. Physical gesture behavior remains unconfirmed.
+
+## Phase 2 · local 1.0.26 (56)
+
+**Source review.** Account setup previously persisted a reusable identity before the portal confirmed it. The reminder receiver also trusted an account ID in preferences. The new gate keeps a fresh attempt in memory and publishes credentials only after a matching verified import. Existing encrypted logins remain usable offline, including older installs for which past verification cannot be reconstructed. The existing five-minute sync cooldown still applies.
+
+**Retention decision.** Sign-out keeps local records. A separate erase action would require fresh authentication, a confirmation identifying the account and all affected semesters, and recoverable deletion across Room, credits, preferences, change history, reminders and widgets. It could not revoke files saved elsewhere. This phase assesses that option and leaves deletion out of sign-out.
+
+**Backup decision.** Keep the original envelope, read both payload versions and support explicit replay after interruption. See [coverage and merge rules](DATA_SCHEMA.md#local-backup-coverage). No live portal assumptions are needed for this change.
+
+**Synthetic emulator observations.** After sign-out, re-entering an account left the dashboard locked. A completed synthetic identity check and import restored offline access. A separate forced process restart discarded an unverified attempt and retained an existing signed-in account. Replaying an interrupted backup on a fresh database completed the missing stores without duplicating plans or classes. These checks used fictional data on API 37.
+
+## Local revision · 1.0.26 (56)
+
+**Owner decision.** Keep the unpublished version and code. Recovery is opt-in, temporary and count-based. It converts up to the existing elapsed absences into projected presents at a fixed conducted count. Only future misses increase that count. The target calculation uses recovered counts, and disabling recovery clears the adjustment. No calendar, Room or portal record changes.
+
+**Timing inference.** Attendance and timetable now share interval parsing. In addition to mixed-clock afternoon corrections, infer 09:55–10:50 for unmarked 09:55–09:50 and 15:35–16:30 for unmarked 03:35–04:30. These are inferred scheduled periods, not confirmed teacher corrections. Explicit AM/PM and valid 50-minute periods retain their source interpretation. Other reversed intervals still fail validation.
+
+**Synthetic checks.** Both parsing paths agree on the observed interval patterns. Recovering two absences from 10/15 gives 12/15 (80%). One future miss then gives 12/16 (75%). Over-recovery is rejected.
+
+## Events cross-check · 1.0.26
+
+**Browser observation.** The visible calendar parsed as AVAILABLE with semester and both date bounds detected. Fourteen matching title lines corresponded to 18 dated entries, including two titles with three dates each. All dates fell within the calendar bounds. Storage and rendering were not checked.
+
+## Exam history cross-check · 1.0.26
+
+**Browser observation.** The parser recognized the overall CGPA and all four visible periods, including SGPA and earned credits for each. Three periods provided a numeric CGPA. The first displayed period had a blank CGPA label before its course table. Preserve that null. This page check did not test storage or app rendering.
+
+## Timetable cross-check · 1.0.26
+
+**Browser observation.** The visible schedule repeats 09:55–09:50 between periods ending at 09:55 and starting at 11:05. Three other day tables show 09:55–10:50. The schedule also contains 15:35–04:30 immediately after a period ending at 15:35.
+
+**Source and inference.** Timetable tryTimeRange rejects both intervals. The schedule supports 10:50 and 16:30 as likely ends but is itself inconsistent. It cannot independently confirm every attendance correction.
+
+## Follow-up · 1.0.26 courses four through ten
+
+**Browser observation.** Individual time checks passed for courses 4–10. Course 9 included one unmarked 03:35–04:30 interval parsed as morning and one mixed-clock interval corrected to 15:35–16:30. All 45 course 10 intervals passed, including 11 lasting 50 minutes and 15 lasting 55 minutes from the same 09:00 start.
+
+**Hypothesis.** The unmarked course 9 interval may be afternoon. Keep it flagged for review. Course 10 shows why a start time alone cannot determine duration. These checks did not validate full imports.
+
+## Follow-up · 1.0.26 course three
+
+**Participant report.** Sync reached course 3/10 and stopped with ATT_TIME_ORDER.
+
+**Browser observation.** Replaying the visible attendance time column through the local parser rejected 16 of 41 intervals. All 16 ended five minutes before their morning start. Twelve valid intervals with that start lasted 55 minutes.
+
+**Hypothesis.** A one-hour end-time error would explain the pattern. The start could also be wrong. The afternoon inference does not apply. Confirm the scheduled period before inferring a correction.
+
+## Current decision · 1.0.26 local update
+
+**Decision.** For attendance only, infer PM for an unmarked end in hours 1–11 after an unmarked 24-hour start from 13:00 onward when the result is exactly 55 or 110 minutes. This inference fits the observed rows. Other reversed ranges remain invalid.
+
+**Synthetic verification.** The regression failed before correction and passed afterward. Duplicate detection runs after correction, and explicit AM/PM markers prevent inference.
+
+## 1.0.25 local diagnostic
+
+**Device observation.** An authorized sync on Galaxy A52s, Android 14, reproduced Attendance 2/10 with ATT_TIME_ORDER after the in-place update. Both times parsed, but the end was less than or equal to the start. No raw row was collected.
+
+**Browser observation.** A subsequent authorized read of the time column found four of 46 ranges with a 24-hour afternoon start and an earlier, unmarked end. The same page also contained 14 instances of the 24-hour equivalent for one of those ranges.
+
+**Hypothesis.** Mixed clock notation explains all four failures. Interpreting the end as PM yields 55 or 110 minutes. Preserve validation until a narrow correction is tested. Do not drop classes.
+
+## 1.0.24
+
+**Participant report.** Attendance failed with `INCOMPLETE_DATA` at 2/10. **Device observation.** USB checks confirmed Android 14 and 1.0.24 (54). **Source and synthetic checks.** Progress precedes the second attendance request. Empty records, duplicate slots, an unsupported status and an extra row cell each triggered the same parser exception. The bridge also maps some response validation failures to this code. The actual cause remains unknown. Keep validation intact pending evidence from the failing response.
 
 **Owner decision.** The small pilot group can reinstall. Replace the former debug signing identity directly with a dedicated production key. Keep the production package ID, retire the local debug signing option and require the same production certificate on future releases. No rotation or transition release. This supersedes the earlier continuity requirement for 1.0.23.
 

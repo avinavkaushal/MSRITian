@@ -437,6 +437,11 @@ internal object PlannerReminderManager {
         }
     }
 
+    private fun verifiedAccount(app: Application, prefs: Preferences): String? =
+        prefs[PlannerReminderPrefs.activeAccountId]?.takeIf { expected ->
+            runCatching { dev.msritian.portal.PortalAccountStore(app).current()?.id }.getOrNull() == expected
+        }
+
     private suspend fun completePlanFromNotificationLocked(
         app: Application,
         profileId: String,
@@ -444,7 +449,7 @@ internal object PlannerReminderManager {
     ): Boolean {
         val store = PortalSyncEnvironment.preferences(app)
         val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.first()
-        val accountId = prefs[PlannerReminderPrefs.activeAccountId] ?: return false
+        val accountId = verifiedAccount(app, prefs) ?: return false
         val selectedProfileId = prefs[PlannerReminderPrefs.activeProfile]
         val repo = DashboardModel.sharedRepository(app)
         val visible = repo.profiles.first().filter { it.belongsToPortalAccount(accountId) }
@@ -463,7 +468,7 @@ internal object PlannerReminderManager {
     private suspend fun reconcileLocked(app: Application) {
         val store = PortalSyncEnvironment.preferences(app)
         val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.first()
-        val accountId = prefs[PlannerReminderPrefs.activeAccountId]
+        val accountId = verifiedAccount(app, prefs)
         val enabled = accountId != null && prefs[PlannerReminderPrefs.enabledForAccount(accountId)] == true
         val selectedProfileId = prefs[PlannerReminderPrefs.activeProfile]
         val previousArmed = prefs[PlannerReminderPrefs.armedReminders].orEmpty()

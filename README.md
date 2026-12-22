@@ -80,7 +80,11 @@ Academic records stay on your device in a local Room database. MSRITian has no s
 
 Open **Profile → Settings** to edit your login or manage **To-do notifications**. Sign-in details are encrypted on your device. To remove saved secondary verification details, choose **Edit login → Verification → Enter manually** and tap **Save changes**.
 
-**Profile → Settings → Sign out** removes saved login details, resets your attendance target to 85% and lab batch to **All**, and hides your academic records. The records remain on the device for the next time you sign in to that account. See [Privacy and security](SECURITY.md) for details.
+**Profile → Settings → Sign out** removes saved login details, resets your attendance target to 85% and lab batch to **All**, and hides your academic records. Records stay on this device. After signing out or switching accounts, complete an online semester sync for that account to see them again. Students who stay signed in can still reopen the app offline. PDFs and backups you already saved remain in their chosen locations. See [Privacy and security](SECURITY.md) for details.
+
+### Moving your records
+
+Create an encrypted local backup from Profile and keep the passphrase separately. On another installation, sync the same account online first, then restore the file. Dated timetable changes, credits and grade scenarios travel with your semesters. Older backups still work. If a restore stops midway, select the same file again. See [backup contents and conflict rules](DATA_SCHEMA.md#local-backup-coverage).
 
 ## Build and install
 

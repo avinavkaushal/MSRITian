@@ -189,4 +189,5 @@
     <string name="portal_copy_error">Copy error details</string>
     <string name="portal_error_copied">Error details copied</string>
     <string name="portal_copy_failed">Could not copy. You can take a screenshot here.</string>
+    <string name="gpa_set_credits_hint">Please set credits for this subject first.</string>
 </resources>

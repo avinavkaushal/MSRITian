@@ -690,7 +690,9 @@ internal class CreditsGpaFileStore(
             val inputs = state.semesterInputs[profileId].orEmpty()
             val old = inputs[key] ?: CourseScenarioInput(key)
             val next = old.copy(seeTarget = see, manualGrade = manual)
-            state.copy(semesterInputs = state.semesterInputs + (profileId to (inputs + (key to next))))
+            val updated = if (next == CourseScenarioInput(key)) inputs - key else inputs + (key to next)
+            state.copy(semesterInputs = if (updated.isEmpty()) state.semesterInputs - profileId
+                else state.semesterInputs + (profileId to updated))
         }
 
     fun setScaleMax(profileId: String, scaleMax: Double): AccountCreditsState {
@@ -803,6 +805,37 @@ internal class CreditsGpaFileStore(
     fun saveExamHistory(profileId: String, history: ExamHistory) = mutateAccount(profileId) { state ->
         if ((state.examHistory?.readAt ?: 0L) > history.readAt) state
         else state.copy(examHistory = history)
+    }
+
+    fun mergeBackup(profileId: String, incoming: AccountCreditsState) = mutateAccount(profileId) { local ->
+        require(local.accountKey == incoming.accountKey)
+        if (local == AccountCreditsState(local.accountKey)) return@mutateAccount incoming
+        val inputs = incoming.semesterInputs.toMutableMap()
+        for ((id, courses) in local.semesterInputs) {
+            val merged = inputs[id].orEmpty().toMutableMap()
+            for ((code, value) in courses) {
+                val backup = merged[code]
+                merged[code] = value.copy(
+                    credits = value.credits ?: backup?.credits,
+                    gradePoint = value.gradePoint ?: backup?.gradePoint,
+                    seeTarget = value.seeTarget ?: backup?.seeTarget,
+                    manualGrade = value.manualGrade ?: backup?.manualGrade,
+                )
+            }
+            inputs[id] = merged
+        }
+        val published = incoming.publishedCourses.toMutableMap()
+        local.publishedCourses.forEach { (id, courses) -> published[id] = published[id].orEmpty() + courses }
+        local.copy(
+            scaleMax = if (local.semesterInputs.isEmpty() && local.priorSemesters.isEmpty() &&
+                local.scaleMax == DEFAULT_GRADE_POINT_SCALE) incoming.scaleMax else local.scaleMax,
+            semesterInputs = inputs,
+            publishedCourses = published,
+            publishedSemesters = incoming.publishedSemesters + local.publishedSemesters,
+            semesterSummaries = incoming.semesterSummaries + local.semesterSummaries,
+            priorSemesters = (local.priorSemesters + incoming.priorSemesters).distinctBy { it.id },
+            examHistory = listOfNotNull(local.examHistory, incoming.examHistory).maxByOrNull { it.readAt },
+        )
     }
 
     private fun mutateAccount(
@@ -948,9 +981,16 @@ internal object CreditsGpaStore {
         }
     }
 
+    private val targetDispatcher = kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
     private val targetWrites = kotlinx.coroutines.CoroutineScope(
-        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO.limitedParallelism(1)
+        kotlinx.coroutines.SupervisorJob() + targetDispatcher
     )
+
+    suspend fun backupState(context: Context, profileId: String): AccountCreditsState =
+        kotlinx.coroutines.withContext(targetDispatcher) { getAccountState(context, profileId) }
+
+    suspend fun mergeBackup(context: Context, profileId: String, state: AccountCreditsState) =
+        kotlinx.coroutines.withContext(targetDispatcher) { storeFor(context).mergeBackup(profileId, state) }
 
     fun saveTarget(context: Context, profileId: String, code: String, see: Double?, manual: String?) {
         val store = storeFor(context)

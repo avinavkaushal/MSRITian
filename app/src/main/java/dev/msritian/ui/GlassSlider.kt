@@ -23,6 +23,7 @@ internal fun GlassSlider(
     valueRange: ClosedFloatingPointRange<Float>,
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     val colors = MsritianTheme.colors
     val interactions = remember { MutableInteractionSource() }
@@ -31,6 +32,7 @@ internal fun GlassSlider(
     val scale = animateFloatAsState(if (dragging || pressed) 1.12f else 1f,
         if (ValueAnimator.areAnimatorsEnabled()) spring(.85f, 200f) else snap(), label = "glass thumb")
     Slider(
+        enabled = enabled,
         value = value, onValueChange = onValueChange, valueRange = valueRange,
         onValueChangeFinished = onValueChangeFinished, interactionSource = interactions,
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),

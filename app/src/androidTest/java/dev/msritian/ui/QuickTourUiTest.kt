@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import dev.msritian.portal.configure
 import android.app.Activity
 import android.app.Application
 import android.content.Intent

@@ -14,6 +14,9 @@ internal fun syncErrorDetails(
     androidVersion: String,
 ): String = buildString {
     val code = when (sourceCode) {
+        "ATT_COLUMNS", "ATT_INDEX", "ATT_STATUS", "ATT_DATE", "ATT_TIME", "ATT_TIME_ORDER",
+        "ATT_DUPLICATE", "ATT_HEADER", "ATT_NO_TABLE", "ATT_EMPTY", "ATT_LIMIT",
+        "ATT_CONTENT_TYPE", "ATT_SIZE" -> sourceCode
         "HTTP_ERROR", "INCOMPLETE_DATA" -> sourceCode
         else -> reason.name
     }

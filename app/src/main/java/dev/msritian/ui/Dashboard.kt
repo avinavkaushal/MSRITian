@@ -210,8 +210,6 @@ fun Dashboard(
     var requestedHomeDate by remember { mutableStateOf<Pair<Long, LocalDate>?>(null) }
 
     val active = state.profile
-    var offer by rememberSaveable { mutableStateOf(TourOffer.IDLE) }
-    var importedProfile by rememberSaveable { mutableStateOf<String?>(null) }
     // Consume eligibility at presentation. The visible invitation never survives a restart.
     var showOffer by remember(state.account?.id) { mutableStateOf(false) }
     var tourStep by remember(state.account?.id) { mutableStateOf<QuickTourStep?>(null) }
@@ -433,16 +431,19 @@ fun Dashboard(
     var pendingWindow by remember { mutableStateOf<Long?>(null) }
     var launchingSync by rememberSaveable { mutableStateOf(false) }
     var refresh by model.refresh
+    val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    DisposableEffect(refresh, dispatcher) {
+        val handle = refresh
+        if (handle != null && dispatcher != null) handle.dashboardBack = dispatcher::onBackPressed
+        onDispose { handle?.dashboardBack = null }
+    }
     val feedback = rememberActionHaptics()
     var cooldownToast by remember { mutableStateOf<Toast?>(null) }
     val syncLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) { result ->
-        if (offer == TourOffer.ONBOARDING) {
-            val profile = result.data?.getStringExtra(PortalSyncActivity.EXTRA_SYNCED_PROFILE_ID)
-            offer = offer.syncFinished(result.resultCode == Activity.RESULT_OK && profile != null)
-            if (offer == TourOffer.IMPORTED) importedProfile = profile
-        }
+        model.cancelPendingLogin()
+        model.reloadAccount()
         launchingSync = false
         pullRefreshing = false
         showAccountSetup = false
@@ -501,6 +502,7 @@ fun Dashboard(
                 Toast.makeText(context, R.string.sync_start_failed, Toast.LENGTH_SHORT).show()
             } finally {
                 if (!launched) {
+                    model.cancelPendingLogin()
                     refresh = null
                     launchingSync = false
                     pullRefreshing = false
@@ -961,10 +963,7 @@ fun Dashboard(
                                             editingPortalAccount = true
                                         },
                                         onSignOut = {
-                                            model.forgetAccount {
-                                                offer = TourOffer.IDLE
-                                                importedProfile = null
-                                            }
+                                            model.forgetAccount()
                                         },
                                     )
                                 }
@@ -1036,7 +1035,10 @@ fun Dashboard(
         }
         val handle = refresh
         val syncStage = handle?.stage
-        BackHandler(handle != null && launchingSync) { handle?.cancel?.invoke() }
+        // Detail pages and tabs own Back while the non-focusable sync window is floating.
+        BackHandler(handle != null && launchingSync && tab == Tab.HOME && destination == null &&
+            accountScreenMode == null && timetableEditorRequest == null && !showSemesterSwitcher
+        ) { handle?.cancel?.invoke() }
         SyncPill(syncStage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
             if (refresh === handle) refresh = null
         }
@@ -1045,13 +1047,13 @@ fun Dashboard(
             state.account != null && state.courses.isNotEmpty() && state.lastSyncAt != null &&
             !busy && !launchingSync && handle == null && !pullRefreshing && !state.loadError &&
             !state.accountLoadError && !showSemesterSwitcher && timetableEditorRequest == null && step == null
-        val eligible = offer.shouldPresent(homeReady, importedProfile, active?.id)
-        LaunchedEffect(eligible) {
+        val importedProfile = state.pendingTourProfile
+        val eligible = shouldOfferTour(homeReady, importedProfile, active?.id)
+        LaunchedEffect(eligible, importedProfile) {
             if (!eligible) return@LaunchedEffect
             withFrameNanos { }
             withFrameNanos { }
-            offer = TourOffer.IDLE
-            importedProfile = null
+            model.consumeTour(requireNotNull(importedProfile))
             showOffer = true
         }
         if (stage != null) {
@@ -1102,10 +1104,8 @@ fun Dashboard(
                 storeError = error,
                 onClearError = model::clearError,
                 onSubmit = { usn, dob, verification, launchSync ->
-                    model.configureAccount(usn, dob, verification) { saved ->
-                        offer = offer.accountSaved(mode == OnboardingMode.FRESH_INSTALL)
-                        importedProfile = null
-                        if (launchSync) {
+                    model.configureAccount(usn, dob, verification, mode == OnboardingMode.FRESH_INSTALL) { saved, needsLogin ->
+                        if (launchSync || needsLogin) {
                             launchPortalSync(saved.id)
                         } else {
                             editingPortalAccount = false

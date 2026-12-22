@@ -1,5 +1,11 @@
 package dev.msritian.backup
 
+import dev.msritian.credits.AccountCreditsState
+import dev.msritian.credits.CourseScenarioInput
+import dev.msritian.credits.resolveCreditAccountKey
+import dev.msritian.data.SmartOverrideKind
+import dev.msritian.data.SmartTimetableOverride
+import dev.msritian.data.entryOverrideId
 import dev.msritian.data.Assessment
 import dev.msritian.data.AttendanceSlot
 import dev.msritian.data.Course
@@ -223,6 +229,37 @@ class LocalBackupEngineTest {
         assertEquals("2026-09-10", restored4.courses.single().course.sourceDate)
         assertEquals(PortalSectionStatus.AVAILABLE, restored4.syncStatus?.timetableStatus)
         assertNull(restored4.courses.single().assessments[1].marks)
+    }
+
+    @Test
+    fun movedLabAndManualTargetsFollowDestinationKeysAndRejectOrphans() {
+        val sem = sampleSemester()
+        val lab = sem.timetable.single { it.source == EntrySource.PORTAL }
+        val change = SmartTimetableOverride(
+            "original", sem.profile.id, SmartOverrideKind.RESCHEDULED, lab.id, lab.courseId,
+            "2026-09-08", "2026-09-09", 780, 890, "Lab 2", lab.batch, 100L,
+        )
+        val scenario = CourseScenarioInput("CS401", credits = 3.5, seeTarget = 42.0, manualGrade = "A")
+        val credits = AccountCreditsState(
+            accountKey = resolveCreditAccountKey(sem.profile.id),
+            semesterInputs = mapOf(sem.profile.id to mapOf("CS401" to scenario)),
+        )
+        val pass = "synthetic-backup".toCharArray()
+        val bytes = LocalBackupEngine.sealEncryptedBackup(
+            accountA, syntheticUsnA, sem.profile.id, listOf(sem.copy(changes = listOf(change))),
+            pass, 500L, today, LocalBackupEngine.MIN_KDF_ITERATIONS, credits,
+        ).first
+        val decoded = LocalBackupEngine.unsealAndValidateBackup(bytes, accountB, syntheticUsnA, pass, today)
+        val destination = decoded.semesters.single()
+        val profile = "portal-$accountB-4"
+        val source = destination.timetable.single { it.source == EntrySource.PORTAL }.id
+        val moved = destination.changes.single()
+        assertEquals(source, moved.sourceEntryId)
+        assertEquals(entryOverrideId(profile, source, change.sourceDate), moved.id)
+        assertEquals("B1", moved.batch)
+        assertEquals(scenario, decoded.credits?.semesterInputs?.get(profile)?.get("CS401"))
+        assertTrue(runCatching { encodeChanges(sem.copy(changes = listOf(change.copy(sourceEntryId = "missing")))) }.isFailure)
+        assertTrue(runCatching { encodeCredits(credits, listOf(destination)) }.isFailure)
     }
 
     @Test

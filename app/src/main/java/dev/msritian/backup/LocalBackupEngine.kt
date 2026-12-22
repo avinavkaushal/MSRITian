@@ -1,5 +1,7 @@
 package dev.msritian.backup
 
+import dev.msritian.credits.AccountCreditsState
+import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.Assessment
 import dev.msritian.data.AttendanceSlot
 import dev.msritian.data.Course
@@ -53,6 +55,7 @@ internal data class SemesterBackupData(
     val timetable: List<TimetableEntry>,
     val plans: List<PlanItem>,
     val syncStatus: PortalSyncStatus?,
+    val changes: List<SmartTimetableOverride> = emptyList(),
 )
 
 internal data class BackupExportSummary(
@@ -77,12 +80,13 @@ internal data class DecodedBackupPayload(
     val exportedAtMillis: Long,
     val activeSemester: Int?,
     val semesters: List<SemesterBackupData>,
+    val credits: AccountCreditsState? = null,
 )
 
 internal object LocalBackupEngine {
     const val BACKUP_FORMAT = "msritian-local-backup"
     const val BACKUP_VERSION = 1
-    const val PAYLOAD_SCHEMA_VERSION = 1
+    const val PAYLOAD_SCHEMA_VERSION = 2
     const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     const val CIPHER_ALGORITHM = "AES/GCM/NoPadding"
     const val DEFAULT_KDF_ITERATIONS = 120_000
@@ -125,6 +129,7 @@ internal object LocalBackupEngine {
         exportedAtMillis: Long,
         today: LocalDate = LocalDate.now(),
         iterations: Int = DEFAULT_KDF_ITERATIONS,
+        credits: AccountCreditsState? = null,
     ): Pair<ByteArray, BackupExportSummary> {
         if (!accountId.matches(ACCOUNT_ID_REGEX)) {
             throw BackupException("Sign in before creating a backup.")
@@ -167,8 +172,11 @@ internal object LocalBackupEngine {
             verifierSalt = verifierSalt,
             verifierHash = verifierHash,
             semesters = scopedSemesters,
+            credits = credits,
         )
-        val compressed = gzipCompress(payloadJson.toByteArray(Charsets.UTF_8))
+        val payloadBytes = payloadJson.toByteArray(Charsets.UTF_8)
+        if (payloadBytes.size > MAX_UNCOMPRESSED_JSON_BYTES) throw BackupException("Backup data is too large.")
+        val compressed = gzipCompress(payloadBytes)
         if (compressed.size > MAX_BACKUP_FILE_BYTES - 2048) {
             throw BackupException("Backup size exceeds the local backup limit.")
         }
@@ -362,6 +370,7 @@ internal object LocalBackupEngine {
         verifierSalt: ByteArray,
         verifierHash: ByteArray,
         semesters: List<SemesterBackupData>,
+        credits: AccountCreditsState?,
     ): String {
         val semesterValues = semesters.map { sem ->
             val p = sem.profile
@@ -457,6 +466,7 @@ internal object LocalBackupEngine {
                 "section" to BackupJsonCodec.str(p.section),
                 "portalSyncStatus" to syncStatusJson,
                 "courses" to BackupJsonCodec.arr(coursesJson),
+                "changes" to BackupJsonCodec.str(encodeChanges(sem)),
                 "timetable" to BackupJsonCodec.arr(timetableJson),
                 "plans" to BackupJsonCodec.arr(plansJson),
             )
@@ -471,6 +481,7 @@ internal object LocalBackupEngine {
                 "iterations" to BackupJsonCodec.num(USN_VERIFIER_ITERATIONS),
                 "hash" to BackupJsonCodec.str(Base64.getEncoder().encodeToString(verifierHash)),
             ),
+            "credits" to BackupJsonCodec.str(encodeCredits(credits, semesters)),
             "semesters" to BackupJsonCodec.arr(semesterValues),
         )
         return BackupJsonCodec.encode(root)
@@ -483,7 +494,7 @@ internal object LocalBackupEngine {
         today: LocalDate,
     ): DecodedBackupPayload {
         val schemaVersion = runCatching { root.req("schemaVersion").asInt() }.getOrNull()
-        if (schemaVersion != PAYLOAD_SCHEMA_VERSION) {
+        if (schemaVersion != 1 && schemaVersion != PAYLOAD_SCHEMA_VERSION) {
             throw BackupException("Unsupported backup payload version.")
         }
         val exportedAt = runCatching { root.req("exportedAt").asLong() }.getOrElse {
@@ -532,7 +543,7 @@ internal object LocalBackupEngine {
             } catch (_: Exception) {
                 throw BackupException("Invalid semester entry in backup.")
             }
-            val parsed = parseSemesterObj(semObj, targetAccountId, today)
+            val parsed = parseSemesterObj(semObj, targetAccountId, today, schemaVersion)
             if (!seenSemesters.add(parsed.profile.semester)) {
                 throw BackupException("Duplicate semester ${parsed.profile.semester} in backup.")
             }
@@ -543,6 +554,11 @@ internal object LocalBackupEngine {
             exportedAtMillis = exportedAt,
             activeSemester = activeSemester,
             semesters = parsedSemesters.sortedBy { it.profile.semester },
+            credits = if (schemaVersion == 1) null else try {
+                decodeCredits(root.req("credits").asStr(), parsedSemesters)
+            } catch (_: Exception) {
+                throw BackupException("Invalid GPA data in backup.")
+            },
         )
     }
 
@@ -550,6 +566,7 @@ internal object LocalBackupEngine {
         semObj: JsonValue.Obj,
         targetAccountId: String,
         today: LocalDate,
+        schemaVersion: Int,
     ): SemesterBackupData {
         return try {
             val semester = semObj.req("semester").asInt()
@@ -637,6 +654,7 @@ internal object LocalBackupEngine {
                 snapshots += snapshot
             }
 
+            val sourceIds = mutableMapOf<String, String>()
             val seenTimetableIds = HashSet<String>()
             val timetableItems = semObj.req("timetable").asArr().items.map { rawT ->
                 val tObj = rawT.asObj()
@@ -667,6 +685,7 @@ internal object LocalBackupEngine {
                 } else {
                     rawId
                 }
+                require(sourceIds.put(rawId, resolvedId) == null)
                 require(seenTimetableIds.add(resolvedId)) { "Duplicate timetable entry ID." }
                 TimetableEntry(
                     id = resolvedId,
@@ -751,13 +770,14 @@ internal object LocalBackupEngine {
                 }
             }
 
-            SemesterBackupData(
+            val sem = SemesterBackupData(
                 profile = profile,
                 courses = snapshots,
                 timetable = timetableItems,
                 plans = planItems,
                 syncStatus = syncStatus,
             )
+            if (schemaVersion == 1) sem else sem.copy(changes = decodeChanges(semObj.req("changes").asStr(), sem, sourceIds))
         } catch (e: BackupException) {
             throw e
         } catch (e: Exception) {

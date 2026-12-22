@@ -5,6 +5,14 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.room.Room
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import dev.msritian.credits.CreditsGpaStore
+import dev.msritian.data.SmartTimetableStore
+import dev.msritian.data.SmartTimetableOverride
+import dev.msritian.data.SmartOverrideKind
+import dev.msritian.data.entryOverrideId
+import dev.msritian.portal.PortalSyncEnvironment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.msritian.backup.BackupException
@@ -230,6 +238,7 @@ class Phase12FeaturesTest {
 
             val pass = "synthetic-local-pass-2026".toCharArray()
             val (backupBytes, exportSummary) = LocalBackupStorage.sealAccountBackup(
+                context = context,
                 database = db,
                 accountId = accountA,
                 accountUsn = syntheticUsnA,
@@ -259,6 +268,7 @@ class Phase12FeaturesTest {
             // Failed restore against wrong account leaves DB untouched and throws BackupException.
             val mismatchError = runCatching {
                 LocalBackupStorage.restoreAccountBackupNonDestructive(
+                    context = context,
                     database = db,
                     accountId = accountB,
                     accountUsn = syntheticUsnB,
@@ -270,6 +280,7 @@ class Phase12FeaturesTest {
             assertTrue(mismatchError is BackupException)
 
             val restoredSummary = LocalBackupStorage.restoreAccountBackupNonDestructive(
+                context = context,
                 database = db,
                 accountId = accountA,
                 accountUsn = syntheticUsnA,
@@ -288,6 +299,79 @@ class Phase12FeaturesTest {
             assertEquals(1, db.academicDao().findCourseCodes("portal-$accountB-5").size)
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun legacyAndCurrentBackupsRestoreAcrossInstallationsAndResumeAfterPartialFailure() = runBlocking {
+        val source = Room.inMemoryDatabaseBuilder(context, AcademicDatabase::class.java).build()
+        val target = Room.inMemoryDatabaseBuilder(context, AcademicDatabase::class.java).build()
+        val legacy = Room.inMemoryDatabaseBuilder(context, AcademicDatabase::class.java).build()
+        PortalSyncEnvironment.configureTestEnvironment("test-phase2.db", fixedClock)
+        val prefs = PortalSyncEnvironment.preferences(context)
+        val key = stringPreferencesKey("phase9_smart_timetable_overrides_test-phase2.db")
+        val pass = "synthetic-vault-passphrase-2026".toCharArray()
+        suspend fun restore(db: AcademicDatabase, bytes: ByteArray, password: CharArray = pass) =
+            LocalBackupStorage.restoreAccountBackupNonDestructive(
+                context, db, accountB, syntheticUsnA, password, fixedClock, ByteArrayInputStream(bytes),
+            )
+        try {
+            prefs.edit { it.remove(key) }
+            CreditsGpaStore.clearForTests(context)
+            val old = InstrumentationRegistry.getInstrumentation().context.assets
+                .open("synthetic/phase2-v1.backup").use { it.readBytes() }
+            assertEquals(2, restore(legacy, old).semestersRestored)
+            assertEquals(0, restore(legacy, old).coursesAdded)
+            val id = "portal-$accountB-4"
+            val snapshot = requireNotNull(legacy.academicDao().findCourse(courseKey(id, "CS401")))
+            assertEquals(0.0, snapshot.assessments.single { it.key == "cie1" }.marks)
+            assertEquals(null, snapshot.assessments.single { it.key == "cie2" }.marks)
+            assertEquals(123456L, snapshot.course.savedAt)
+
+            val p = seedAccountSemester(source, AcademicRepository(source, fixedClock), accountA, 4)
+            val entry = source.academicDao().findTimetableForProfile(p.id).single()
+            val cancelled = SmartTimetableOverride(
+                entryOverrideId(p.id, entry.id, "2026-09-07"), p.id, SmartOverrideKind.CANCELLED,
+                entry.id, entry.courseId, "2026-09-07", "2026-09-07", updatedAt = 123L,
+            )
+            val moved = cancelled.copy(
+                id = entryOverrideId(p.id, entry.id, "2026-09-14"), kind = SmartOverrideKind.RESCHEDULED,
+                sourceDate = "2026-09-14", targetDate = "2026-09-15", startMinute = 600, endMinute = 710, room = "Lab",
+            )
+            SmartTimetableStore.saveOverride(context, cancelled)
+            SmartTimetableStore.saveOverride(context, moved)
+            CreditsGpaStore.saveCourseScenario(context, p.id, "CS401", 4.0, 8.0)
+            CreditsGpaStore.saveTarget(context, p.id, "CS401", 0.0, null)
+            val bytes = LocalBackupStorage.sealAccountBackup(
+                context, source, accountA, syntheticUsnA, p.id, pass, fixedClock,
+            ).first
+            CreditsGpaStore.clearForTests(context)
+            prefs.edit { it[key] = "unreadable" }
+            assertTrue(runCatching { restore(target, bytes, "wrong-passphrase".toCharArray()) }.isFailure)
+            assertTrue(target.academicDao().findAllProfiles().isEmpty())
+            val interrupted = runCatching { restore(target, bytes) }.exceptionOrNull()
+            assertTrue(interrupted is BackupException && interrupted.message.orEmpty().contains("again"))
+            assertNotNull(target.academicDao().findProfile(id))
+            prefs.edit { it.remove(key) }
+            restore(target, bytes)
+            val input = CreditsGpaStore.getAccountState(context, id).semesterInputs.getValue(id).getValue("CS401")
+            assertEquals(4.0, input.credits)
+            assertEquals(0.0, input.seeTarget)
+            CreditsGpaStore.saveCourseScenario(context, id, "CS401", 3.0, 9.0)
+            val replay = restore(target, bytes)
+            assertEquals(0, replay.coursesAdded + replay.timetableAdded + replay.plansAdded)
+            val changes = SmartTimetableStore.loadOverrides(prefs.data.first(), id)
+            assertEquals(2, changes.size)
+            assertEquals("2026-09-15", changes.single { it.kind == SmartOverrideKind.RESCHEDULED }.targetDate)
+            assertTrue(changes.all { it.courseId == courseKey(id, "CS401") })
+            assertEquals(3.0, CreditsGpaStore.getAccountState(context, id).semesterInputs.getValue(id).getValue("CS401").credits)
+        } finally {
+            source.close()
+            target.close()
+            legacy.close()
+            prefs.edit { it.remove(key) }
+            CreditsGpaStore.clearForTests(context)
+            PortalSyncEnvironment.clearTestEnvironment()
         }
     }
 

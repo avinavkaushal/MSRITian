@@ -1,5 +1,6 @@
 package dev.msritian.reminders
 
+import dev.msritian.portal.configure
 import android.Manifest
 import android.app.Application
 import android.app.Notification

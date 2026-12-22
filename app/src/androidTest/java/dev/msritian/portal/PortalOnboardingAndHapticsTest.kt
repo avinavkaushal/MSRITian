@@ -1,5 +1,7 @@
 package dev.msritian.portal
 
+import dev.msritian.geckocourse.SyntheticFixtureServer
+import dev.msritian.geckocourse.PrivateCoursePolicy.SyntheticFixture
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -288,6 +290,7 @@ class PortalOnboardingAndHapticsTest {
 
     private fun startBenignLoopbackServer(
         hidePortalDuringAutoSignIn: Boolean = false,
+        holdResponse: Boolean = false,
     ): Triple<ServerSocket, AtomicBoolean, Thread> {
         val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val port = server.localPort
@@ -304,6 +307,12 @@ class PortalOnboardingAndHapticsTest {
                                 while (true) {
                                     val line = reader.readLine() ?: break
                                     if (line.isEmpty()) break
+                                }
+                                // A settled unknown page deliberately reveals the browser after four seconds.
+                                // Keep the synthetic request pending while exercising dashboard gestures.
+                                if (holdResponse) {
+                                    while (!stopping.get()) SystemClock.sleep(50)
+                                    return@use
                                 }
                                 val html = "<!doctype html><html><body><p>Waiting</p></body></html>"
                                 val bytes = html.toByteArray(Charsets.UTF_8)
@@ -415,6 +424,71 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
+    fun firstFailureThenRetryInvitesOnce() {
+        var fixture = SyntheticFixture.SEMESTER_EXPIRED
+        PortalSyncEnvironment.configureTestEnvironment(testDb) {
+            PortalDashboardTest.FixtureTarget(SyntheticFixtureServer(runner.context.assets, fixture) {})
+        }
+        resetEnv()
+        var host = launchMain()
+        fun submit() {
+            awaitLabel(app.getString(R.string.onboarding_fresh_title))
+            setEditableField(0, "1MS24ZZ000")
+            setEditableField(1, "01012004")
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+        }
+        try {
+            submit()
+            awaitLabel(app.getString(R.string.portal_fail_verification_required))
+            clickLabel(app.getString(R.string.portal_sync_return_dashboard))
+            awaitLabel(app.getString(R.string.onboarding_fresh_title))
+            assertEquals(null, PortalAccountStore(app).current())
+            fixture = SyntheticFixture.SEMESTER_CORRECTION
+            runner.runOnMainSync { host.finish() }
+            runner.waitForIdleSync()
+            host = launchMain()
+            submit()
+            awaitLabel(app.getString(R.string.quick_tour_title))
+            clickLabel(app.getString(R.string.quick_tour_not_now))
+            awaitLabel("Welcome back")
+            runner.runOnMainSync { host.finish() }
+            runner.waitForIdleSync()
+            host = launchMain()
+            awaitLabel("Welcome back")
+            awaitNoLabel(app.getString(R.string.quick_tour_title))
+        } finally {
+            runner.runOnMainSync { host.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun floatingSyncAllowsCourseAndTabBack() = withFloatingRefresh(holdResponse = true) { portal, handle, _, _ ->
+        runner.runOnMainSync { portal.triggerSignInForTest(timeoutMs = 60_000) }
+        clickLabel("Academics")
+        clickLabel("Motion Sample")
+        awaitLabel("Back to courses")
+        SystemClock.sleep(500)
+        // Opt in on devices with an attached SystemUI edge handler.
+        if (InstrumentationRegistry.getArguments().getString("edgeSwipe") == "true") {
+            val bounds = app.resources.displayMetrics
+            val y = bounds.heightPixels / 2
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                runner.uiAutomation.executeShellCommand("input swipe 1 $y ${bounds.widthPixels / 2} $y 300")
+            ).use { it.readBytes() }
+        } else runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        SystemClock.sleep(600)
+        assertEquals(PillStage.SIGNING_IN, handle.stage)
+        awaitLabel("Attendance by subject")
+        SystemClock.sleep(500)
+        runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        awaitLabel("Welcome back")
+        assertEquals(PillStage.SIGNING_IN, handle.stage)
+    }
+
+    @Test
     fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh { portal, handle, _, bounds ->
         val start = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -482,8 +556,8 @@ class PortalOnboardingAndHapticsTest {
         awaitLabel("Welcome back")
     }
 
-    private fun withFloatingRefresh(check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit) {
-        val (server, stopping, thread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = true)
+    private fun withFloatingRefresh(holdResponse: Boolean = false, check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit) {
+        val (server, stopping, thread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = true, holdResponse = holdResponse)
         resetEnv()
         val account = PortalAccountStore(app).configure("1MS24ZZ000", LocalDate.of(2005, 5, 14))
         val id = "portal-${account.id}-4"
@@ -514,6 +588,8 @@ class PortalOnboardingAndHapticsTest {
         } finally {
             runner.removeMonitor(monitor)
             runner.runOnMainSync { monitor.lastActivity?.finish(); host.finish() }
+            val teardownDeadline = SystemClock.uptimeMillis() + 5000
+            while (!host.isDestroyed && SystemClock.uptimeMillis() < teardownDeadline) SystemClock.sleep(50)
             runner.waitForIdleSync()
             stopping.set(true)
             server.close()

@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import dev.msritian.portal.configure
 import android.app.Application
 import android.content.Intent
 import android.os.Bundle
@@ -254,6 +255,7 @@ class Phase11CreditsGpaUiTest {
             click("Show GPA records")
             awaitLabel("Overall CGPA")
             click("Hide GPA records")
+            awaitLabel("Show GPA records")
             assertNoLabel("Overall CGPA")
             val predictorLabel = app.getString(R.string.phase11_card_title)
             assertNoLabel(predictorLabel)
@@ -267,6 +269,18 @@ class Phase11CreditsGpaUiTest {
             assertNoLabel("Published records")
             awaitLabelContaining("Below the 20/50 CIE cutoff")
             awaitSecureWindow(false)
+            val hint = app.getString(R.string.gpa_set_credits_hint)
+            val locked = awaitNode("locked exam slider") { it.contentDescription?.toString() == hint }
+            val bounds = android.graphics.Rect()
+            locked.getBoundsInScreen(bounds)
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                runner.uiAutomation.executeShellCommand(
+                    "input swipe ${bounds.centerX()} ${bounds.centerY()} ${bounds.left + 8} ${bounds.centerY()} 300"
+                )
+            ).use { it.readBytes() }
+            awaitLabelContaining("SEE 35 / 50")
+            click("O  41")
+            awaitLabelContaining("SEE 35 / 50")
             click("Set credits")
             click("4 credits")
             awaitLabel("4 cr")

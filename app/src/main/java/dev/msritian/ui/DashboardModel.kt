@@ -51,6 +51,8 @@ import java.util.concurrent.atomic.AtomicLong
 internal val Context.prodDashboardPreferences: DataStore<Preferences> by preferencesDataStore("dashboard")
 private val activeProfile = stringPreferencesKey("active_profile")
 private val theme = stringPreferencesKey("theme")
+private val tourAccount = stringPreferencesKey("pending_tour_account")
+private val tourProfile = stringPreferencesKey("pending_tour_profile")
 private val onboardingDismissedKey = booleanPreferencesKey("onboarding_dismissed")
 
 private const val APPEARANCE_CACHE_PREFS = "dashboard_appearance"
@@ -157,6 +159,7 @@ data class DashboardState(
     val accountLoaded: Boolean = false,
     val accountLoadError: Boolean = false,
     val onboardingDismissed: Boolean = false,
+    val pendingTourProfile: String? = null,
     val plannerReminders: PlannerReminderUiState = PlannerReminderUiState(),
 )
 
@@ -321,6 +324,11 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             PortalSyncEnvironment.preferences(context).edit { prefs ->
                 prefs[activeProfile] = profileId
                 if (accountId != null) {
+                    if (prefs[tourAccount] == accountId) {
+                        prefs.remove(tourAccount)
+                        prefs[tourProfile] = profileId
+                    }
+                    prefs[onboardingDismissedKey] = true
                     prefs[PlannerReminderPrefs.activeAccountId] = accountId
                 }
                 if (accountId != null && syncedAt > 0L) {
@@ -460,6 +468,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             account = account,
             accountLoaded = accountState.loaded,
             accountLoadError = accountState.loadError,
+            pendingTourProfile = prefValues[tourProfile],
             onboardingDismissed = prefValues[onboardingDismissedKey] == true,
             plannerReminders = reminderState,
         )
@@ -493,6 +502,13 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
 
     fun clearError() { _error.value = null }
     fun clearTimetableError() { _timetableError.value = null }
+
+    internal fun cancelPendingLogin() { accountStore().cancelPending() }
+
+    private suspend fun verifiedSummary(): AccountSummary? {
+        val summary = _accountState.value.takeUnless { it.loadError }?.summary ?: return null
+        return summary.takeIf { withContext(Dispatchers.IO) { accountStore().current()?.id } == it.id }
+    }
 
     internal fun reloadAccount() {
         viewModelScope.launch {
@@ -551,7 +567,8 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         rawUsn: String,
         dob: LocalDate,
         verification: dev.msritian.portal.SecondaryVerification? = null,
-        onSuccess: (AccountSummary) -> Unit,
+        fresh: Boolean,
+        onSuccess: (AccountSummary, Boolean) -> Unit,
     ) {
         if (!_busy.compareAndSet(expect = false, update = true)) return
         clearError()
@@ -564,44 +581,34 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                     "Enter a valid past date of birth from 1900."
                 }
                 val previousAccountId = _accountState.value.summary?.id
-                val saved = accountMutex.withLock {
+                val (saved, needsLogin) = accountMutex.withLock {
                     val configured = withContext(Dispatchers.IO) {
-                        accountStore().configure(cleanUsn, dob, verification).also {
+                        accountStore().stage(cleanUsn, dob, verification).also {
                             if (previousAccountId != it.id) resetHomePreferences()
                         }
                     }
-                    AccountSummary(configured.id, configured).also { summary ->
-                        _accountState.value = AccountLoadState(summary = summary, loaded = true, loadError = false)
-                    }
+                    val summary = AccountSummary(configured.id, configured)
+                    _accountState.value = AccountLoadState(
+                        summary = summary.takeUnless { configured.pendingLogin },
+                        loaded = true,
+                    )
+                    summary to configured.pendingLogin
                 }
-                val allProfiles = repository.profiles.first()
-                val currentSelectedId = store.data.first()[activeProfile]
-                val currentSelectedProfile = allProfiles.firstOrNull { it.id == currentSelectedId }
-                val matchingProfile = allProfiles
-                    .filter { !it.demo && it.belongsToAccount(saved.id) }
-                    .maxByOrNull { it.semester }
-                val targetProfile = currentSelectedProfile?.takeIf { !it.demo && it.belongsToAccount(saved.id) }
-                    ?: matchingProfile
-                store.edit { prefs ->
-                    prefs[onboardingDismissedKey] = true
-                    prefs[PlannerReminderPrefs.activeAccountId] = saved.id
-                    if (targetProfile != null) {
-                        prefs[activeProfile] = targetProfile.id
-                    } else {
-                        prefs.remove(activeProfile)
+                if (needsLogin) {
+                    val app = getApplication<Application>()
+                    PlannerReminderManager.onSignedOut(app)
+                    HomeWidgetManager.onSignedOut(app)
+                    dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(app, null)
+                    store.edit {
+                        it.remove(onboardingDismissedKey)
+                        it.remove(tourProfile)
+                        if (fresh) it[tourAccount] = saved.id
+                        else if (it[tourAccount] != saved.id) it.remove(tourAccount)
                     }
-                }
-                if (previousAccountId != null && previousAccountId != saved.id) {
-                    dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(getApplication(), null)
                     _reminderDeniedHint.value = false
                     enableRemindersOnSettingsReturn = false
-                    PlannerReminderManager.onAccountChanged(getApplication())
-                    HomeWidgetManager.onSignedOut(getApplication())
-                } else {
-                    PlannerReminderManager.reconcile(getApplication())
-                    HomeWidgetManager.refresh(getApplication())
                 }
-                onSuccess(saved)
+                onSuccess(saved, needsLogin)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IllegalArgumentException) {
@@ -642,6 +649,8 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 store.edit { prefs ->
                     prefs.remove(activeProfile)
                     prefs.remove(onboardingDismissedKey)
+                    prefs.remove(tourAccount)
+                    prefs.remove(tourProfile)
                     prefs.remove(PlannerReminderPrefs.activeAccountId)
                 }
                 HomeWidgetManager.onSignedOut(app)
@@ -653,6 +662,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 _busy.value = false
             }
+        }
+    }
+
+    internal fun consumeTour(profileId: String) {
+        viewModelScope.launch {
+            store.edit { if (it[tourProfile] == profileId) it.remove(tourProfile) }
         }
     }
 
@@ -689,7 +704,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             try {
                 val app = getApplication<Application>()
                 val target = accountMutex.withLock {
-                    val account = _accountState.value.takeUnless { it.loadError }?.summary
+                    val account = verifiedSummary()
                         ?: throw IllegalArgumentException("Sign in to switch semesters.")
                     val allProfiles = repository.profiles.first()
                     resolveSafeSemesterSwitchTarget(allProfiles, account.id, targetProfileId)
@@ -726,11 +741,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             try {
                 val app = getApplication<Application>()
                 val account = accountMutex.withLock {
-                    _accountState.value.takeUnless { it.loadError }?.summary
+                    verifiedSummary()
                 } ?: throw BackupException("Sign in to your portal account before exporting a backup.")
                 val selectedProfileId = prefs.first()[activeProfile]
                 val (bytes, summary) = withContext(Dispatchers.IO) {
                     LocalBackupStorage.sealAccountBackup(
+                        context = app,
                         database = sharedDatabase(app),
                         accountId = account.id,
                         accountUsn = account.usn,
@@ -776,7 +792,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             try {
                 val app = getApplication<Application>()
                 val summary = accountMutex.withLock {
-                    val account = _accountState.value.takeUnless { it.loadError }?.summary
+                    val account = verifiedSummary()
                         ?: throw BackupException("Sign in to your portal account before restoring a backup.")
                     val db = sharedDatabase(app)
                     val restored = withContext(Dispatchers.IO) {
@@ -784,6 +800,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                             ?: throw BackupException("Could not open the selected backup file.")
                         input.use { stream ->
                             LocalBackupStorage.restoreAccountBackupNonDestructive(
+                                context = app,
                                 database = db,
                                 accountId = account.id,
                                 accountUsn = account.usn,
@@ -841,7 +858,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             try {
                 val app = getApplication<Application>()
                 val account = accountMutex.withLock {
-                    _accountState.value.takeUnless { it.loadError }?.summary
+                    verifiedSummary()
                 } ?: throw IllegalStateException("Sign in to your portal account before exporting a PDF.")
                 val (bytes, summary) = withContext(Dispatchers.IO) {
                     AndroidPdfExporter.buildAndRenderSemesterPdfBytes(

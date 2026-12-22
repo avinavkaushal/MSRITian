@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import dev.msritian.portal.configure
 import android.app.Application
 import android.animation.ValueAnimator
 import android.view.inspector.WindowInspector
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
@@ -229,6 +231,76 @@ class Phase3CoursesUiTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
     )
 
+    @Test fun teacherCorrectionClearsRecoveryWithoutDoubleCounting() {
+        val db = "test-recovery.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        DashboardModel.closeSharedDatabase()
+        app.deleteDatabase(db)
+        val profile = Profile("portal-" + "a".repeat(32) + "-4", "Sample", 4)
+        val id = courseKey(profile.id, "CS302")
+        val repo = DashboardModel.sharedRepository(app)
+        fun importCounts(present: Int) = runBlocking {
+            val course = Course(
+                id, profile.id, "CS302", "Synthetic Algorithms", CourseType.THEORY,
+                present = present, absent = 15 - present, conducted = 15, equalWeight = true,
+                reportedPercent = 100.0 * present / 15,
+            )
+            val slots = (1..15).map { day ->
+                AttendanceSlot(id, LocalDate.of(2026, 5, day).toString(), 540, 595, day <= present)
+            }
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course, slots = slots))), System.currentTimeMillis())
+        }
+        importCounts(10)
+        val activity = launch() as MainActivity
+        try {
+            val courses = repo.courses(profile.id)
+            runner.runOnMainSync {
+                activity.setContent {
+                    val snapshot = courses.collectAsState(emptyList()).value.singleOrNull()
+                    DashboardTheme(false) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            if (snapshot != null) CourseDetailScreen(snapshot, LocalDate.of(2026, 5, 20)) {}
+                        }
+                    }
+                }
+            }
+            awaitLabel("Attendance target")
+            awaitLabel("What-if simulator")
+            val toggle = "Can you recover missed attendance?"
+            awaitLabel("10 / 15 classes")
+            click(toggle)
+            repeat(2) { index ->
+                clickNode("recover absence") { it.contentDescription?.toString() == "Increase Recover absences" }
+                awaitLabelContaining("${index + 1} of 5 recovered")
+            }
+            awaitLabel("12 / 15 classes")
+            awaitLabelContaining("2 of 5 recovered")
+            assertEquals(10, runBlocking { courses.first().single().course.present })
+            importCounts(11)
+            awaitLabel("11 / 15 classes")
+            click(toggle)
+            awaitLabelContaining("0 of 4 recovered")
+            importCounts(11)
+            awaitLabel("11 / 15 classes")
+            clickNode("recover one") { it.contentDescription?.toString() == "Increase Recover absences" }
+            awaitLabel("12 / 15 classes")
+            awaitLabelContaining("Attend the next 5 classes to reach 85%")
+            clickNode("miss one") { it.contentDescription?.toString() == "Increase Future missed" }
+            awaitLabel("12 / 16 classes")
+            click(toggle)
+            awaitLabel("11 / 16 classes")
+            click(app.getString(R.string.course_detail_reset))
+            awaitLabel("11 / 15 classes")
+            assertEquals(11, runBlocking { courses.first().single().slots.count { it.present } })
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test
     fun coursesFiltersCalendarBenchmarksGoalsSimulationsAndOfflinePreservation() {
         val dbName = "test-phase3-ui.db"
@@ -370,8 +442,8 @@ class Phase3CoursesUiTest {
             awaitLabel("Attendance by subject")
             assertNoLabel("Swipe across subjects · Tap a bar for details")
             assertNoLabel("Tap a bar for details")
-            clickByContentDescriptionPrefix("CS301 · Synthetic Data Structures · 89.19%")
-            awaitLabel("Synthetic Data Structures · 89.19% · 85% or higher")
+            clickByContentDescriptionPrefix("CS301 · Synthetic Data Structures · 89.19% · 85% or higher")
+            awaitLabel("Synthetic Data Structures · 89.19%")
 
             // Keep the filters and one actionable attendance line per course.
             awaitLabel("Synthetic Data Structures")
@@ -446,15 +518,18 @@ class Phase3CoursesUiTest {
             click("Use default 85%")
             awaitLabelContaining("Attend the next 7 classes to reach 85%")
 
-            repeat(7) {
-                clickNode("increase future attended") {
-                    it.contentDescription?.toString() == "Increase Future attended"
+            click("Can you recover missed attendance?")
+            repeat(2) { index ->
+                clickNode("recover absence") {
+                    it.contentDescription?.toString() == "Increase Recover absences"
                 }
-                runner.waitForIdleSync()
+                awaitLabelContaining("${index + 1} of 4 recovered")
             }
-            awaitLabel("85.19%")
-            awaitLabel("23 / 27 classes")
-            click(app.getString(R.string.course_detail_reset))
+            awaitLabelContaining("80% → 90%")
+            awaitLabel("18 / 20 classes")
+            awaitLabelContaining("2 of 4 recovered")
+            click("Can you recover missed attendance?")
+            assertNoLabel("Recover absences")
             awaitLabel("16 / 20 classes")
 
             // Back returns to Courses list
@@ -467,6 +542,7 @@ class Phase3CoursesUiTest {
                 .format(LocalDate.of(2026, 5, 1))
             val may5Prefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault())
                 .format(LocalDate.of(2026, 5, 5))
+            click(app.getString(R.string.course_detail_calendar_latest))
             awaitLabelContaining(may2026Label)
             clickByContentDescriptionPrefix(may5Prefix)
             awaitLabel("09:00 – 09:55")
@@ -483,14 +559,15 @@ class Phase3CoursesUiTest {
             awaitLabel("82.5%")
             assertNoLabel("Count estimate · 8/10 (80%) vs 82.5% portal")
             awaitLabelContaining("Attend the next 4 classes to reach 85% (est.)")
-            repeat(4) {
-                clickNode("increase future attended") {
-                    it.contentDescription?.toString() == "Increase Future attended"
+            click("Can you recover missed attendance?")
+            repeat(1) {
+                clickNode("recover absence") {
+                    it.contentDescription?.toString() == "Increase Recover absences"
                 }
-                runner.waitForIdleSync()
+                awaitLabelContaining("1 of 2 recovered")
             }
-            awaitLabel("85.71%")
-            awaitLabel("12 / 14 classes (est.)")
+            awaitLabel("90%")
+            awaitLabel("9 / 10 classes (est.)")
             click(app.getString(R.string.course_detail_back))
 
             // Open zero-conducted seminar (HS305): 0/0 baseline simulates future classes without fabricated %
@@ -498,18 +575,11 @@ class Phase3CoursesUiTest {
             assertNoLabel("Targets & simulations unavailable")
             awaitLabelContaining("0 conducted so far")
             awaitLabel("0 / 0 classes")
-            repeat(4) {
-                clickNode("increase future attended") {
-                    it.contentDescription?.toString() == "Increase Future attended"
-                }
-                runner.waitForIdleSync()
-            }
             clickNode("increase future missed") {
                 it.contentDescription?.toString() == "Increase Future missed"
             }
             runner.waitForIdleSync()
-            awaitLabel("80%")
-            awaitLabel("4 / 5 classes")
+            awaitLabel("0 / 1 classes")
             click(app.getString(R.string.course_detail_reset))
             awaitLabel("0 / 0 classes")
             click(app.getString(R.string.course_detail_back))
@@ -526,14 +596,15 @@ class Phase3CoursesUiTest {
             awaitLabel("80%")
             awaitLabel("16 / 20 classes (manual)")
             awaitLabelContaining("Attend the next 7 classes to reach 85%")
-            repeat(7) {
-                clickNode("increase future attended") {
-                    it.contentDescription?.toString() == "Increase Future attended"
+            click("Can you recover missed attendance?")
+            repeat(2) { index ->
+                clickNode("recover absence") {
+                    it.contentDescription?.toString() == "Increase Recover absences"
                 }
-                runner.waitForIdleSync()
+                awaitLabelContaining("${index + 1} of 4 recovered")
             }
-            awaitLabel("85.19%")
-            awaitLabel("23 / 27 classes (manual)")
+            awaitLabelContaining("80% → 90%")
+            awaitLabel("18 / 20 classes (manual)")
             click(app.getString(R.string.course_detail_reset))
             awaitLabel("Attended")
             assertNoLabel("Enter valid attended and conducted counts above to simulate.")

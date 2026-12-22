@@ -58,7 +58,7 @@ class PortalDashboardTest {
     private val app = runner.targetContext.applicationContext as Application
     private val database = "test-portal-dashboard.db"
 
-    private class FixtureTarget(server: SyntheticFixtureServer) : PortalBridgePolicy.SessionTarget {
+    internal class FixtureTarget(server: SyntheticFixtureServer) : PortalBridgePolicy.SessionTarget {
         private val fixture = server
         override val initialUrl = fixture.start()
         override val allowInsecureConnections = GeckoRuntimeSettings.ALLOW_ALL
@@ -391,7 +391,8 @@ class PortalDashboardTest {
             FixtureTarget(SyntheticFixtureServer(runner.context.assets, fixture) {})
         }
         val store = PortalAccountStore(app)
-        store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 1))
+        store.forget()
+        store.stage("1MS24ZZ000", LocalDate.of(2000, 1, 1))
         val activity = runner.startActivitySync(
             Intent(app, PortalSyncActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
@@ -405,6 +406,7 @@ class PortalDashboardTest {
         try {
             assertTrue(secure())
             awaitLabel(app.getString(R.string.portal_fail_verification_required))
+            assertNull(store.current())
             eventually { !secure() }
             click(app.getString(R.string.portal_copy_error))
             val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
@@ -419,7 +421,9 @@ class PortalDashboardTest {
             click(app.getString(R.string.portal_sync_cancel_read))
             awaitLabel(app.getString(R.string.portal_sync_return_dashboard))
             assertTrue(secure())
+            assertNull(store.current())
         } finally {
+            store.forget()
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
             runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
@@ -1172,8 +1176,26 @@ class PortalDashboardTest {
             DashboardModel.closeSharedDatabase()
 
             allowSyncSession = false
-            val reentered = store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 2))
+            val reentered = store.stage("1MS24ZZ000", LocalDate.of(2000, 1, 2))
             assertEquals(primaryAccount.id, reentered.id)
+            assertNull(store.current())
+            activity = launch()
+            awaitLabel(app.getString(R.string.onboarding_fresh_title))
+            assertNoLabel("Fictional Systems")
+            assertNoLabel("Overall attendance")
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.cancelPending()
+            assertFalse(store.completeSync(reentered))
+            assertNull(store.current())
+            allowSyncSession = true
+            store.stage(reentered.usn, reentered.dob)
+            runner.startActivitySync(
+                Intent(app, PortalSyncActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            eventually { store.current()?.id == primaryAccount.id }
+            runner.waitForIdleSync()
+            allowSyncSession = false
             activity = launch()
             awaitLabel("Welcome back")
             awaitLabel("Overall attendance")

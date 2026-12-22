@@ -39,6 +39,22 @@ internal object SmartTimetableStore {
             .distinctUntilChanged()
     }
 
+    suspend fun mergeBackup(context: Context, changes: List<SmartTimetableOverride>) {
+        if (changes.isEmpty()) return
+        PortalSyncEnvironment.preferences(context).edit { prefs ->
+            val key = overridesKey()
+            val current = decodeSmartOverrides(prefs[key])
+            check(encodeSmartOverrides(current) == prefs[key].orEmpty())
+            val ids = current.mapTo(mutableSetOf()) { it.profileId to it.id }
+            val dates = current.mapTo(mutableSetOf()) { Triple(it.profileId, it.sourceEntryId, it.sourceDate) }
+            val missing = changes.filter {
+                ids.add(it.profileId to it.id) && (it.kind == SmartOverrideKind.EXTRA ||
+                    dates.add(Triple(it.profileId, it.sourceEntryId, it.sourceDate)))
+            }
+            if (missing.isNotEmpty()) prefs[key] = encodeSmartOverrides(current + missing)
+        }
+    }
+
     suspend fun saveOverride(context: Context, override: SmartTimetableOverride) {
         require(override.id.isNotBlank() && override.profileId.isNotBlank()) { "Invalid override scope." }
         withContext(Dispatchers.IO) {

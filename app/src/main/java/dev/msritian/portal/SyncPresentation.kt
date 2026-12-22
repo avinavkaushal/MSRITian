@@ -31,6 +31,7 @@ internal fun pillStage(stage: SyncStage, fetchKind: String, needsInput: Boolean)
 internal class RefreshHandle : Binder() {
     var stage by mutableStateOf<PillStage?>(null)
     val completion = RefreshCompletion()
+    var dashboardBack: (() -> Unit)? = null
     var cancel: (() -> Unit)? = null
     companion object { const val KEY = "refresh_handle" }
 }

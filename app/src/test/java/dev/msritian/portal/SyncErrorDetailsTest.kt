@@ -5,6 +5,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncErrorDetailsTest {
+    @Test fun onlyShowsKnownAttendanceReasons() {
+        fun details(code: String) = syncErrorDetails(
+            FailureReason.UNEXPECTED_PAYLOAD, SyncStage.READING, 2, 10, code, "Attendance", "14",
+        )
+        assertTrue(details("ATT_DUPLICATE").startsWith("Error: ATT_DUPLICATE\n"))
+        assertTrue(details("ATT_UNKNOWN").startsWith("Error: UNEXPECTED_PAYLOAD\n"))
+    }
+
     @Test fun rejectsUntrustedTextAndInvalidCounts() {
         val details = syncErrorDetails(
             FailureReason.UNEXPECTED_PAYLOAD, SyncStage.READING, 99, 45,

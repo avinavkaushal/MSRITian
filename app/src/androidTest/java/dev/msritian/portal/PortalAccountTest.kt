@@ -79,3 +79,7 @@ class PortalAccountTest {
         }
     }
 }
+
+// Existing offline fixtures represent a completed, identity-checked import.
+internal fun PortalAccountStore.configure(usn: String, dob: LocalDate, verification: SecondaryVerification? = null): PortalAccount =
+    stage(usn, dob, verification).also { check(completeSync(it)) }

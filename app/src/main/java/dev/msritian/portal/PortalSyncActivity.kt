@@ -92,11 +92,11 @@ import java.time.LocalDate
  */
 open class PortalSyncActivity : ComponentActivity() {
     private class CapturedAccountSnapshot(
-        val id: String,
-        val usn: String,
-        val dob: LocalDate,
+        val login: PortalAccount,
     ) {
-        override fun toString(): String = "CapturedAccountSnapshot(id=$id)"
+        val id get() = login.id
+        val usn get() = login.usn
+        val dob get() = login.dob
     }
 
     private sealed interface SaveOutcome {
@@ -225,13 +225,22 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-            when {
-                uiState.saving -> Unit
-                uiState.syncStage == SyncStage.SIGNING_IN || verifyingAccount || readingInProgress -> cancelActiveRead()
-                uiState.syncStage == SyncStage.CANCELLED -> closeToDashboard()
-                !uiState.failedClosed && canGoBackInSession -> session?.goBack()
-                else -> closeToDashboard()
+            // Android can route an edge swipe to the top activity even when its window is not focusable.
+            if (floating) refresh?.dashboardBack?.let { navigate ->
+                navigate()
+                return
             }
+            handlePortalBack()
+        }
+    }
+
+    private fun handlePortalBack() {
+        when {
+            uiState.saving -> Unit
+            uiState.syncStage == SyncStage.SIGNING_IN || verifyingAccount || readingInProgress -> cancelActiveRead()
+            uiState.syncStage == SyncStage.CANCELLED -> closeToDashboard()
+            !uiState.failedClosed && canGoBackInSession -> session?.goBack()
+            else -> closeToDashboard()
         }
     }
 
@@ -254,7 +263,7 @@ open class PortalSyncActivity : ComponentActivity() {
         if (this is PortalRefreshActivity) {
             refresh = intent.extras?.getBinder(RefreshHandle.KEY) as? RefreshHandle
             refresh?.let {
-                it.cancel = { backCallback.handleOnBackPressed() }
+                it.cancel = ::handlePortalBack
                 setFloatingWindow(true)
             }
         }
@@ -780,7 +789,7 @@ open class PortalSyncActivity : ComponentActivity() {
         lifecycleScope.launch {
             val accountOutcome = withContext(Dispatchers.IO) {
                 runCatching {
-                    PortalAccountStore(applicationContext).current()
+                    PortalAccountStore(applicationContext).forSync()
                 }
             }
             if (isFinishing || isDestroyed || tearingDown || browserFailedClosed || sessionGeneration != gen) {
@@ -798,7 +807,7 @@ open class PortalSyncActivity : ComponentActivity() {
             val target = PortalSyncEnvironment.createSessionTarget()
             sessionTarget = target
             sessionTargetActive = true
-            capturedAccount = CapturedAccountSnapshot(account.id, account.usn, account.dob)
+            capturedAccount = CapturedAccountSnapshot(account)
             verification = account.verification.takeIf { target is PortalBridgePolicy.LivePortalTarget }
             if (target is PortalBridgePolicy.LivePortalTarget) {
                 lifecycleScope.launch {
@@ -1941,7 +1950,7 @@ open class PortalSyncActivity : ComponentActivity() {
         verifiedName: String?,
     ): SaveOutcome = withContext(Dispatchers.IO) {
         val app = application
-        val currentOutcome = runCatching { PortalAccountStore(app).current() }
+        val currentOutcome = runCatching { PortalAccountStore(app).forSync() }
         if (currentOutcome.isFailure) {
             return@withContext SaveOutcome.AccountUnavailable
         }
@@ -1955,7 +1964,7 @@ open class PortalSyncActivity : ComponentActivity() {
             currentUsn = current?.usn,
             currentDob = current?.dob,
         )
-        if (!sameAccount) {
+        if (!sameAccount || !identityConfirmed || !captured.login.sameLogin(current)) {
             return@withContext SaveOutcome.AccountChanged
         }
         try {
@@ -1984,6 +1993,9 @@ open class PortalSyncActivity : ComponentActivity() {
             }
             preview.examHistory?.let { history ->
                 dev.msritian.credits.CreditsGpaStore.saveExamHistory(app, savedBatch.profile.id, history)
+            }
+            if (!PortalAccountStore(app).completeSync(captured.login)) {
+                return@withContext SaveOutcome.AccountChanged
             }
             DashboardModel.recordPortalSync(
                 context = app,

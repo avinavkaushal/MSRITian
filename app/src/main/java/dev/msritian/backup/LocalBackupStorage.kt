@@ -1,6 +1,13 @@
 package dev.msritian.backup
 
+import android.content.Context
 import androidx.room.withTransaction
+import dev.msritian.credits.CreditsGpaStore
+import dev.msritian.data.SmartTimetableOverride
+import dev.msritian.data.SmartTimetableStore
+import dev.msritian.portal.PortalSyncEnvironment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import dev.msritian.data.AcademicDao
 import dev.msritian.data.AcademicDatabase
 import dev.msritian.data.Assessment
@@ -17,7 +24,6 @@ import dev.msritian.ui.portalAccountId
 import dev.msritian.ui.visibleProfilesForAccount
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.io.OutputStream
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.LocalDate
@@ -25,6 +31,7 @@ import java.util.Locale
 
 internal object LocalBackupStorage {
     suspend fun sealAccountBackup(
+        context: Context,
         database: AcademicDatabase,
         accountId: String,
         accountUsn: String,
@@ -33,6 +40,7 @@ internal object LocalBackupStorage {
         clock: Clock,
     ): Pair<ByteArray, BackupExportSummary> {
         val dao = database.academicDao()
+        val prefs = PortalSyncEnvironment.preferences(context).data.first()
         val semesters = database.withTransaction {
             val allProfiles = dao.findAllProfiles()
             val visible = visibleProfilesForAccount(allProfiles, accountId)
@@ -52,6 +60,7 @@ internal object LocalBackupStorage {
                     timetable = timetable,
                     plans = plans,
                     syncStatus = syncStatus,
+                    changes = SmartTimetableStore.loadOverrides(prefs, profile.id),
                 )
             }
         }
@@ -61,35 +70,15 @@ internal object LocalBackupStorage {
             accountUsn = accountUsn,
             activeProfileId = activeProfileId,
             semesters = semesters,
+            credits = semesters.firstOrNull()?.let { CreditsGpaStore.backupState(context, it.profile.id) },
             passphrase = passphrase,
             exportedAtMillis = clock.millis(),
             today = today,
         )
     }
 
-    suspend fun exportAccountBackup(
-        database: AcademicDatabase,
-        accountId: String,
-        accountUsn: String,
-        activeProfileId: String?,
-        passphrase: CharArray,
-        clock: Clock,
-        output: OutputStream,
-    ): BackupExportSummary {
-        val (bytes, summary) = sealAccountBackup(
-            database = database,
-            accountId = accountId,
-            accountUsn = accountUsn,
-            activeProfileId = activeProfileId,
-            passphrase = passphrase,
-            clock = clock,
-        )
-        output.write(bytes)
-        output.flush()
-        return summary
-    }
-
     suspend fun restoreAccountBackupNonDestructive(
+        context: Context,
         database: AcademicDatabase,
         accountId: String,
         accountUsn: String,
@@ -108,7 +97,8 @@ internal object LocalBackupStorage {
         )
 
         val dao = database.academicDao()
-        return database.withTransaction {
+        val changes = mutableListOf<SmartTimetableOverride>()
+        val summary = database.withTransaction {
             var coursesAdded = 0
             var coursesUpdated = 0
             var coursesPreserved = 0
@@ -134,41 +124,33 @@ internal object LocalBackupStorage {
                 }
 
                 val existingTimetable = dao.findTimetableForProfile(profileId).toMutableList()
-                val seenTtIds = existingTimetable.mapTo(HashSet()) { it.id }
+                val sources = mutableMapOf<String, String>()
                 val toInsertTimetable = mutableListOf<TimetableEntry>()
 
                 for (entry in sem.timetable) {
                     val candidateId = resolveSafeTimetableId(dao, profileId, entry.id)
                     val candidate = if (candidateId == entry.id) entry else entry.copy(id = candidateId)
-                    if (!seenTtIds.add(candidate.id)) {
+                    val equivalent = existingTimetable.firstOrNull {
+                        it.source == candidate.source && it.courseId == candidate.courseId &&
+                            it.dayOfWeek == candidate.dayOfWeek && it.date == candidate.date &&
+                            it.startMinute == candidate.startMinute && it.endMinute == candidate.endMinute &&
+                            it.batch == candidate.batch
+                    }
+                    if (equivalent != null) {
+                        sources[entry.id] = equivalent.id
                         continue
                     }
-                    if (candidate.source == EntrySource.MANUAL) {
-                        val duplicateManual = existingTimetable.any {
-                            it.source == EntrySource.MANUAL &&
-                                it.courseId == candidate.courseId &&
-                                it.dayOfWeek == candidate.dayOfWeek &&
-                                it.startMinute == candidate.startMinute &&
-                                it.endMinute == candidate.endMinute
-                        }
-                        if (duplicateManual || findTimetableOverlap(candidate, existingTimetable) != null) {
-                            continue
-                        }
-                    } else {
-                        val duplicatePortal = existingTimetable.any {
-                            it.source == EntrySource.PORTAL &&
-                                it.courseId == candidate.courseId &&
-                                it.date == candidate.date &&
-                                it.startMinute == candidate.startMinute &&
-                                it.endMinute == candidate.endMinute &&
-                                it.batch == candidate.batch
-                        }
-                        if (duplicatePortal) {
-                            continue
-                        }
-                    }
+                    if (existingTimetable.any { it.id == candidate.id }) continue
+                    if (candidate.source == EntrySource.MANUAL &&
+                        findTimetableOverlap(candidate, existingTimetable) != null) continue
+                    sources[entry.id] = candidate.id
                     existingTimetable += candidate
                     toInsertTimetable += candidate
+                }
+                for (change in sem.changes) {
+                    val source = change.sourceEntryId
+                    if (source == null) changes += change
+                    else sources[source]?.let { changes += change.withSource(it) }
                 }
                 if (toInsertTimetable.isNotEmpty()) {
                     dao.upsertTimetableEntries(toInsertTimetable)
@@ -205,6 +187,16 @@ internal object LocalBackupStorage {
                 selectedProfileId = selectedProfileId,
             )
         }
+        // Each store commits atomically. Replaying the same validated file fills missing rows.
+        try {
+            SmartTimetableStore.mergeBackup(context, changes)
+            decoded.credits?.let { CreditsGpaStore.mergeBackup(context, decoded.semesters.first().profile.id, it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            throw BackupException("Semester records saved. Restore the same file again to finish timetable and GPA changes.")
+        }
+        return summary
     }
 
     private enum class CourseMergeOutcome { ADDED, UPDATED, PRESERVED }

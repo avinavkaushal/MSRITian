@@ -85,17 +85,28 @@ const CourseParser = (() => {
     }
   }
 
-  function tryTimeRange(s) {
-    const raw = String(s ?? "").trim();
-    if (!raw) return null;
+  // Portal-specific inferences from recurring periods. Explicit AM/PM always wins.
+  function portalInterval(raw) {
     const parts = raw.split(/\s*(?:-|–|—|to)\s*/i);
     if (parts.length !== 2) return null;
-    const start = tryMinutes(parts[0], false);
+    const start = tryMinutes(parts[0]);
     const end = tryMinutes(parts[1], true);
-    if (start === null || end === null || start < 0 || start >= 1440 || end <= start || end > 1440) {
-      return null;
+    if (start === null || end === null) return null;
+    if (!/[ap]m/i.test(raw)) {
+      if (start === 595 && end === 590) return [595, 650]; // 09:55–09:50
+      if (start === 215 && end === 270) return [935, 990]; // 03:35–04:30
+      if (start >= 13 * 60 && end >= 60 && end < 12 * 60) {
+        const afternoonEnd = end + 12 * 60;
+        const duration = afternoonEnd - start;
+        if (duration === 55 || duration === 110) return [start, afternoonEnd];
+      }
     }
     return [start, end];
+  }
+
+  function tryTimeRange(s) {
+    const times = portalInterval(String(s ?? "").trim());
+    return times && times[0] < times[1] ? times : null;
   }
 
   function weekday(s) {
@@ -1105,25 +1116,36 @@ const CourseParser = (() => {
   }
 
   function attendance(tables) {
+    let matched = false;
+    function requireAttendance(valid, reason) {
+      if (!valid) throw new Error("ATT_" + reason);
+    }
     const slots = [];
     const seen = new Set();
     for (const table of tables) {
       const rows = Array.from(table.rows, cells);
       const head = rows.shift();
       if (head?.length !== 4 || !/date/i.test(head[1]) || !/time/i.test(head[2])) continue;
+      matched = true;
       for (const row of rows) {
         if (row.length === 1 && /no (data|record|class)/i.test(row[0])) continue;
-        check(row.length === 4 && /^\d+$/.test(row[0]) && /^(present|absent)$/i.test(row[3]));
-        const date = day(row[1]);
-        const times = row[2].split(/\s*(?:-|–|—|to)\s*/i).map(minutes);
-        check(times.length === 2 && times[0] < times[1]);
+        requireAttendance(row.length === 4, "COLUMNS");
+        requireAttendance(/^\d+$/.test(row[0]), "INDEX");
+        requireAttendance(/^(present|absent)$/i.test(row[3]), "STATUS");
+        const date = tryDay(row[1]);
+        requireAttendance(date, "DATE");
+        const times = portalInterval(row[2]);
+        requireAttendance(times, "TIME");
+        requireAttendance(times[0] < times[1], "TIME_ORDER");
         const key = date + " " + times.join(":");
-        check(!seen.has(key));
+        requireAttendance(!seen.has(key), "DUPLICATE");
         seen.add(key);
         slots.push([date, ...times, /^present$/i.test(row[3])]);
       }
     }
-    check(slots.length && slots.length <= 400);
+    requireAttendance(matched, tables.length ? "HEADER" : "NO_TABLE");
+    requireAttendance(slots.length, "EMPTY");
+    requireAttendance(slots.length <= 400, "LIMIT");
     return slots;
   }
 

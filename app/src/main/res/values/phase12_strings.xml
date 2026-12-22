@@ -29,7 +29,7 @@
     <string name="widget_sheet_pin_requested">Widget request sent to your launcher.</string>
 
     <string name="backup_sheet_title">Local backup &amp; restore</string>
-    <string name="backup_sheet_privacy_body">Backups use PBKDF2-SHA256 and AES-256-GCM encryption with a passphrase you choose. Saved USN, DOB, cookies, and login secrets are never exported. Restore validates all records and merges without deleting existing semesters or courses.</string>
+    <string name="backup_sheet_privacy_body">Your passphrase protects semester records, marks, attendance, plans, dated class changes, credits, GPA scenarios, targets and exam history. Login details, sessions, change history, reminders and device settings are excluded. Restore keeps local plans and class changes and fills missing GPA values. If interrupted, restore the same file again.</string>
     <string name="backup_export_section">Create encrypted backup</string>
     <string name="backup_restore_section">Restore from backup file</string>
     <string name="backup_passphrase_label">Backup passphrase (min 8 chars)</string>

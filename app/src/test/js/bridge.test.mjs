@@ -323,6 +323,40 @@ function threeCourseFixtures(origin = "https://parents.msrit.edu", prefix = "/ne
   return { dashboardTable, docs, htmlByQuery };
 }
 
+test("mixed attendance clocks correct only unmarked afternoon periods before deduplication", () => {
+  const parser = runInNewContext(`${parseSrc}; CourseParser`);
+  const read = (...ranges) => parser.attendance([makeTable([
+    ["Sl", "Date", "Time", "Status"],
+    ...ranges.map((range, i) => [String(i + 1), "04-May-2026", range, "Absent"]),
+  ])]);
+  assert.deepEqual(structuredClone(read("13:45 TO 03:35", "15:35 TO 04:30")), [
+    ["2026-05-04", 825, 935, false],
+    ["2026-05-04", 935, 990, false],
+  ]);
+  assert.throws(() => read("14:40 TO 03:35", "14:40 TO 15:35"), /ATT_DUPLICATE/);
+  for (const range of ["14:40 TO 03:35 AM", "2:40 PM TO 03:35", "14:40 TO 03:36",
+                       "11:40 TO 12:35 AM", "14:40 TO 14:40", "14:40 TO 13:45"]) {
+    assert.throws(() => read(range), /ATT_TIME_ORDER/);
+  }
+});
+
+test("attendance diagnostics distinguish invalid records without echoing cells", () => {
+  const parser = runInNewContext(`${parseSrc}; CourseParser`);
+  const header = ["Sl", "Date", "Time", "Status"];
+  const row = ["1", "04-May-2026", "09:00 - 10:00", "Present"];
+  for (const [reason, rows] of [
+    ["HEADER", [["Other"]]], ["EMPTY", [header, ["No records"]]],
+    ["COLUMNS", [header, row.slice(1)]], ["INDEX", [header, row.with(0, "-")]],
+    ["DATE", [header, row.with(1, "31-Feb-2026")]],
+    ["TIME", [header, row.with(2, "invalid")]],
+    ["TIME_ORDER", [header, row.with(2, "10:00 - 09:00")]],
+    ["STATUS", [header, row.with(3, "Pending")]],
+  ]) {
+    assert.throws(() => parser.attendance([makeTable(rows)]), { message: "ATT_" + reason });
+  }
+  assert.throws(() => parser.attendance([]), { message: "ATT_NO_TABLE" });
+});
+
 test("CourseParser preserves zero, pending, inapplicable, fractional marks, slots, and rejects malformed cells", () => {
   const parser = runInNewContext(`${parseSrc}; ({...CourseParser, suggestedSemester})`);
 
@@ -338,7 +372,7 @@ test("CourseParser preserves zero, pending, inapplicable, fractional marks, slot
     ["2026-05-04", 540, 595, true],
     ["2026-05-05", 780, 890, false],
   ]);
-  assert.throws(() => parser.attendance([att1, att1]));
+  assert.throws(() => parser.attendance([att1, att1]), /ATT_DUPLICATE/);
   assert.throws(() => parser.attendance([makeTable([
     ["Sl", "Date", "Time", "Status"],
     ["1", "30-Feb-2026", "09:00 AM - 09:55 AM", "Present"],
@@ -734,7 +768,7 @@ test("paired read preserves first failure and aborts its sibling with no retry o
     ["ACCESS_DENIED", () => ({ ok: false, status: 403 })],
     ["RATE_LIMITED", () => ({ ok: false, status: 429 })],
     ["REDIRECT_OR_NETWORK", () => { throw new Error("refused"); }],
-    ["INCOMPLETE_DATA", () => ({ ok: true, status: 200, headers: { get: () => "text/plain" } })],
+    ["ATT_CONTENT_TYPE", () => ({ ok: true, status: 200, headers: { get: () => "text/plain" } })],
     ["TIMEOUT", null],
   ];
   for (const [expected, response] of cases) {
@@ -2823,4 +2857,21 @@ test("securityCodeProbe extracts data URL or canvas PNG and submitSecurityCode t
   await s7.sendPortMessage({ type: "securityCodeProbe" }, 40);
   assert.equal(s7.portMessages.at(-1).type, "securityCodeReady");
   assert.equal(s7.portMessages.at(-1).mime, "image/jpeg");
+});
+
+test("attendance and timetable resolve the same recurring portal intervals", () => {
+  const parser = runInNewContext(parseSrc + "; CourseParser");
+  for (const [range, start, end] of [
+    ["09:55 - 09:50", 595, 650], ["03:35 - 04:30", 935, 990],
+    ["15:35 - 04:30", 935, 990], ["09:00 - 09:50", 540, 590],
+    ["03:35 AM - 04:30 AM", 215, 270],
+  ]) {
+    const body = domElement("body", domElement("h3", "Timetable", domElement("div", "MONDAY"),
+      domElement("div", "07-09-2026")), domElement("div", range), domElement("div", "24CS31 - Sample Course"));
+    const [entry] = parser.timetable({body}, ["24CS31"]).entries;
+    assert.deepEqual([entry.startMinute, entry.endMinute], [start, end]);
+    const [slot] = parser.attendance([makeTable([["Sl","Date","Time","Status"],
+      ["1","07-Sep-2026",range.replace(" - ", " TO "),"Absent"]])]);
+    assert.deepEqual([...slot], ["2026-09-07", start, end, false]);
+  }
 });

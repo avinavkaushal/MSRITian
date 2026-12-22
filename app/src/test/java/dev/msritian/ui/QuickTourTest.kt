@@ -37,24 +37,11 @@ class QuickTourTest {
 }
 
 class TourOfferTest {
-    @Test fun existingSessionEditAndRepeatedResultsDoNotArm() {
-        val existing = TourOffer.IDLE
-        assertEquals(existing, existing.syncFinished(true))
-        assertEquals(existing, existing.accountSaved(false).syncFinished(true))
-        assertEquals(existing, TourOffer.ONBOARDING.accountSaved(false).syncFinished(true))
-    }
-
-    @Test fun freshJourneyCanRetryButOnlyPresentsOnMatchingHome() {
-        var offer = TourOffer.IDLE
-        repeat(2) {
-            offer = offer.accountSaved(true).syncFinished(false)
-            assertFalse(offer.shouldPresent(true, "sample", "sample"))
-            offer = offer.syncFinished(true)
-            assertFalse(offer.shouldPresent(false, "sample", "sample"))
-            assertFalse(offer.shouldPresent(true, "sample", "other"))
-            assertTrue(offer.shouldPresent(true, "sample", "sample"))
-            offer = TourOffer.IDLE
-            assertFalse(offer.syncFinished(true).shouldPresent(true, "sample", "sample"))
-        }
+    @Test fun invitationWaitsForTheImportedHome() {
+        assertFalse(shouldOfferTour(true, null, null))
+        assertFalse(shouldOfferTour(true, null, "sample"))
+        assertFalse(shouldOfferTour(false, "sample", "sample"))
+        assertFalse(shouldOfferTour(true, "sample", "other"))
+        assertTrue(shouldOfferTour(true, "sample", "sample"))
     }
 }

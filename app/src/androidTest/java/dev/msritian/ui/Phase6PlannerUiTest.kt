@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import dev.msritian.portal.configure
 import android.app.Application
 import android.content.Intent
 import android.graphics.Rect

@@ -5,7 +5,7 @@
     <string name="onboarding_setup_title">Set up portal account</string>
     <string name="onboarding_setup_subtitle">Sync your semester from the portal.</string>
     <string name="onboarding_edit_title">Edit login details</string>
-    <string name="onboarding_edit_subtitle">Changing your USN switches to that account’s records.</string>
+    <string name="onboarding_edit_subtitle">Changing your USN signs you out. Sync online to open the other account.</string>
 
     <string name="onboarding_usn_label">USN</string>
     <string name="onboarding_usn_placeholder">1MS24ZZ000</string>
@@ -34,7 +34,7 @@
     <string name="onboarding_privacy_sheet_title">Privacy &amp; security</string>
     <string name="onboarding_privacy_sheet_done">Done</string>
     <string name="onboarding_privacy_encrypted_title">Encrypted on this phone</string>
-    <string name="onboarding_privacy_encrypted_body">Sign-in details are stored with encryption on this device.</string>
+    <string name="onboarding_privacy_encrypted_body">After a successful sync, your login details are encrypted on this device so you can reopen your records offline.</string>
     <string name="onboarding_privacy_portal_only_title">Used only on the portal</string>
     <string name="onboarding_privacy_portal_only_body">Filled in only on parents.msrit.edu.</string>
     <string name="onboarding_privacy_verification_title">Verification is optional</string>
@@ -67,7 +67,7 @@
     <string name="profile_change_credentials">Edit login</string>
     <string name="profile_sign_out">Sign out</string>
     <string name="profile_sign_out_dialog_title">Sign out?</string>
-    <string name="profile_sign_out_dialog_body">Your saved USN and date of birth will be removed from this device, and your synced records will be hidden until you sign in again.</string>
+    <string name="profile_sign_out_dialog_body">Saved login details will be removed. Your records stay on this device, locked until you sign in online and sync successfully. Previously exported files remain accessible.</string>
     <string name="profile_sign_out_confirm">Sign out</string>
 
     <string name="profile_locked_title">Portal details locked</string>

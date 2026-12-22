@@ -58,4 +58,21 @@ Phase 11 keeps credit, explicit eligibility, and GPA state outside Room in `noBa
 
 - **Semester history**: `SemesterHistorySummary` reads scoped non-demo portal profiles (`!demo && isPortal && portalAccountId == accountId`) directly from Room (`AcademicDatabase` stays at schema v4), ordering newest-first and counting only non-completed personal plans (`source != EntrySource.PORTAL`).
 - **Home widget preference**: `HomeWidgetPrefs` stores opt-in visibility (`home_widget_details_enabled_<accountId>`) in DataStore, defaulting to `false` and cleared on sign-out or account replacement.
-- **Encrypted local backup schema (`msritian-local-backup` v1)**: Outer JSON envelope carries KDF metadata (`PBKDF2WithHmacSHA256`, `120,000` default iterations, 16-byte salt), AES-256-GCM parameters (12-byte IV, AAD binding envelope metadata), and the gzip-compressed inner JSON payload (`payloadSchemaVersion = 1`). Inner payload includes bounded `exportedAt`, optional `activeSemester`, salted `usnVerifier` (`PBKDF2WithHmacSHA256` over normalized USN, `10,000` iterations), and up to 12 scoped portal semesters (`profile`, `courses` with assessments and attendance slots, `timetable`, `plans`, and `portalSyncStatus`), excluding raw USN, DOB, Keystore material, cookies, and session tokens. Restores validate all semesters and duplicate IDs before executing a single non-destructive Room transaction.
+- **Encrypted local backup schema (`msritian-local-backup` v1)**: Outer JSON envelope carries KDF metadata (`PBKDF2WithHmacSHA256`, `120,000` default iterations, 16-byte salt), AES-256-GCM parameters (12-byte IV, AAD binding envelope metadata), and the gzip-compressed inner JSON payload (`schemaVersion = 2, with v1 read support`). Inner payload includes bounded `exportedAt`, optional `activeSemester`, salted `usnVerifier` (`PBKDF2WithHmacSHA256` over normalized USN, `10,000` iterations), and up to 12 scoped portal semesters (`profile`, `courses` with assessments and attendance slots, `timetable`, `plans`, and `portalSyncStatus`), excluding raw USN, DOB, Keystore material, cookies, and session tokens. Restores validate all semesters and duplicate IDs before executing a single non-destructive Room transaction.
+
+## Local backup coverage
+
+The encrypted envelope stays at version 1. Payload version 2 adds semester changes and account credits. A v1 restore leaves both stores alone. Only semesters for the signed-in account are eligible.
+
+| Source | Included | Left on the device |
+| --- | --- | --- |
+| Room | Semester profiles, courses, marks and maxima, attendance slots, source dates and save times, weekly and dated timetable entries, planner items, portal section sync status | Demo, legacy and other accounts, change history and notification records |
+| Dashboard DataStore | Active semester hint and dated changes including cancellations, moves, holiday exceptions and extra classes | Login state, sync throttles, foreground attempts, onboarding, appearance, reminder choices and schedules |
+| GPA file | Credit and grade inputs, target marks, manual grades, scale, prior terms, semester summaries, published metadata and exam history | Other accounts |
+| Preferences and caches | None | Attendance target, lab batch, marks display method, widget state, theme cache, update preferences, downloaded APKs and temporary files |
+| Login and browser | Salted account verifier for matching the same USN | Login fields, verification values, browser sessions, cookies and Keystore keys |
+| User files | None | Existing exports and PDFs stay wherever the user saved them |
+
+Restores map semester numbers and course codes to the destination account, rebuild portal entry IDs and match equivalent timetable rows. Local timetable entries win overlaps for manual entries. A change without a matching source after a conflict is skipped. Local changes win by ID or original class and date. Existing plan IDs win. Newer course snapshots can correct existing data, with safeguards for published results. The active selection stays if valid. Local GPA fields take precedence, prior terms merge by ID and the newest exam history wins.
+
+All sections validate before writes. Room commits first, then DataStore and the GPA file each commit independently. A crash can leave partial results. Re-selecting the same encrypted file safely repeats the merge. No plaintext recovery file or passphrase is saved. A backup reads the stores sequentially, so finish editing before export.

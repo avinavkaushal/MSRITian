@@ -835,8 +835,8 @@ data class WhatIfProjection(
 )
 
 /**
- * Computes a transient equal-weight what-if projection after [addedAttended] attended
- * and [addedMissed] missed future sessions without mutating persisted data.
+ * Computes a transient equal-weight what-if projection after converting [recovered] absences to presents
+ * and adding [addedMissed] missed future sessions without mutating persisted data.
  *
  * When starting from `0` conducted (`present == 0 && conducted == 0`), returns a projection once at
  * least one future class is added, with `deltaPercent = null` since no prior baseline percent existed.
@@ -846,15 +846,15 @@ fun computeWhatIfProjection(
     conducted: Int,
     goalPercent: Double,
     officialThreshold: Double,
-    addedAttended: Int,
+    recovered: Int,
     addedMissed: Int,
 ): WhatIfProjection? {
-    if (conducted < 0 || present !in 0..conducted || addedAttended < 0 || addedMissed < 0) return null
+    if (conducted < 0 || present !in 0..conducted || recovered !in 0..(conducted - present) || addedMissed < 0) return null
     if (!goalPercent.isFinite() || goalPercent <= 0.0 || goalPercent > 100.0) return null
     if (!officialThreshold.isFinite() || officialThreshold <= 0.0 || officialThreshold > 100.0) return null
 
-    val projPresentLong = present.toLong() + addedAttended.toLong()
-    val projConductedLong = conducted.toLong() + addedAttended.toLong() + addedMissed.toLong()
+    val projPresentLong = present.toLong() + recovered.toLong()
+    val projConductedLong = conducted.toLong() + addedMissed.toLong()
     if (projConductedLong <= 0L) return null
     if (projPresentLong > Int.MAX_VALUE.toLong() || projConductedLong > Int.MAX_VALUE.toLong()) return null
 

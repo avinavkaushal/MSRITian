@@ -589,8 +589,11 @@
     const detailTables = tables(await fetchDetailDoc(url, stage, run));
     try {
       return parse(detailTables);
-    } catch {
-      throw new ReadFailure("INCOMPLETE_DATA", stage);
+    } catch (error) {
+      const reason = error?.message;
+      const known = stage === "Attendance" &&
+        /^ATT_(COLUMNS|INDEX|STATUS|DATE|TIME|TIME_ORDER|DUPLICATE|HEADER|NO_TABLE|EMPTY|LIMIT)$/.test(reason);
+      throw new ReadFailure(known ? reason : "INCOMPLETE_DATA", stage);
     }
   }
 
@@ -629,7 +632,7 @@
     }
     const contentType = response.headers?.get?.("content-type") ?? "";
     if (!contentType.toLowerCase().includes("text/html")) {
-      throw new ReadFailure("INCOMPLETE_DATA", stage);
+      throw new ReadFailure(stage === "Attendance" ? "ATT_CONTENT_TYPE" : "INCOMPLETE_DATA", stage);
     }
     const html = await response.text();
     if (run.cancelled) {
@@ -639,7 +642,7 @@
       throw new ReadFailure("TIMEOUT", stage);
     }
     if (html.length > MAX_HTML_BYTES) {
-      throw new ReadFailure("INCOMPLETE_DATA", stage);
+      throw new ReadFailure(stage === "Attendance" ? "ATT_SIZE" : "INCOMPLETE_DATA", stage);
     }
     const doc = new DOMParser().parseFromString(html, "text/html");
     if (doc.querySelector("meta[http-equiv='refresh' i]")) {

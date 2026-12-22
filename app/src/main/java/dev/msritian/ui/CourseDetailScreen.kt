@@ -1,6 +1,7 @@
 package dev.msritian.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -857,7 +859,6 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
     val personalGoal = LocalTour.current?.let { 85.0 + (it.motion.value * 7).roundToInt() } ?: storedGoal
     var manualPresentInput by rememberSaveable(course.id) { mutableStateOf("") }
     var manualConductedInput by rememberSaveable(course.id) { mutableStateOf("") }
-    var whatIfAttend by rememberSaveable(course.id) { mutableIntStateOf(0) }
     var whatIfMiss by rememberSaveable(course.id) { mutableIntStateOf(0) }
 
     val isGoalCustomized = abs(personalGoal - officialThreshold) >= 0.01
@@ -869,7 +870,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         }
     }
 
-    val activePresent = when (baseline.mode) {
+    val originalPresent = when (baseline.mode) {
         SimulationBaselineMode.EXACT_COUNTS,
         SimulationBaselineMode.COUNT_ESTIMATE,
         -> baseline.present
@@ -884,6 +885,16 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         SimulationBaselineMode.REQUIRES_MANUAL_COUNTS -> manualValidation?.conducted
     }
 
+    val limit = if (originalPresent != null && activeConducted != null) {
+        (activeConducted - originalPresent).coerceAtLeast(0)
+    } else 0
+    // null means off. Replacing the underlying counts discards the temporary scenario.
+    var recovery by remember(partition, manualPresentInput, manualConductedInput) {
+        mutableStateOf<Int?>(null)
+    }
+    val recovered = recovery ?: 0
+    val activePresent = originalPresent?.plus(recovered)
+
     val targetStats = remember(activePresent, activeConducted, personalGoal) {
         if (activePresent != null && activeConducted != null && activeConducted > 0) {
             computeAttendanceTargetStats(activePresent, activeConducted, personalGoal)
@@ -892,20 +903,20 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         }
     }
     val whatIf = remember(
-        activePresent,
+        originalPresent,
         activeConducted,
         personalGoal,
         officialThreshold,
-        whatIfAttend,
+        recovered,
         whatIfMiss,
     ) {
-        if (activePresent != null && activeConducted != null) {
+        if (originalPresent != null && activeConducted != null) {
             computeWhatIfProjection(
-                present = activePresent,
+                present = originalPresent,
                 conducted = activeConducted,
                 goalPercent = personalGoal,
                 officialThreshold = officialThreshold,
-                addedAttended = whatIfAttend,
+                recovered = recovered,
                 addedMissed = whatIfMiss,
             )
         } else {
@@ -914,7 +925,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
     }
 
     GroupedCard(
-        modifier = Modifier.testTag("course_detail_simulator_card"),
+        modifier = Modifier.testTag("course_detail_target_card"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         FlowRow(
@@ -924,7 +935,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Target & simulator",
+                text = "Attendance target",
                 style = MsritianTheme.typography.headline,
                 color = colors.text,
             )
@@ -1140,10 +1151,13 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 )
             }
         }
+    }
 
-        HairlineDivider()
-
-        val canResetSim = whatIfAttend > 0 || whatIfMiss > 0 ||
+    GroupedCard(
+        modifier = Modifier.testTag("course_detail_simulator_card"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        val canResetSim = recovery != null || whatIfMiss > 0 ||
             manualPresentInput.isNotEmpty() || manualConductedInput.isNotEmpty()
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -1153,12 +1167,12 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         ) {
             Text(
                 text = stringResource(R.string.course_detail_whatif_title),
-                style = MsritianTheme.typography.subheadline,
+                style = MsritianTheme.typography.headline,
                 color = colors.text,
             )
             TertiaryButton(
                 onClick = {
-                    whatIfAttend = 0
+                    recovery = null
                     whatIfMiss = 0
                     manualPresentInput = ""
                     manualConductedInput = ""
@@ -1171,13 +1185,61 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             }
         }
 
-        WhatIfStepperRow(
-            label = "Future attended",
-            count = whatIfAttend,
-            tagPrefix = "whatif_attend",
-            onDecrement = { if (whatIfAttend > 0) whatIfAttend-- },
-            onIncrement = { if (whatIfAttend < MAX_WHATIF_COUNT) whatIfAttend++ },
-        )
+        if (limit > 0 && originalPresent != null && activeConducted != null && activePresent != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .testTag("recovery_toggle")
+                    .toggleable(
+                        value = recovery != null,
+                        role = Role.Switch,
+                        onValueChange = { recovery = if (it) 0 else null },
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Can you recover missed attendance?",
+                    modifier = Modifier.weight(1f),
+                    style = MsritianTheme.typography.bodySecondary,
+                    color = colors.text,
+                )
+                Switch(checked = recovery != null, onCheckedChange = null, colors = settingsSwitchColors())
+            }
+            if (recovery != null) {
+                WhatIfStepperRow(
+                    label = "Recover absences",
+                    count = recovered,
+                    maximum = limit,
+                    tagPrefix = "whatif_recover",
+                    onDecrement = { recovery = (recovered - 1).coerceAtLeast(0) },
+                    onIncrement = { recovery = (recovered + 1).coerceAtMost(limit) },
+                )
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .background(colors.highlight, MsritianTheme.shapes.small)
+                        .padding(12.dp).testTag("recovery_summary"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "Local prediction · $recovered of $limit recovered",
+                        style = MsritianTheme.typography.captionMedium, color = colors.accent,
+                    )
+                    Text(
+                        "${number(100.0 * originalPresent / activeConducted)}% → " +
+                            "${number(100.0 * activePresent / activeConducted)}%",
+                        style = MsritianTheme.typography.numericTitle, color = colors.text,
+                    )
+                    Text(
+                        "$activePresent present · ${limit - recovered} absent · $activeConducted total",
+                        style = MsritianTheme.typography.bodySecondary, color = colors.text,
+                    )
+                    Text(
+                        "For this calculation only. Your portal and dashboard stay unchanged.",
+                        style = MsritianTheme.typography.caption, color = colors.muted,
+                    )
+                }
+            }
+        }
 
         WhatIfStepperRow(
             label = "Future missed",
@@ -1232,12 +1294,12 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                         )
                         Column(horizontalAlignment = Alignment.End) {
                             val statusText = when {
-                                whatIfAttend == 0 && whatIfMiss == 0 -> "Current"
+                                recovered == 0 && whatIfMiss == 0 -> "Current"
                                 whatIf.deltaPercent != null -> formatSignedPercentDelta(whatIf.deltaPercent)
                                 else -> "Simulated"
                             }
                             val statusColor = when {
-                                whatIfAttend == 0 && whatIfMiss == 0 -> colors.muted
+                                recovered == 0 && whatIfMiss == 0 -> colors.muted
                                 whatIf.deltaPercent == null -> colors.accent
                                 whatIf.deltaPercent >= 0 -> colors.success
                                 else -> colors.error
@@ -1285,6 +1347,7 @@ private fun WhatIfStepperRow(
     label: String,
     count: Int,
     tagPrefix: String,
+    maximum: Int = MAX_WHATIF_COUNT,
     onDecrement: () -> Unit,
     onIncrement: () -> Unit,
 ) {
@@ -1330,6 +1393,7 @@ private fun WhatIfStepperRow(
             SecondaryButton(
                 hapticEnabled = false,
                 onClick = onIncrement,
+                enabled = count < maximum,
                 contentPadding = PaddingValues(0.dp),
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

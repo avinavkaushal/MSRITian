@@ -1,5 +1,16 @@
 # Changes
 
+## 1.0.27 · Attendance, GPA and sign-in
+
+- The What-if simulator has its own card below Attendance target.
+- Set credits for a subject before adjusting its GPA marks slider. A message explains what to do if credits are missing.
+- Quick tour appears after your first successful sign-in, even if you needed to retry.
+- The Android Back button can close a course and return to Home while sync continues.
+- Preview how recovering missed attendance would affect your percentage without changing saved attendance.
+- Sync handles more mixed-clock and misprinted class times and gives more specific attendance errors.
+- After signing out or switching accounts, complete an online semester sync to reopen saved records. Signed-in students can still use the app offline.
+- Encrypted backups now include dated class changes, manual credits, GPA scenarios, target marks and exam history. Older backups still work. If a restore is interrupted, select the same file again.
+
 ## 1.0.24 · Production signing
 
 - The production build now uses a dedicated signing certificate. Moving from 1.0.23 or earlier requires uninstalling once. This clears local data. Future production versions will use the same certificate for in-place updates.
