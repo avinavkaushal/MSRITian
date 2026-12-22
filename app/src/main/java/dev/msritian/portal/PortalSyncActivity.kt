@@ -309,6 +309,9 @@ open class PortalSyncActivity : ComponentActivity() {
         }
 
         geckoView = GeckoView(this).apply {
+            // A SurfaceView can render outside the transparent decor. Composite the
+            // refresh browser with its parent from the first frame through verification.
+            if (floating) setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)
             id = R.id.portal_gecko_view
             setAutofillEnabled(false)
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS

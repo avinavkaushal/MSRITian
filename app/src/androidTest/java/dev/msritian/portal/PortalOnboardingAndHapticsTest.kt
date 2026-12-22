@@ -295,6 +295,7 @@ class PortalOnboardingAndHapticsTest {
     private fun startBenignLoopbackServer(
         hidePortalDuringAutoSignIn: Boolean = false,
         holdResponse: Boolean = false,
+        typed: AtomicBoolean? = null,
     ): Triple<ServerSocket, AtomicBoolean, Thread> {
         val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val port = server.localPort
@@ -308,6 +309,7 @@ class PortalOnboardingAndHapticsTest {
                         runCatching {
                             socket.use { s ->
                                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
+                                if (reader.readLine()?.startsWith("GET /typed ") == true) typed?.set(true)
                                 while (true) {
                                     val line = reader.readLine() ?: break
                                     if (line.isEmpty()) break
@@ -318,7 +320,12 @@ class PortalOnboardingAndHapticsTest {
                                     while (!stopping.get()) SystemClock.sleep(50)
                                     return@use
                                 }
-                                val html = "<!doctype html><html><body><p>Waiting</p></body></html>"
+                                // Signal only a match, never send field contents.
+                                val html = if (typed != null) """
+                                    <!doctype html><meta name="viewport" content="width=device-width">
+                                    <input aria-label="Sample field" style="position:fixed;inset:0;width:100%;height:100%"
+                                      oninput="if(this.value==='abc') fetch('/typed')">
+                                """.trimIndent() else "<!doctype html><html><body><p>Waiting</p></body></html>"
                                 val bytes = html.toByteArray(Charsets.UTF_8)
                                 val out = s.getOutputStream()
                                 out.write(
@@ -519,6 +526,13 @@ class PortalOnboardingAndHapticsTest {
         runner.waitForIdleSync()
     }
 
+    private fun refreshTexture(portal: PortalRefreshActivity): android.view.TextureView {
+        val browser = portal.findViewById<ViewGroup>(R.id.portal_gecko_view)
+        val children = (0 until browser.childCount).map(browser::getChildAt)
+        assertFalse(children.any { it is android.view.SurfaceView })
+        return children.filterIsInstance<android.view.TextureView>().single()
+    }
+
     @Test
     fun floatingSyncAllowsCourseAndTabBack() = withFloatingRefresh(holdResponse = true) { portal, handle, host, bounds ->
         runner.runOnMainSync { portal.triggerSignInForTest(timeoutMs = 60_000) }
@@ -527,7 +541,11 @@ class PortalOnboardingAndHapticsTest {
         tapBounds(dashboardBounds(host, "Motion Sample"))
         dashboardBounds(host, "Back to courses")
         SystemClock.sleep(500)
-        runner.runOnMainSync { assertTrue(portal.hasWindowFocus()) }
+        runner.runOnMainSync {
+            assertTrue(portal.hasWindowFocus())
+            assertEquals(0f, portal.window.decorView.alpha)
+            assertTrue(refreshTexture(portal).isAvailable)
+        }
         // Opt in on devices with an attached SystemUI edge handler.
         if (InstrumentationRegistry.getArguments().getString("edgeSwipe") == "true") {
             val bounds = app.resources.displayMetrics
@@ -558,10 +576,12 @@ class PortalOnboardingAndHapticsTest {
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
             assertEquals(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, portal.window.attributes.flags and flags)
             assertEquals(0f, portal.window.decorView.alpha)
+            val texture = refreshTexture(portal)
             portal.triggerSecondaryReadyForTest(clearVerification = true)
             assertEquals(SyncStage.BROWSER, portal.currentSyncStageForTest())
             assertEquals(app.getString(R.string.portal_sync_secondary_fallback), portal.currentStatusTextForTest())
             assertEquals(null, handle.stage)
+            assertTrue(texture === refreshTexture(portal))
             assertEquals(0, portal.window.attributes.flags and flags)
             assertEquals(1f, portal.window.decorView.alpha)
             assertTrue(portal.isGeckoViewVisibleForTest())
@@ -573,7 +593,7 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
-    fun syntheticRefreshCompletionReturnsToHomeAndDismisses() = withFloatingRefresh { portal, handle, host, _ ->
+    fun syntheticRefreshCompletionReturnsToHomeAndDismisses() = withFloatingRefresh(holdResponse = true) { portal, handle, host, _ ->
         // Inject only presentation events. No portal import or live authentication.
         runner.runOnMainSync {
             portal.triggerSignInForTest(timeoutMs = 20_000)
@@ -594,10 +614,20 @@ class PortalOnboardingAndHapticsTest {
             val fps = (frames.size - 1) * 1e9 / (frames.last() - frames.first())
             runner.sendStatus(0, Bundle().apply { putString("steady_pill_fps", fps.toString()) })
         }
-        runner.runOnMainSync { handle.stage = PillStage.CIE }
-        SystemClock.sleep(600)
-        runner.runOnMainSync { handle.stage = PillStage.SAVING }
-        SystemClock.sleep(600)
+        fun assertHidden(stage: PillStage) {
+            runner.runOnMainSync {
+                assertEquals(stage, handle.stage)
+                assertEquals(0f, portal.window.decorView.alpha)
+                assertTrue(portal.hasWindowFocus())
+                refreshTexture(portal)
+            }
+        }
+        assertHidden(PillStage.FETCHING)
+        for (stage in listOf(PillStage.CIE, PillStage.SAVING)) {
+            runner.runOnMainSync { handle.stage = stage }
+            SystemClock.sleep(600)
+            assertHidden(stage)
+        }
         runner.runOnMainSync {
             portal.setResult(android.app.Activity.RESULT_OK)
             portal.finish()
@@ -610,8 +640,37 @@ class PortalOnboardingAndHapticsTest {
         awaitLabel("Welcome back")
     }
 
-    private fun withFloatingRefresh(holdResponse: Boolean = false, check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit) {
-        val (server, stopping, thread) = startBenignLoopbackServer(hidePortalDuringAutoSignIn = true, holdResponse = holdResponse)
+    @Test
+    fun stalledRefreshRevealsEditablePortal() {
+        val typed = AtomicBoolean(false)
+        withFloatingRefresh(typed = typed) { portal, handle, _, _ ->
+            // No automatic entry is possible on this unknown form. Let the real timeout fire.
+            awaitLabel(app.getString(R.string.portal_sync_waiting))
+            val bounds = android.graphics.Rect()
+            runner.runOnMainSync {
+                assertEquals(null, handle.stage)
+                assertEquals(SyncStage.BROWSER, portal.currentSyncStageForTest())
+                assertEquals(1f, portal.window.decorView.alpha)
+                assertTrue(portal.hasWindowFocus())
+                assertTrue(refreshTexture(portal).getGlobalVisibleRect(bounds))
+            }
+            tapBounds(bounds)
+            SystemClock.sleep(700)
+            runner.sendStringSync("abc")
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (!typed.get() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
+            assertTrue("Loopback field did not receive input", typed.get())
+        }
+    }
+
+    private fun withFloatingRefresh(
+        holdResponse: Boolean = false,
+        typed: AtomicBoolean? = null,
+        check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit,
+    ) {
+        val (server, stopping, thread) = startBenignLoopbackServer(
+            hidePortalDuringAutoSignIn = true, holdResponse = holdResponse, typed = typed,
+        )
         resetEnv()
         val account = PortalAccountStore(app).configure("1MS24ZZ000", LocalDate.of(2005, 5, 14))
         val id = "portal-${account.id}-4"

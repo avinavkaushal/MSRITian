@@ -1,5 +1,13 @@
 # Testing MSRITian
 
+## 1.0.29 (59)
+
+Production APK path `app/build/verified/1.0.29/MSRITian-v1.0.29.apk`.
+
+Passed 165 JVM, 44 JavaScript and six packaging tests. On the Galaxy A52s running Android 14 the isolated debug app used synthetic pages and records. The Sync button opened a hidden refresh. An injected edge swipe returned to the course list, Back returned Home, and the × cancelled the sync. Manual verification, synthetic completion and the full-screen sign-in fallback passed. No real account or live portal was used.
+
+All five targeted phone tests passed together. The synthetic completion test holds the server response open so browser load events cannot overwrite the simulated fetch and save stages. A separate unknown form triggered the actual timeout, then accepted a tap and synthetic text confirmed by the loopback server. Debug and release lint had zero errors. Packaging and production signature verification passed. Installed version code 59 over 58 and removed the temporary debug packages.
+
 ## 1.0.28 (58)
 
 Production APK path `app/build/verified/1.0.28/MSRITian-v1.0.28.apk`.

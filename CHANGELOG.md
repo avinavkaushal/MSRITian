@@ -1,5 +1,10 @@
 # Changes
 
+## 1.0.29 · Portal visibility during sync
+
+- Fixed a bug that could show portal pages during an in-app sync. You can still swipe back and navigate while sync runs.
+- If automatic sign-in stalls or you need to complete verification, the portal opens in the same session so you can enter the details manually.
+
 ## 1.0.28 · Navigation during sync and fresh sign-in
 
 - Swipe back from a course or switch tabs while sync continues. Fixed a window focus issue that could cause Android to show “MSRITian isn’t responding.”

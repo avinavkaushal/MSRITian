@@ -1,5 +1,13 @@
 # Portal feasibility and decision log
 
+## 1.0.29 (59)
+
+**Participant report.** A manual refresh on 1.0.28 exposed portal pages during sync. Phone logs showed a separate SurfaceView in the refresh activity. The logs did not capture what was on screen.
+
+**Decision.** Configure GeckoView to use TextureView before attaching the floating browser. Its content inherits the hidden decor's alpha while the window keeps input focus. Keep the same session for manual verification. Full-screen onboarding and existing verification safeguards are unchanged.
+
+**Device observation.** Synthetic refresh on the Galaxy A52s used a TextureView with no separate SurfaceView. Android delivered the edge gesture during sync. The same texture was present when secondary verification revealed the portal.
+
 ## 1.0.28 (58)
 
 **Device observation.** On the Galaxy A52s running Android 14, the 1.0.27 refresh activity had no focused window during Back attempts. Android recorded an input dispatch timeout. Removing the non-focusable flag alone left the zero-alpha window without input focus in a synthetic test.
