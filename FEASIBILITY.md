@@ -1,5 +1,13 @@
 # Portal feasibility and decision log
 
+## 1.0.28 (58)
+
+**Device observation.** On the Galaxy A52s running Android 14, the 1.0.27 refresh activity had no focused window during Back attempts. Android recorded an input dispatch timeout. Removing the non-focusable flag alone left the zero-alpha window without input focus in a synthetic test.
+
+**Decision.** Keep the translucent refresh window focusable, hide its content and pass touch through to the dashboard. Forward committed Back to dashboard navigation. Reserve cancellation for the separate glass × until saving begins. Skip the five-minute account timer only for a pending login. Keep the recorded success for ordinary resyncs.
+
+**Verification.** The Android 14 phone granted focus when only the content was hidden. A synthetic sync continued through a SystemUI edge swipe from course detail to the list and standard Back to Home. Tapping × stopped the refresh. Android recorded a Back callback for the refresh activity and no test-app ANR during these checks.
+
 ## 1.0.27 (57)
 
 **Decision.** Combine the unpublished changes with a separate What-if simulator card. The attendance goal and simulator share the same local counts. GPA marks and grade shortcuts require a credit selection for that subject. Explicit zero is a selection for a non-credit subject.

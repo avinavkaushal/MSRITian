@@ -158,10 +158,12 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private fun setFloatingWindow(hidden: Boolean) {
         floating = hidden
-        val inputFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        // Pass taps through, but keep a focused window for system Back. Making the
+        // top activity non-focusable caused no-focused-window ANRs on Android 14.
+        val inputFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        // A zero-alpha window is invisible to InputDispatcher even when focusable.
+        window.decorView.alpha = if (hidden) 0f else 1f
         window.attributes = window.attributes.apply {
-            alpha = if (hidden) 0f else 1f
             this.flags = if (hidden) this.flags or inputFlags else this.flags and inputFlags.inv()
         }
         window.decorView.importantForAccessibility = if (hidden)
@@ -225,9 +227,8 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
-            // Android can route an edge swipe to the top activity even when its window is not focusable.
-            if (floating) refresh?.dashboardBack?.let { navigate ->
-                navigate()
+            if (floating) {
+                refresh?.dashboardBack?.invoke()
                 return
             }
             handlePortalBack()
@@ -263,7 +264,9 @@ open class PortalSyncActivity : ComponentActivity() {
         if (this is PortalRefreshActivity) {
             refresh = intent.extras?.getBinder(RefreshHandle.KEY) as? RefreshHandle
             refresh?.let {
-                it.cancel = ::handlePortalBack
+                it.cancel = {
+                    if (floating && !uiState.saving) closeToDashboard()
+                }
                 setFloatingWindow(true)
             }
         }

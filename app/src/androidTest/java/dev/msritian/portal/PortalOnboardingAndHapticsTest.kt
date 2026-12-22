@@ -2,6 +2,10 @@ package dev.msritian.portal
 
 import dev.msritian.geckocourse.SyntheticFixtureServer
 import dev.msritian.geckocourse.PrivateCoursePolicy.SyntheticFixture
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import android.app.Application
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -430,6 +434,15 @@ class PortalOnboardingAndHapticsTest {
             PortalDashboardTest.FixtureTarget(SyntheticFixtureServer(runner.context.assets, fixture) {})
         }
         resetEnv()
+        // Simulate a successful sync followed by logout within the five-minute window.
+        val accounts = PortalAccountStore(app)
+        val previous = accounts.configure("1MS24ZZ000", LocalDate.of(2004, 1, 1))
+        runBlocking {
+            PortalSyncEnvironment.preferences(app).edit {
+                it[dev.msritian.ui.lastPortalSyncKey(previous.id)] = System.currentTimeMillis()
+            }
+        }
+        accounts.forget()
         var host = launchMain()
         fun submit() {
             awaitLabel(app.getString(R.string.onboarding_fresh_title))
@@ -464,13 +477,57 @@ class PortalOnboardingAndHapticsTest {
         }
     }
 
+    // The active accessibility window belongs to the refresh activity. Locate the
+    // underlying dashboard controls directly, then inject real screen touches.
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun dashboardBounds(host: MainActivity, label: String): android.graphics.Rect {
+        fun root(view: android.view.View): ViewRootForTest? {
+            if (view is ViewRootForTest) return view
+            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
+                root(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        fun find(node: SemanticsNode): SemanticsNode? {
+            if (node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+                node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+            ) return node
+            return node.children.firstNotNullOfOrNull(::find)
+        }
+        repeat(80) {
+            var result: android.graphics.Rect? = null
+            runner.runOnMainSync {
+                val tree = checkNotNull(root(host.window.decorView)).semanticsOwner.unmergedRootSemanticsNode
+                find(tree)?.boundsInWindow?.let {
+                    result = android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+                }
+            }
+            result?.takeUnless { it.isEmpty }?.let { return it }
+            SystemClock.sleep(100)
+        }
+        error("Missing dashboard control: $label")
+    }
+
+    private fun tapBounds(bounds: android.graphics.Rect) {
+        val start = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            runner.sendPointerSync(event)
+            event.recycle()
+        }
+        runner.waitForIdleSync()
+    }
+
     @Test
-    fun floatingSyncAllowsCourseAndTabBack() = withFloatingRefresh(holdResponse = true) { portal, handle, _, _ ->
+    fun floatingSyncAllowsCourseAndTabBack() = withFloatingRefresh(holdResponse = true) { portal, handle, host, bounds ->
         runner.runOnMainSync { portal.triggerSignInForTest(timeoutMs = 60_000) }
-        clickLabel("Academics")
-        clickLabel("Motion Sample")
-        awaitLabel("Back to courses")
+        tapBounds(bounds)
         SystemClock.sleep(500)
+        tapBounds(dashboardBounds(host, "Motion Sample"))
+        dashboardBounds(host, "Back to courses")
+        SystemClock.sleep(500)
+        runner.runOnMainSync { assertTrue(portal.hasWindowFocus()) }
         // Opt in on devices with an attached SystemUI edge handler.
         if (InstrumentationRegistry.getArguments().getString("edgeSwipe") == "true") {
             val bounds = app.resources.displayMetrics
@@ -481,35 +538,32 @@ class PortalOnboardingAndHapticsTest {
         } else runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
         SystemClock.sleep(600)
         assertEquals(PillStage.SIGNING_IN, handle.stage)
-        awaitLabel("Attendance by subject")
+        dashboardBounds(host, "Attendance by subject")
         SystemClock.sleep(500)
         runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        awaitLabel("Welcome back")
+        dashboardBounds(host, "Welcome back")
         assertEquals(PillStage.SIGNING_IN, handle.stage)
+        tapBounds(dashboardBounds(host, app.getString(R.string.cancel_floating_sync)))
+        SystemClock.sleep(500)
+        dashboardBounds(host, "Welcome back")
+        assertTrue(portal.isFinishing)
     }
 
     @Test
-    fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh { portal, handle, _, bounds ->
-        val start = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                bounds.exactCenterX(), bounds.exactCenterY(), 0)
-            runner.sendPointerSync(event)
-            event.recycle()
-        }
-        runner.waitForIdleSync()
-        awaitLabel("Motion Sample")
-        awaitLabel("Syncing…")
+    fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh { portal, handle, host, bounds ->
+        tapBounds(bounds)
+        dashboardBounds(host, "Motion Sample")
+        dashboardBounds(host, "Syncing…")
         runner.runOnMainSync {
             val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            assertEquals(flags, portal.window.attributes.flags and flags)
-            assertEquals(0f, portal.window.attributes.alpha)
+            assertEquals(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, portal.window.attributes.flags and flags)
+            assertEquals(0f, portal.window.decorView.alpha)
             portal.triggerSecondaryReadyForTest(clearVerification = true)
             assertEquals(SyncStage.BROWSER, portal.currentSyncStageForTest())
             assertEquals(app.getString(R.string.portal_sync_secondary_fallback), portal.currentStatusTextForTest())
             assertEquals(null, handle.stage)
             assertEquals(0, portal.window.attributes.flags and flags)
-            assertEquals(1f, portal.window.attributes.alpha)
+            assertEquals(1f, portal.window.decorView.alpha)
             assertTrue(portal.isGeckoViewVisibleForTest())
             assertFalse(portal.isStageOverlayVisibleForTest())
         }

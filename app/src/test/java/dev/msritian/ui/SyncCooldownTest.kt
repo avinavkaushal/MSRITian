@@ -4,6 +4,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SyncCooldownTest {
+    @Test fun freshLoginBypassesRecentSuccessWithoutResettingResyncWait() {
+        assertEquals(0, syncWaitSeconds(1000L, 2000L, freshLogin = true))
+        assertEquals(299, syncWaitSeconds(1000L, 2000L, freshLogin = false))
+    }
+
     @Test fun successfulSyncRequiresFiveFullMinutes() {
         val last = 1_000_000L
         assertEquals(0, syncWaitSeconds(null, last))

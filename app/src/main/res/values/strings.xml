@@ -47,6 +47,7 @@
         <item quantity="other">Reading semester (%1$d courses)…</item>
     </plurals>
     <string name="portal_sync_progress_semester">Reading %1$d of %2$d · %3$s · %4$s…</string>
+    <string name="cancel_floating_sync">Cancel sync</string>
     <string name="portal_sync_cancel_read">Cancel</string>
     <string name="portal_sync_cancelled">Read cancelled · no records saved.</string>
     <string name="portal_sync_save_error_generic">Could not save records. Existing records unchanged.</string>

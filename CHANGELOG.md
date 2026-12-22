@@ -1,5 +1,11 @@
 # Changes
 
+## 1.0.28 · Navigation during sync and fresh sign-in
+
+- Swipe back from a course or switch tabs while sync continues. Fixed a window focus issue that could cause Android to show “MSRITian isn’t responding.”
+- Tap the glowing × beside the sync pill to stop a sync before saving begins.
+- Sign in immediately after signing out, even on the same account. Manual and automatic resyncs still have a five-minute cooldown per account.
+
 ## 1.0.27 · Attendance, GPA and sign-in
 
 - The What-if simulator has its own card below Attendance target.

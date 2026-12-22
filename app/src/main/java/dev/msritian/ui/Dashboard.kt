@@ -461,7 +461,7 @@ fun Dashboard(
         }
     }
 
-    fun launchPortalSync(accountId: String, inApp: Boolean = false, foregroundWindow: Long? = null) {
+    fun launchPortalSync(accountId: String, inApp: Boolean = false, foregroundWindow: Long? = null, freshLogin: Boolean = false) {
         if (launchingSync) return
         pendingWindow = null
         launchingSync = true
@@ -472,7 +472,7 @@ fun Dashboard(
                     val success = state.lastSyncAt ?: return@launch
                     if (!model.claimForegroundSync(accountId, foregroundWindow, success)) return@launch
                 }
-                val wait = model.remainingSyncWait(accountId)
+                val wait = model.remainingSyncWait(accountId, freshLogin)
                 if (foregroundWindow != null && (
                     lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED ||
                         state.account?.id != accountId || busy ||
@@ -1035,10 +1035,6 @@ fun Dashboard(
         }
         val handle = refresh
         val syncStage = handle?.stage
-        // Detail pages and tabs own Back while the non-focusable sync window is floating.
-        BackHandler(handle != null && launchingSync && tab == Tab.HOME && destination == null &&
-            accountScreenMode == null && timetableEditorRequest == null && !showSemesterSwitcher
-        ) { handle?.cancel?.invoke() }
         SyncPill(syncStage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
             if (refresh === handle) refresh = null
         }
@@ -1106,7 +1102,7 @@ fun Dashboard(
                 onSubmit = { usn, dob, verification, launchSync ->
                     model.configureAccount(usn, dob, verification, mode == OnboardingMode.FRESH_INSTALL) { saved, needsLogin ->
                         if (launchSync || needsLogin) {
-                            launchPortalSync(saved.id)
+                            launchPortalSync(saved.id, freshLogin = needsLogin)
                         } else {
                             editingPortalAccount = false
                             showAccountSetup = false

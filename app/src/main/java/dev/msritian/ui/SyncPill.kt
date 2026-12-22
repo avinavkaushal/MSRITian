@@ -4,6 +4,7 @@ import android.animation.ValueAnimator
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -73,7 +74,7 @@ internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boo
     val tint = if (dark) Color(0xFF09090C).copy(alpha = SyncPillTintAlpha) else Color.Transparent
     val success = stage == PillStage.UPDATED
     val label = stringResource(stage.label)
-    val cancel = stringResource(R.string.portal_sync_cancel_read)
+    val cancel = stringResource(R.string.cancel_floating_sync)
     val phase = if (motion && !success) {
         rememberInfiniteTransition(label = "sync").animateFloat(
             0f, (2 * PI).toFloat(), infiniteRepeatable(tween(3000, easing = LinearEasing)), label = "orbit",
@@ -91,38 +92,65 @@ internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boo
     }
     val check = animateFloatAsState(if (success) 1f else 0f, if (motion) tween(400, easing = LinearEasing) else snap(), label = "check")
     val rim = remember { Brush.verticalGradient(listOf(Color.White.copy(.33f), Color.White.copy(.08f))) }
-    Box(Modifier.shadow(if (dark) 9.dp else 5.dp, CircleShape).border(1.dp, rim, CircleShape)
-        .clearAndSetSemantics {
+    val glass = Modifier.shadow(if (dark) 9.dp else 5.dp, CircleShape).border(1.dp, rim, CircleShape)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.weight(1f, fill = false).then(glass).clearAndSetSemantics {
             liveRegion = LiveRegionMode.Polite
             contentDescription = label
-            if (!success && stage != PillStage.SAVING) {
-                customActions = listOf(CustomAccessibilityAction(cancel) { onCancel(); true })
-            }
         }) {
-        NavigationGlass(backdrop, dark = dark)
-        // Match the dock's 54 dp tab plus its two 5 dp insets.
-        Row(Modifier.background(tint).heightIn(min = 64.dp)
-            .padding(horizontal = 21.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SyncDots(phase, cluster.asState(), check, foreground)
-            if (motion) {
-                val density = LocalDensity.current.density
-                val effects = remember(density) {
-                    List(9) { i -> if (i == 0) null else BlurEffect(i * density * .5f, i * density * .5f) }
-                }
-                AnimatedContent(label, transitionSpec = {
-                    (fadeIn(tween(180, 70)) togetherWith fadeOut(tween(150)))
-                        .using(SizeTransform { _, _ -> spring(.88f, 370f) })
-                }, label = "status") { message ->
-                    val blur = transition.animateFloat({ tween(200) }, label = "blur") {
-                        if (it == EnterExitState.Visible) 0f else 8f
+            NavigationGlass(backdrop, dark = dark)
+            // Match the dock's 54 dp tab plus its two 5 dp insets.
+            Row(Modifier.background(tint).heightIn(min = 64.dp)
+                .padding(horizontal = 21.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SyncDots(phase, cluster.asState(), check, foreground)
+                if (motion) {
+                    val density = LocalDensity.current.density
+                    val effects = remember(density) {
+                        List(9) { i -> if (i == 0) null else BlurEffect(i * density * .5f, i * density * .5f) }
                     }
-                    StatusText(message, foreground, Modifier.graphicsLayer {
-                        renderEffect = effects[blur.value.roundToInt().coerceIn(0, 8)]
-                        alpha = if (success) 1f else .84f + .16f * cos(phase.value)
-                    })
+                    AnimatedContent(label, transitionSpec = {
+                        (fadeIn(tween(180, 70)) togetherWith fadeOut(tween(150)))
+                            .using(SizeTransform { _, _ -> spring(.88f, 370f) })
+                    }, label = "status") { message ->
+                        val blur = transition.animateFloat({ tween(200) }, label = "blur") {
+                            if (it == EnterExitState.Visible) 0f else 8f
+                        }
+                        StatusText(message, foreground, Modifier.graphicsLayer {
+                            renderEffect = effects[blur.value.roundToInt().coerceIn(0, 8)]
+                            alpha = if (success) 1f else .84f + .16f * cos(phase.value)
+                        })
+                    }
+                } else StatusText(label, foreground, Modifier)
+            }
+        }
+        if (!success && stage != PillStage.SAVING) {
+            Box(Modifier.size(64.dp).then(glass)
+                .clickable(role = Role.Button, onClick = onCancel)
+                .semantics { contentDescription = cancel },
+                contentAlignment = Alignment.Center) {
+                NavigationGlass(backdrop, dark = dark)
+                val glow = remember(foreground) { dotGlow(foreground) }
+                Canvas(Modifier.fillMaxSize().background(tint)) {
+                    val r = 5.dp.toPx()
+                    val stroke = 2.2.dp.toPx()
+                    drawCircle(foreground, 13.5.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                    val halo = (if (dark) .44f else .25f) * (.88f + .12f * cos(phase.value))
+                    for (sign in -1..1 step 2) {
+                        val y = r * sign
+                        val delta = Offset(r, y)
+                        for (step in -2..2) {
+                            val point = center + delta * (step * .5f)
+                            translate(point.x, point.y) {
+                                scale(if (dark) 9.25.dp.toPx() else 6.dp.toPx(), pivot = Offset.Zero) {
+                                    drawCircle(glow, 1f, Offset.Zero, alpha = halo)
+                                }
+                            }
+                        }
+                        drawLine(foreground, center - delta, center + delta, stroke, StrokeCap.Round)
+                    }
                 }
-            } else StatusText(label, foreground, Modifier)
+            }
         }
     }
 }

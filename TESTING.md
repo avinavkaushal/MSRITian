@@ -1,5 +1,13 @@
 # Testing MSRITian
 
+## 1.0.28 (58)
+
+Production APK path `app/build/verified/1.0.28/MSRITian-v1.0.28.apk`.
+
+Passed 165 JVM, 44 JavaScript and six packaging tests. Both lint tasks finished with zero errors. The signed APK passed the production certificate and packaging checks and upgraded 1.0.27 in place on a Galaxy A52s running Android 14.
+
+The separate debug app used synthetic records. Standard Back and an injected edge swipe returned from a course while the sync pill remained visible. The test returned Home and tapped the separate cancel control. Manual verification handoff and completion passed. After resizing the icon, the edge swipe and cancel test passed again. The sign-in test seeded a recent success before logout, then reached verification and successfully retried a failed login. Live student sync and other Android versions were not tested.
+
 ## 1.0.27 (57)
 
 Production APK path `app/build/verified/1.0.27/MSRITian-v1.0.27.apk`. Older local build paths below are historical.

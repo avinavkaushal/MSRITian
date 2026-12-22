@@ -230,7 +230,8 @@ internal fun visibleProfilesForAccount(profiles: List<Profile>, accountId: Strin
 internal fun activeProfileForAccount(visibleProfiles: List<Profile>, selectedId: String?): Profile? =
     visibleProfiles.firstOrNull { it.id == selectedId } ?: visibleProfiles.maxByOrNull { it.semester }
 
-internal fun syncWaitSeconds(lastSuccess: Long?, now: Long): Int {
+internal fun syncWaitSeconds(lastSuccess: Long?, now: Long, freshLogin: Boolean = false): Int {
+    if (freshLogin) return 0
     if (lastSuccess == null || lastSuccess <= 0L) return 0
     val elapsed = now - lastSuccess
     // A clock correction must not lock out an account indefinitely.
@@ -350,9 +351,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         ForegroundSyncWindow.claim(store, accountId, window, PortalSyncEnvironment.clock(), lastSuccess)
 
     // Only a successful portal save starts the timer. Ignore imported course timestamps.
-    internal suspend fun remainingSyncWait(accountId: String): Int {
+    internal suspend fun remainingSyncWait(accountId: String, freshLogin: Boolean): Int {
         val last = store.data.first()[lastPortalSyncKey(accountId)]
-        return syncWaitSeconds(last, PortalSyncEnvironment.clock().millis())
+        return syncWaitSeconds(last, PortalSyncEnvironment.clock().millis(), freshLogin)
     }
 
     private val accountMutex = Mutex()
