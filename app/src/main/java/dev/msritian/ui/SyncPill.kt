@@ -31,7 +31,8 @@ import kotlinx.coroutines.delay
 import kotlin.math.*
 
 // Extra dark-mode tint over navigation glass. 0f leaves the glass clear, 1f is opaque.
-private const val SyncPillTintAlpha = 0.2f
+private const val SyncPillTintAlpha = 0.08f
+private const val SyncPillFrost = 0.7f
 
 @Composable
 internal fun SyncPill(
@@ -70,8 +71,8 @@ internal fun SyncPill(
 @Composable
 internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boolean, onCancel: () -> Unit) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val foreground = if (dark) Color.White else Color.Black
-    val tint = if (dark) Color(0xFF09090C).copy(alpha = SyncPillTintAlpha) else Color.Transparent
+    val foreground = MsritianTheme.colors.textPrimary
+    val tint = if (dark) msritianDarkColors().surface.copy(alpha = SyncPillTintAlpha) else Color.Transparent
     val success = stage == PillStage.UPDATED
     val label = stringResource(stage.label)
     val cancel = stringResource(R.string.cancel_floating_sync)
@@ -91,23 +92,22 @@ internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boo
         } else cluster.snapTo(0f)
     }
     val check = animateFloatAsState(if (success) 1f else 0f, if (motion) tween(400, easing = LinearEasing) else snap(), label = "check")
-    val rim = remember { Brush.verticalGradient(listOf(Color.White.copy(.33f), Color.White.copy(.08f))) }
+    val rim = remember { Brush.verticalGradient(listOf(GlassWhite.copy(.33f), GlassWhite.copy(.08f))) }
     val glass = Modifier.shadow(if (dark) 9.dp else 5.dp, CircleShape).border(1.dp, rim, CircleShape)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Box(Modifier.weight(1f, fill = false).then(glass).clearAndSetSemantics {
             liveRegion = LiveRegionMode.Polite
             contentDescription = label
         }) {
-            NavigationGlass(backdrop, dark = dark)
-            // Match the dock's 54 dp tab plus its two 5 dp insets.
-            Row(Modifier.background(tint).heightIn(min = 64.dp)
-                .padding(horizontal = 21.dp, vertical = 12.dp),
+            NavigationGlass(backdrop, dark = dark, frost = SyncPillFrost)
+            Row(Modifier.background(tint).heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                .padding(horizontal = 14.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SyncDots(phase, cluster.asState(), check, foreground)
                 if (motion) {
                     val density = LocalDensity.current.density
                     val effects = remember(density) {
-                        List(9) { i -> if (i == 0) null else BlurEffect(i * density * .5f, i * density * .5f) }
+                        List(9) { i -> if (i == 0) null else BlurEffect(i * density * .32f, i * density * .32f) }
                     }
                     AnimatedContent(label, transitionSpec = {
                         (fadeIn(tween(180, 70)) togetherWith fadeOut(tween(150)))
@@ -125,16 +125,15 @@ internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boo
             }
         }
         if (!success && stage != PillStage.SAVING) {
-            Box(Modifier.size(64.dp).then(glass)
+            Box(Modifier.size(MsritianButtonDefaults.MinTouchHeight).then(glass)
                 .clickable(role = Role.Button, onClick = onCancel)
                 .semantics { contentDescription = cancel },
                 contentAlignment = Alignment.Center) {
-                NavigationGlass(backdrop, dark = dark)
+                NavigationGlass(backdrop, dark = dark, frost = SyncPillFrost)
                 val glow = remember(foreground) { dotGlow(foreground) }
                 Canvas(Modifier.fillMaxSize().background(tint)) {
                     val r = 5.dp.toPx()
                     val stroke = 2.2.dp.toPx()
-                    drawCircle(foreground, 13.5.dp.toPx(), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
                     val halo = (if (dark) .44f else .25f) * (.88f + .12f * cos(phase.value))
                     for (sign in -1..1 step 2) {
                         val y = r * sign
@@ -158,7 +157,7 @@ internal fun PillSurface(stage: PillStage, backdrop: GraphicsLayer?, motion: Boo
 @Composable
 private fun StatusText(message: String, foreground: Color, modifier: Modifier) {
     Text(message, modifier, color = foreground, style = MaterialTheme.typography.titleMedium,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
+        maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 private fun dotGlow(color: Color) = Brush.radialGradient(
@@ -171,10 +170,10 @@ private fun dotGlow(color: Color) = Brush.radialGradient(
 
 @Composable
 private fun SyncDots(phase: State<Float>, cluster: State<Float>, check: State<Float>, foreground: Color) {
-    val checkGlow = remember { dotGlow(Color.White) }
-    val glow = remember(foreground) { if (foreground == Color.White) checkGlow else dotGlow(foreground) }
-    val glowScale = if (foreground == Color.Black) 2.2f else 4f
-    val glowAlpha = if (foreground == Color.Black) .62f else 1f
+    val checkGlow = remember { dotGlow(GlassWhite) }
+    val glow = remember(foreground) { if (foreground == GlassWhite) checkGlow else dotGlow(foreground) }
+    val glowScale = if (foreground == GlassBlack) 2.2f else 4f
+    val glowAlpha = if (foreground == GlassBlack) .62f else 1f
     Canvas(Modifier.size(30.dp)) {
         val t = phase.value
         val progress = check.value
@@ -215,7 +214,7 @@ private fun SyncDots(phase: State<Float>, cluster: State<Float>, check: State<Fl
                 val start = center + Offset(-.47f, -.01f) * radius
                 val bend = center + Offset(-.13f, .33f) * radius
                 val end = center + Offset(.49f, -.34f) * radius
-                val ink = if (foreground == Color.Black) Color.White else Color(0xFF131416)
+                val ink = if (foreground == GlassBlack) GlassWhite else msritianDarkColors().surface
                 val stroke = 2.65.dp.toPx()
                 drawLine(ink, start, start + (bend - start) * (trace / .35f).coerceAtMost(1f),
                     stroke, StrokeCap.Round)

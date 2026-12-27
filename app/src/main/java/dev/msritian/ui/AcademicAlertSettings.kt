@@ -21,8 +21,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal val SettingsNotificationRowHeight = 58.dp
+
 @Composable
-internal fun AcademicAlertSettings(account: String, modifier: Modifier = Modifier) {
+internal fun AcademicAlertSettings(account: String) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
@@ -74,32 +76,32 @@ internal fun AcademicAlertSettings(account: String, modifier: Modifier = Modifie
         }
         return
     }
-    GroupedCard(modifier = modifier, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 5.dp)) {
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(
-                value = optedIn, enabled = loaded && !saving, role = Role.Switch,
-                interactionSource = null, indication = null,
-                onValueChange = { enable ->
-                    when {
-                        !enable || status.canPost -> save(enable)
-                        Build.VERSION.SDK_INT >= 33 && !status.permissionGranted ->
-                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else -> denied = true
-                    }
-                },
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            InfoLabel("Academic alerts",
-                "Get notified when a refresh finds new or corrected marks or attendance for this account.",
-                Modifier.weight(1f))
-            if (loaded) {
-                Switch(checked = optedIn, onCheckedChange = null, colors = settingsSwitchColors())
-            } else {
-                Spacer(Modifier.size(52.dp, 48.dp))
-            }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = SettingsNotificationRowHeight).toggleable(
+            value = optedIn, enabled = loaded && !saving, role = Role.Switch,
+            interactionSource = null, indication = null,
+            onValueChange = { enable ->
+                when {
+                    !enable || status.canPost -> save(enable)
+                    Build.VERSION.SDK_INT >= 33 && !status.permissionGranted ->
+                        permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else -> denied = true
+                }
+            },
+        ).padding(horizontal = 16.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        InfoLabel("Academic alerts",
+            "Get notified when a refresh finds new or corrected marks or attendance for this account.",
+            Modifier.weight(1f))
+        if (loaded) {
+            Switch(checked = optedIn, onCheckedChange = null, colors = settingsSwitchColors())
+        } else {
+            Spacer(Modifier.size(52.dp, 48.dp))
         }
-        if (!status.canPost && (denied || optedIn || status.permissionGranted)) {
+    }
+    if (!status.canPost && (denied || optedIn || status.permissionGranted)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 5.dp)) {
             Text("Android is blocking academic alerts.")
             TextButton(onClick = {
                 openNotificationSettings(context, ACADEMIC_CHANGES_CHANNEL_ID)

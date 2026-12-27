@@ -1,11 +1,6 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,7 +32,7 @@ internal fun ProfilePreferences(
         (state.timetable.filter { it.source == EntrySource.PORTAL }.mapNotNull { labBatchId(it.batch) } +
             listOfNotNull(batch)).distinct().sortedWith(compareBy<String> { it.length }.thenBy { it })
     }
-    SectionHeader("Preferences")
+    SettingsSectionLabel("Preferences")
     GroupedListCard {
         PreferenceRow("Attendance target", "$target%", "profile_target") { editTarget = true }
         HairlineDivider(startIndent = 16.dp)
@@ -49,58 +44,29 @@ internal fun ProfilePreferences(
             PreferenceRow("Lab batch", batch?.let { "Batch $it" } ?: "All", "profile_lab_batch") { editBatch = true }
         }
     }
-    if (editMarks) AlertDialog(
-        onDismissRequest = { editMarks = false },
-        title = { Text("Marks target calculator") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Automatic uses Avg 2 tests unless T3 has a positive score, a maximum or a class average. A zero alone keeps Avg 2 tests.")
-                Column(Modifier.selectableGroup()) {
-                    (listOf(null) + marksMethodChoices).forEach { method ->
-                        Row(
-                            Modifier.fillMaxWidth().selectable(
-                                selected = marksMethod == method,
-                                role = Role.RadioButton,
-                                onClick = {
-                                    onMarksMethod(method)
-                                    editMarks = false
-                                },
-                            ).heightIn(min = 50.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = marksMethod == method, onClick = null)
-                            Spacer(Modifier.width(12.dp))
-                            Text(method?.label ?: "Automatic")
-                        }
-                    }
+    if (editMarks) GroupedSheet("Marks target calculator", dismiss = { editMarks = false }, trailingDismiss = true) {
+        SheetGroup(footer = "Automatic considers published T3 scores, maxima and class averages. A zero alone keeps Avg 2 tests.") {
+            (listOf(null) + marksMethodChoices).forEachIndexed { index, method ->
+                if (index > 0) SheetDivider()
+                SheetChoiceRow(method?.label ?: "Automatic", checked = marksMethod == method) {
+                    onMarksMethod(method)
+                    editMarks = false
                 }
-                Text("Applies where the course supports the method. Lab calculations stay unchanged.",
-                    style = MsritianTheme.typography.bodySecondary)
             }
-        },
-        confirmButton = { TextButton(onClick = { editMarks = false }) { Text("Cancel") } },
-    )
+        }
+    }
     if (editTarget) AttendanceTargetDialog(target, { onTarget(it); editTarget = false }, { editTarget = false })
-    if (editBatch) AlertDialog(
-        onDismissRequest = { editBatch = false },
-        title = { Text("Lab batch") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Home and your widget show your batch. Planner Week keeps all batches.")
-                (listOf<String?>(null) + groups.ifEmpty { listOf("1", "2", "3") }).forEach { group ->
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
-                        onBatch(group)
-                        editBatch = false
-                    }.heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-                        RadioButton(selected = batch == group, onClick = null)
-                        Spacer(Modifier.width(12.dp))
-                        Text(group?.let { "Batch $it" } ?: "All batches")
-                    }
+    if (editBatch) GroupedSheet("Lab batch", dismiss = { editBatch = false }, trailingDismiss = true) {
+        SheetGroup(footer = "Home and your widget show your batch. Planner Week shows all batches.") {
+            (listOf<String?>(null) + groups.ifEmpty { listOf("1", "2", "3") }).forEachIndexed { index, group ->
+                if (index > 0) SheetDivider()
+                SheetChoiceRow(group?.let { "Batch $it" } ?: "All batches", checked = batch == group) {
+                    onBatch(group)
+                    editBatch = false
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = { editBatch = false }) { Text("Cancel") } },
-    )
+        }
+    }
 }
 
 @Composable

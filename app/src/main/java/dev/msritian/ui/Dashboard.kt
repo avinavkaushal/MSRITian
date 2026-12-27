@@ -1,19 +1,12 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.draw.rotate
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.Manifest
 import android.app.Activity
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.edit
 import androidx.activity.compose.BackHandler
@@ -21,14 +14,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
@@ -42,6 +34,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
@@ -51,30 +46,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.msritian.R
 import dev.msritian.updates.UpdateModel
 import dev.msritian.updates.UpdateState
-import dev.msritian.backup.BackupExportSummary
-import dev.msritian.backup.BackupRestoreSummary
 import dev.msritian.data.*
-import dev.msritian.export.PdfExportSummary
 import dev.msritian.portal.PillStage
 import dev.msritian.portal.RefreshHandle
 import dev.msritian.portal.PortalRefreshActivity
@@ -82,48 +69,30 @@ import dev.msritian.portal.PortalSyncActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.openNotificationSettings
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
-import java.time.Duration
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @Composable
-internal fun rememberCurrentLocalDate(): LocalDate {
-    var today by remember { mutableStateOf(PortalSyncEnvironment.currentDate()) }
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val latest = PortalSyncEnvironment.currentDate()
-                if (today != latest) today = latest
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(today) {
-        while (true) {
-            val clock = PortalSyncEnvironment.clock()
-            val current = LocalDate.now(clock)
-            if (current != today) {
-                today = current
-            } else {
-                val now = ZonedDateTime.now(clock)
-                val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(clock.zone)
-                val delayMs = Duration.between(now, nextMidnight).toMillis().coerceIn(1_000L, 60_000L)
-                delay(delayMs)
+private fun rememberDashboardClock(syncWait: Int?): ZonedDateTime {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val now by produceState(ZonedDateTime.now(PortalSyncEnvironment.clock()), lifecycle, syncWait) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val clock = PortalSyncEnvironment.clock()
+                value = ZonedDateTime.now(clock)
+                val nextMinute = 60_000L - Math.floorMod(clock.millis(), 60_000L)
+                val cooldown = syncWait?.takeIf { it > 0 }?.times(1_000L)
+                delay(minOf(nextMinute, cooldown ?: nextMinute))
             }
         }
     }
-    return today
+    return now
 }
 
 internal fun homeGreetingTitle(active: Profile?, accountId: String?, profiles: List<Profile> = emptyList()): String? {
@@ -174,7 +143,9 @@ fun Dashboard(
     LaunchedEffect(dark) { systemBars(dark) }
 
     val context = LocalContext.current
-    val currentDate = rememberCurrentLocalDate()
+    var profileSyncWait by remember(state.account?.id) { mutableStateOf<Int?>(null) }
+    val dashboardClock = rememberDashboardClock(profileSyncWait)
+    val currentDate = dashboardClock.toLocalDate()
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -200,6 +171,7 @@ fun Dashboard(
         mutableIntStateOf(attendancePrefs.getInt("attendance_target", 85).coerceIn(attendanceTargetRange))
     }
     var coursesFilter by rememberSaveable { mutableStateOf(CoursesFilter.ALL) }
+    var resourcePage by rememberSaveable(state.account?.id, state.profile?.id) { mutableStateOf<ResourceDestination?>(null) }
     var selectedCourseId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var timetableEditorRequest by remember { mutableStateOf<TimetableEditorRequest?>(null) }
@@ -218,10 +190,34 @@ fun Dashboard(
     var predictorOpen by rememberSaveable(active?.id, state.account?.id) { mutableStateOf(false) }
     var settingsOpen by rememberSaveable(state.account?.id) { mutableStateOf(false) }
     // Keep the underlying page offsets while a detail or account editor replaces the page.
-    val coursesScroll = key(active?.id, state.account?.id) { rememberScrollState() }
+    val academicsScrolls = key(active?.id, state.account?.id) {
+        AcademicsSection.entries.associateWith { section -> key(section) { rememberScrollState() } }
+    }
     val profileScroll = key(active?.id, state.account?.id) { rememberScrollState() }
     val settingsScroll = key(state.account?.id) { rememberScrollState() }
+    val plannerEmptyMotion = remember(active?.id) { PlannerEmptyMotion() }
     var plannerView by rememberSaveable(active?.id) { mutableStateOf(PlannerView.AGENDA) }
+    val plannerScroll = key(active?.id, state.account?.id) { rememberScrollState() }
+    val archiveScroll = key(active?.id, state.account?.id) { rememberScrollState() }
+    val navigationScope = rememberCoroutineScope()
+    fun changeAcademicsSection(next: AcademicsSection) {
+        if (next == academicsSection) return
+        navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            academicsScrolls.getValue(next).scrollTo(0)
+            academicsSection = next
+        }
+    }
+    fun changePlannerView(next: PlannerView) {
+        if (next == plannerView) return
+        if (next == PlannerView.ARCHIVE || plannerView == PlannerView.ARCHIVE) {
+            plannerView = next
+        } else {
+            navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                plannerScroll.scrollTo(0)
+                plannerView = next
+            }
+        }
+    }
     val planSaving by model.planSaving.collectAsStateWithLifecycle()
     val inArchive = tab == Tab.PLANNER && plannerView == PlannerView.ARCHIVE
     val archiveIds = remember(state.plans, inArchive) {
@@ -231,7 +227,7 @@ fun Dashboard(
     var selected by rememberSaveable(active?.id, inArchive) { mutableStateOf(emptyList<String>()) }
     val selection = remember(selected, active?.id, inArchive) { ArchiveSelection(selected) { selected = it } }
     var confirming by remember(selection) { mutableStateOf(false) }
-    var restored by remember(active?.id) { mutableStateOf<String?>(null) }
+    var restored by remember(active?.id, tab, plannerView) { mutableStateOf<String?>(null) }
     val showRestored = restored != null && tab == Tab.PLANNER &&
         plannerView != PlannerView.WEEK && selected.isEmpty()
     LaunchedEffect(archiveIds, state.loaded) {
@@ -253,6 +249,7 @@ fun Dashboard(
     }
     var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
     LaunchedEffect(tab) {
+        if (tab != Tab.ACADEMICS) resourcePage = null
         if (tab != Tab.PROFILE) settingsOpen = false
         if (tab != Tab.ACADEMICS) {
             selectedCourseId = null
@@ -352,10 +349,23 @@ fun Dashboard(
         else -> null
     }
 
+    val savedResources = rememberSavedResourcesUi()
+    val savedOpen = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
+        resourcePage == ResourceDestination.SAVED
+    LaunchedEffect(savedOpen) {
+        if (!savedOpen) {
+            savedResources.selected = emptyList()
+            savedResources.confirmation = emptySet()
+        }
+    }
+
     val destination = when (tab) {
         Tab.PLANNER -> if (inArchive) "archive" else null
-        Tab.ACADEMICS -> if (predictorOpen && state.courses.isNotEmpty()) "predictor"
-            else state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
+        Tab.ACADEMICS -> when {
+            academicsSection == AcademicsSection.RESOURCES -> resourcePage?.name
+            predictorOpen && state.courses.isNotEmpty() -> "predictor"
+            else -> state.courses.firstOrNull { it.course.id == selectedCourseId }?.course?.id
+        }
         Tab.PROFILE -> if (settingsOpen) "settings" else null
         else -> null
     }
@@ -363,19 +373,23 @@ fun Dashboard(
         rememberPageMotion(
             destination,
             enabled = accountScreenMode == null,
-            intercept = if (inArchive && (selection.deleting || selected.isNotEmpty())) {
-                { if (!selection.deleting) selection.update(emptyList()) }
-            } else null,
+            intercept = when {
+                savedOpen && savedResources.selected.isNotEmpty() -> { { savedResources.selected = emptyList() } }
+                inArchive && (selection.deleting || selected.isNotEmpty()) -> {
+                    { if (!selection.deleting) selection.update(emptyList()) }
+                }
+                else -> null
+            },
         ) {
             when (tab) {
-                Tab.ACADEMICS -> { selectedCourseId = null; predictorOpen = false }
+                Tab.ACADEMICS -> { selectedCourseId = null; predictorOpen = false; resourcePage = null }
                 Tab.PROFILE -> settingsOpen = false
                 Tab.PLANNER -> plannerView = PlannerView.AGENDA
                 Tab.HOME -> Unit
             }
         }
     }
-    val secureWindow = accountScreenMode != null || tab == Tab.PROFILE
+    val secureWindow = accountScreenMode != null
     DisposableEffect(secureWindow) {
         onSecureWindowChanged(secureWindow)
         onDispose { }
@@ -430,7 +444,21 @@ fun Dashboard(
     val syncScope = rememberCoroutineScope()
     var pendingWindow by remember { mutableStateOf<Long?>(null) }
     var launchingSync by rememberSaveable { mutableStateOf(false) }
+    val profileAccount = state.account?.id?.takeIf {
+        tab == Tab.PROFILE && state.lastSyncAt != null && active?.belongsToAccount(it) == true &&
+            !state.loadError && !state.accountLoadError
+    }
     var refresh by model.refresh
+    val profileSyncing = launchingSync || refresh != null
+    LaunchedEffect(profileAccount, state.lastSyncAt, profileSyncing, dashboardClock) {
+        profileSyncWait = if (profileAccount != null && !profileSyncing) {
+            try {
+                model.remainingSyncWait(profileAccount, freshLogin = false)
+            } catch (_: java.io.IOException) {
+                null
+            }
+        } else null
+    }
     val dispatcher = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     DisposableEffect(refresh, dispatcher) {
         val handle = refresh
@@ -573,17 +601,19 @@ fun Dashboard(
         tourStep = step
         tab = when (step) {
             QuickTourStep.HOME -> Tab.HOME
-            QuickTourStep.ATTENDANCE, QuickTourStep.MARKS, QuickTourStep.GPA -> Tab.ACADEMICS
+            QuickTourStep.ATTENDANCE, QuickTourStep.MARKS, QuickTourStep.GPA, QuickTourStep.RESOURCES -> Tab.ACADEMICS
             QuickTourStep.ADD, QuickTourStep.SWIPE, QuickTourStep.ARCHIVE, QuickTourStep.BELL -> Tab.PLANNER
             else -> Tab.PROFILE
         }
         if (step == QuickTourStep.ATTENDANCE) academicsSection = AcademicsSection.COURSES
         if (step == QuickTourStep.GPA || step == QuickTourStep.MARKS) academicsSection = AcademicsSection.MARKS
+        if (step == QuickTourStep.RESOURCES) academicsSection = AcademicsSection.RESOURCES
         if (step == QuickTourStep.ADD) plannerView = PlannerView.AGENDA
     }
 
     @Composable
     fun DashboardBody() {
+        val resourceSelection = rememberResourceSelection(active, state.account?.id)
         val backdrop = rememberGraphicsLayer()
         val editorRequest = timetableEditorRequest
         if (editorRequest != null && active != null) {
@@ -641,6 +671,19 @@ fun Dashboard(
         }
 
         val stage = remember(tourStep) { tourStep?.let(::TourStage) }
+        val profileOwnsDock = tab == Tab.PROFILE && stage == null
+        val profileBackdrop = rememberGraphicsLayer()
+        var profileDockHeight by remember { mutableIntStateOf(0) }
+        fun selectDockTab(nextTab: Tab) {
+            model.clearError()
+            if (tab == Tab.ACADEMICS && nextTab != tab) {
+                selectedCourseId = null
+                predictorOpen = false
+                resourcePage = null
+            }
+            if (nextTab == tab && tab != Tab.PLANNER && destination != null) pageMotion.back()
+            tab = nextTab
+        }
         val guide: @Composable () -> Unit = {
             if (stage != null) QuickTourCard(
                 step = stage.step, stage = stage, backdrop = if (stage.tool && !stage.entering) null else backdrop,
@@ -656,9 +699,21 @@ fun Dashboard(
             )
         }
         CompositionLocalProvider(LocalTour provides stage, LocalSheetGuide provides guide) {
+        val searchDestination = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
+            resourcePage in listOf(ResourceDestination.SYLLABUS, ResourceDestination.PAPERS)
+        val keyboardOnResources = searchDestination && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val savedPending by savedResources.removals.state.collectAsStateWithLifecycle()
+        val selectedSaved = savedResources.selected
+        val savedArchiveSelection = remember(selectedSaved) {
+            ArchiveSelection(selectedSaved) { savedResources.selected = it }
+        }
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
+                if (savedOpen && savedPending.pending.isNotEmpty() && !savedPending.retrying) {
+                    val count = savedPending.pending.size
+                    GlassActionNotice(backdrop, if (count == 1) "PDF removed" else "$count files removed", "Undo", savedResources::undo)
+                }
                 if (showRestored) restored?.let { id ->
                     RestoredNotice(backdrop) {
                         restored = null
@@ -667,7 +722,8 @@ fun Dashboard(
                     }
                 }
                 if (!showRestored && tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
-                    PlannerGlassAddButton(backdrop, plannerView) {
+                    PlannerGlassAddButton(backdrop, plannerView, showEmptyHint = stage == null &&
+                        plannerView == PlannerView.AGENDA && state.plans.none { planDestination(it) == PlannerView.AGENDA }) {
                         if (plannerView == PlannerView.WEEK) {
                             model.clearTimetableError()
                             timetableEditorRequest = TimetableEditorRequest.Add(currentDate.dayOfWeek.value)
@@ -679,24 +735,22 @@ fun Dashboard(
                 }
             },
             bottomBar = {
-                if (inArchive && selected.isNotEmpty()) {
+                if (profileOwnsDock) {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+                } else if (keyboardOnResources || (tab == Tab.PROFILE && settingsOpen)) {
+                    Spacer(Modifier.height(0.dp))
+                } else if (savedOpen && selectedSaved.isNotEmpty()) {
+                    ArchiveBar(backdrop, savedArchiveSelection, savedResources.available, busy = false,
+                        tagPrefix = "saved_pdf") { savedResources.confirmation = selectedSaved.toSet() }
+                } else if (inArchive && selected.isNotEmpty()) {
                     ArchiveBar(backdrop, selection, archiveIds, archiveBusy) { confirming = true }
-                } else TabBar(tab, backdrop) { nextTab ->
-                    model.clearError()
-                    // Close academic details before switching tabs, including during page motion.
-                    if (tab == Tab.ACADEMICS && nextTab != tab) {
-                        selectedCourseId = null
-                        predictorOpen = false
-                    }
-                    if (nextTab == tab && tab != Tab.PLANNER && destination != null) pageMotion.back()
-                    tab = nextTab
-                }
+                } else TabBar(tab, backdrop, onSelect = ::selectDockTab)
             },
         ) { insets ->
             val syncActionLabel = stringResource(R.string.academics_sync_action)
             val pullEnabled = !launchingSync && !state.loadError &&
                 state.account != null &&
-                tab == Tab.ACADEMICS
+                tab == Tab.ACADEMICS && academicsSection != AcademicsSection.RESOURCES
             @Composable
             fun PageScrollBody(detail: CourseSnapshot?, showingPredictor: Boolean, showingSettings: Boolean, showingArchive: Boolean) {
                 val visiblePlannerView = if (inArchive && !showingArchive) PlannerView.AGENDA else plannerView
@@ -705,24 +759,30 @@ fun Dashboard(
                         stage?.tool == true -> rememberScrollState()
                         stage != null -> key(stage) { rememberScrollState() }
                         tab == Tab.ACADEMICS && detail == null && !showingPredictor ->
-                            coursesScroll
+                            academicsScrolls.getValue(academicsSection)
                         showingSettings -> settingsScroll
                         tab == Tab.PROFILE -> profileScroll
+                        tab == Tab.PLANNER -> if (showingArchive) archiveScroll else plannerScroll
                         else -> rememberScrollState()
                     }
                     val swipe = when {
                         tab == Tab.ACADEMICS && detail == null && !showingPredictor -> Modifier.sectionSwipe { next ->
-                            academicsSection = if (next) AcademicsSection.MARKS else AcademicsSection.COURSES
+                            val sections = AcademicsSection.entries
+                            val index = academicsSection.ordinal + if (next) 1 else -1
+                            changeAcademicsSection(sections[index.coerceIn(sections.indices)])
                         }
                         tab == Tab.PLANNER && visiblePlannerView != PlannerView.ARCHIVE -> Modifier.sectionSwipe { next ->
-                            plannerView = if (next) PlannerView.WEEK else PlannerView.AGENDA
+                            changePlannerView(if (next) PlannerView.WEEK else PlannerView.AGENDA)
                         }
                         else -> Modifier
                     }
                     LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(0) }
                     if (stage != null) SettleTour(stage, scroll)
-                    Column(
-                        Modifier
+                    CollapsingPage(
+                        tab, scroll, insets.calculateTopPadding(),
+                        enabled = stage == null && detail == null && !showingPredictor && !showingSettings &&
+                            !showingArchive && !state.loadError && !(tab == Tab.HOME && state.accountLoadError),
+                        modifier = Modifier
                             .fillMaxSize()
                             .then(swipe)
                             .padding(top = insets.calculateTopPadding())
@@ -732,7 +792,12 @@ fun Dashboard(
                                 stage.viewport = it.screenRect()
                             })
                             .verticalScroll(scroll)
-                            .padding(bottom = insets.calculateBottomPadding() + when {
+                            // Scroll content can pass under the glass. The end inset clears the dock.
+                            .padding(bottom = when {
+                                profileOwnsDock && !showingSettings -> maxOf(insets.calculateBottomPadding(),
+                                    with(LocalDensity.current) { profileDockHeight.toDp() })
+                                else -> insets.calculateBottomPadding()
+                            } + when {
                                 stage != null -> 88.dp
                                 tab == Tab.PLANNER -> 76.dp
                                 else -> 0.dp
@@ -794,6 +859,7 @@ fun Dashboard(
                                             busy = busy,
                                             error = error,
                                             today = currentDate,
+                                            localTime = dashboardClock.toLocalDateTime(),
                                             requestedDate = requestedHomeDate,
                                             onConsumeRequestedDate = { requestedHomeDate = null },
                                             calendarAnchor = Modifier.tourAnchor(QuickTourStep.HOME),
@@ -825,6 +891,7 @@ fun Dashboard(
                                             mutableStateOf(marksMethodChoices.firstOrNull { it.name == saved })
                                         }
                                         MarksCourseDetailScreen(
+                                            syllabusSemester = if (stage == null) active?.semester else null,
                                             courseMethod = courseMethod,
                                             onCourseMethod = { method ->
                                                 courseMethod = method
@@ -838,6 +905,7 @@ fun Dashboard(
                                         )
                                     } else if (detail != null) {
                                         CourseDetailScreen(
+                                            syllabusSemester = if (stage == null) active?.semester else null,
                                             snapshot = if (stage != null) detail else detail.copy(course = detail.course.copy(threshold = attendanceTarget.toDouble())),
                                             today = currentDate,
                                             onBack = pageMotion::back,
@@ -862,7 +930,7 @@ fun Dashboard(
                                             homeAttendanceTarget = attendanceTarget,
 
                                             today = currentDate,
-                                            onSectionChange = { academicsSection = it },
+                                            onSectionChange = ::changeAcademicsSection,
                                             onFilterChange = { coursesFilter = it },
                                             onPredict = {
                                                 model.clearError()
@@ -874,6 +942,9 @@ fun Dashboard(
                                                 selectedCourseId = courseId
                                             },
                                             onSyncClick = { requestSync(fromPull = false) },
+                                            resources = { selected ->
+                                                ResourcesSection(resourceSelection, { resourcePage = it }, selected && resourcePage == null && stage == null)
+                                            },
                                         )
                                     }
                                 }
@@ -889,10 +960,12 @@ fun Dashboard(
                                     }
                                     PlannerScreen(
                                         selection = selection,
+                                        emptyBottomClearance = insets.calculateBottomPadding() + 76.dp,
+                                        emptyMotion = plannerEmptyMotion,
                                         planSaving = planSaving,
                                         view = visiblePlannerView,
                                         onArchiveBack = pageMotion::back,
-                                        onViewChange = { plannerView = it },
+                                        onViewChange = ::changePlannerView,
                                         addingPlan = addingPlan,
                                         onAddHandled = { addingPlan = false },
                                         state = state,
@@ -919,53 +992,65 @@ fun Dashboard(
                                     )
                                 }
                                 Tab.PROFILE -> {
-                                    ProfileScreen(
-                                        onCheckUpdates = { updates.check(automatic = false) },
-                                        marksMethod = marksMethod,
-                                        onMarksMethod = {
-                                            marksMethod = it
-                                            attendancePrefs.edit { putString("marks_method", it?.name) }
-                                        },
-                                        attendanceTarget = attendanceTarget,
-                                        labBatch = labBatch,
-                                        onTarget = {
-                                            attendanceTarget = it
-                                            attendancePrefs.edit { putInt("attendance_target", it) }
-                                        },
-                                        onBatch = {
-                                            labBatch = it
-                                            attendancePrefs.edit { putString(batchKey, it) }
-                                            dev.msritian.widget.HomeWidgetManager.refresh(context)
-                                        },
-                                        settingsOpen = showingSettings,
-                                        onSettingsChange = { if (it) settingsOpen = true else pageMotion.back() },
-                                        state = state,
-                                        semesterHistory = semesterHistory,
-                                        busy = busy || launchingSync,
-                                        error = error,
-                                        onAppearance = model::chooseAppearance,
-                                        alertsAnchor = Modifier,
-                                        onReplayTour = {
-                                            showTourStep(QuickTourStep.HOME)
-                                        },
-                                        onToggleReminders = ::handleToggleReminders,
-                                        onOpenNotificationSettings = ::handleOpenNotificationSettings,
-                                        onDismissReminderHint = model::dismissReminderDeniedHint,
-                                        onExportBackup = model::exportEncryptedBackup,
-                                        onRestoreBackup = model::restoreEncryptedBackup,
-                                        onExportPdf = model::exportSemesterPdf,
-                                        onSetup = {
-                                            model.clearError()
-                                            showAccountSetup = true
-                                        },
-                                        onEditLogin = {
-                                            model.clearError()
-                                            editingPortalAccount = true
-                                        },
-                                        onSignOut = {
-                                            model.forgetAccount()
-                                        },
-                                    )
+                                    if (showingSettings) {
+                                        ProfileSettingsScreen(
+                                            state = state,
+                                            semesterHistory = semesterHistory,
+                                            busy = busy || launchingSync,
+                                            error = error,
+                                            onBack = pageMotion::back,
+                                            onAppearance = model::chooseAppearance,
+                                            onReplayTour = { showTourStep(QuickTourStep.HOME) },
+                                            onCheckUpdates = { updates.check(automatic = false) },
+                                            onToggleReminders = ::handleToggleReminders,
+                                            onOpenNotificationSettings = ::handleOpenNotificationSettings,
+                                            onDismissReminderHint = model::dismissReminderDeniedHint,
+                                            onExportBackup = model::exportEncryptedBackup,
+                                            onRestoreBackup = model::restoreEncryptedBackup,
+                                            onExportPdf = model::exportSemesterPdf,
+                                            onSetup = {
+                                                model.clearError()
+                                                showAccountSetup = true
+                                            },
+                                            onEditLogin = {
+                                                model.clearError()
+                                                editingPortalAccount = true
+                                            },
+                                            onSignOut = { model.forgetAccount() },
+                                        )
+                                    } else {
+                                        ProfileScreen(
+                                            state = state,
+                                            today = currentDate,
+                                            error = error,
+                                            onOpenSettings = {
+                                                if (!settingsOpen) navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    settingsScroll.scrollTo(0)
+                                                    settingsOpen = true
+                                                }
+                                            },
+                                            showSyncAgain = profileAccount != null && stage == null,
+                                            syncAgainEnabled = profileSyncWait == 0 && !busy && !profileSyncing,
+                                            syncing = profileSyncing,
+                                            onSyncAgain = { requestSync() },
+                                            marksMethod = marksMethod,
+                                            onMarksMethod = {
+                                                marksMethod = it
+                                                attendancePrefs.edit { putString("marks_method", it?.name) }
+                                            },
+                                            attendanceTarget = attendanceTarget,
+                                            labBatch = labBatch,
+                                            onTarget = {
+                                                attendanceTarget = it
+                                                attendancePrefs.edit { putInt("attendance_target", it) }
+                                            },
+                                            onBatch = {
+                                                labBatch = it
+                                                attendancePrefs.edit { putString(batchKey, it) }
+                                                dev.msritian.widget.HomeWidgetManager.refresh(context)
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -985,47 +1070,67 @@ fun Dashboard(
                             val sample = if (!stage.entering && stage.step in QuickTourStep.ATTENDANCE..QuickTourStep.MARKS) tourCourse else null
                             PageScrollBody(sample, !stage.entering && stage.step == QuickTourStep.GPA, settingsOpen, false)
                         }
-                    } else DashboardPageTransition(pageMotion) { isDetail ->
+                    } else DashboardPageTransition(pageMotion, parentOverlay = {
+                        if (profileOwnsDock) TabBar(tab, profileBackdrop,
+                            Modifier.align(Alignment.BottomCenter).onSizeChanged { profileDockHeight = it.height },
+                            onSelect = ::selectDockTab)
+                    }) { isDetail ->
                         val page = if (isDetail) destination else null
+                        val resources = resourcePage?.takeIf {
+                            isDetail && tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES
+                        }
+                        if (resources != null) {
+                            key(resources) {
+                                ResourceDestinationScreen(resources, resourceSelection,
+                                    insets.calculateTopPadding(),
+                                    if (keyboardOnResources) 0.dp else insets.calculateBottomPadding(),
+                                    savedResources, pageMotion::back)
+                            }
+                            return@DashboardPageTransition
+                        }
                         val showingArchive = inArchive && isDetail
                         val showingPredictor = tab == Tab.ACADEMICS && page == "predictor"
                         val showingSettings = tab == Tab.PROFILE && page == "settings"
                         val detail = if (tab == Tab.ACADEMICS && page != null) {
                             state.courses.firstOrNull { it.course.id == page }
                         } else null
-                        if (pullEnabled && detail == null && !showingPredictor) {
-                            PullToRefreshBox(
-                                isRefreshing = pullRefreshing,
-                                onRefresh = { requestSync(fromPull = true) },
-                                state = pullState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .testTag("dashboard_pull_to_refresh")
-                                    .semantics {
-                                        customActions = listOf(
-                                            CustomAccessibilityAction(label = syncActionLabel) {
-                                                requestSync(fromPull = false)
-                                                true
-                                            },
-                                        )
-                                    },
-                                indicator = {
-                                    PullToRefreshDefaults.Indicator(
-                                        state = pullState,
-                                        isRefreshing = pullRefreshing,
-                                        modifier = Modifier
-                                            .align(Alignment.TopCenter)
-                                            .padding(top = insets.calculateTopPadding()),
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                            ) {
+                        val pagePullEnabled = pullEnabled && detail == null && !showingPredictor
+                        val pullAccessibility = if (pagePullEnabled) Modifier
+                            .testTag("dashboard_pull_to_refresh")
+                            .semantics {
+                                customActions = listOf(CustomAccessibilityAction(syncActionLabel) {
+                                    requestSync(fromPull = false)
+                                    true
+                                })
+                            } else Modifier
+                        var plannerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(if (tab == Tab.PLANNER) Modifier.onPlaced { plannerCoordinates = it } else Modifier)
+                                .then(if (profileOwnsDock && !isDetail) Modifier.drawWithContent {
+                                    profileBackdrop.record { this@drawWithContent.drawContent() }
+                                    drawLayer(profileBackdrop)
+                                } else Modifier)
+                                .pullToRefresh(
+                                    isRefreshing = pullRefreshing && pagePullEnabled,
+                                    state = pullState,
+                                    enabled = pagePullEnabled,
+                                    onRefresh = { requestSync(fromPull = true) },
+                                )
+                                .then(pullAccessibility),
+                        ) {
+                            CompositionLocalProvider(LocalPlannerPageCoordinates provides { plannerCoordinates }) {
                                 PageScrollBody(detail, showingPredictor, showingSettings, showingArchive)
                             }
-                        } else {
-                            Box(Modifier.fillMaxSize()) {
-                                PageScrollBody(detail, showingPredictor, showingSettings, showingArchive)
+                            if (pagePullEnabled) {
+                                PullToRefreshDefaults.Indicator(
+                                    state = pullState,
+                                    isRefreshing = pullRefreshing,
+                                    modifier = Modifier.align(Alignment.TopCenter)
+                                        .padding(top = insets.calculateTopPadding()),
+                                    containerColor = MaterialTheme.colorScheme.surface,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                     }
@@ -1144,383 +1249,13 @@ fun Dashboard(
 }
 
 @Composable
-private fun ProfileScreen(
-    onCheckUpdates: () -> Unit,
-    marksMethod: MarksScenario?,
-    onMarksMethod: (MarksScenario?) -> Unit,
-    attendanceTarget: Int,
-    labBatch: String?,
-    onTarget: (Int) -> Unit,
-    onBatch: (String?) -> Unit,
-    settingsOpen: Boolean,
-    onSettingsChange: (Boolean) -> Unit,
-    state: DashboardState,
-    semesterHistory: List<SemesterHistorySummary>,
-    busy: Boolean,
-    error: String?,
-    onAppearance: (Appearance) -> Unit,
-    onReplayTour: () -> Unit,
-    alertsAnchor: Modifier,
-    onToggleReminders: (Boolean) -> Unit,
-    onOpenNotificationSettings: () -> Unit,
-    onDismissReminderHint: () -> Unit,
-    onExportBackup: (Uri, CharArray, (Result<BackupExportSummary>) -> Unit) -> Unit,
-    onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
-    onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
-    onSetup: () -> Unit,
-    onEditLogin: () -> Unit,
-    onSignOut: () -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    var confirmSignOut by remember { mutableStateOf(false) }
-
-    if (confirmSignOut) {
-        AlertDialog(
-            onDismissRequest = { if (!busy) confirmSignOut = false },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            title = { Text(stringResource(R.string.profile_sign_out_dialog_title)) },
-            text = { Text(stringResource(R.string.profile_sign_out_dialog_body)) },
-            confirmButton = {
-                TertiaryButton(
-                    enabled = !busy,
-                    modifier = Modifier.testTag("profile_sign_out_confirm_button"),
-                    onClick = {
-                        confirmSignOut = false
-                        onSignOut()
-                    },
-                ) {
-                    Text(stringResource(R.string.profile_sign_out_confirm), color = colors.error)
-                }
-            },
-            dismissButton = {
-                TertiaryButton(enabled = !busy, onClick = { confirmSignOut = false }) {
-                    Text(stringResource(R.string.onboarding_cancel))
-                }
-            },
-        )
-    }
-
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (settingsOpen) {
-            IconButton(onClick = { onSettingsChange(false) },
-                modifier = Modifier.semantics { contentDescription = "Back to Profile" }) {
-                BackChevronGlyph(colors.accent, Modifier.size(20.dp))
-            }
-            Title(stringResource(R.string.profile_settings_title))
-        } else {
-            Box(Modifier.weight(1f)) { Title(stringResource(R.string.profile_title)) }
-            val gear = remember { MutableInteractionSource() }
-            val pressed by gear.collectIsPressedAsState()
-            val angle by androidx.compose.animation.core.animateFloatAsState(
-                if (pressed) 32f else 0f, tween(90), label = "Gear press",
-            )
-            IconButton(onClick = { onSettingsChange(true) }, interactionSource = gear) {
-                Icon(
-                    androidx.compose.ui.res.painterResource(R.drawable.ic_settings),
-                    stringResource(R.string.profile_settings_title),
-                    modifier = Modifier.rotate(angle),
-                    tint = colors.accent,
-                )
-            }
-        }
-    }
-    if (error != null) ErrorText(error)
-
-    val account = state.account
-    val neverSyncedText = stringResource(R.string.profile_last_sync_never)
-    val lastSyncText = remember(state.lastSyncAt, neverSyncedText) {
-        state.lastSyncAt?.let { millis ->
-            DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-                .format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()))
-        } ?: neverSyncedText
-    }
-    when {
-        !settingsOpen && account != null -> {
-            val syncedName = activeAccountDisplayName(account, state.profile, state.profiles)
-            val displayName = resolveProfileDisplayName(account.usn, syncedName)
-            val semesterText = state.profile?.semester?.let {
-                stringResource(R.string.profile_semester_value, it)
-            }
-
-            GroupedListCard {
-                Column(
-                    Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(displayName, style = MsritianTheme.typography.title2, color = colors.text,
-                        modifier = Modifier.testTag("profile_display_name"))
-                    if (syncedName != null) {
-                        Text(account.usn, style = MsritianTheme.typography.bodySecondary, color = colors.muted,
-                            modifier = Modifier.testTag("profile_usn_value"))
-                    }
-                }
-                val program = listOfNotNull(
-                    state.profile?.branch?.trim()?.takeIf { it.isNotEmpty() }, semesterText,
-                ).joinToString(" · ")
-                val section = state.profile?.section?.takeIf { it.isNotBlank() }
-                if (program.isNotEmpty() || section != null) {
-                    HairlineDivider(startIndent = 16.dp)
-                    FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(program, style = MsritianTheme.typography.bodySecondary, color = colors.text,
-                            modifier = Modifier.testTag("profile_branch_value"))
-                        if (section != null) {
-                            Text("Section $section", style = MsritianTheme.typography.bodySecondary,
-                                color = colors.muted, modifier = Modifier.testTag("profile_section_value"))
-                        }
-                    }
-                }
-                HairlineDivider(startIndent = 16.dp)
-                ProfileDetailRow(
-                    label = stringResource(R.string.profile_last_sync_label),
-                    value = lastSyncText,
-                    valueModifier = Modifier.testTag("profile_last_sync_value"),
-                )
-            }
-            dev.msritian.credits.ProfileGpa(state.profile?.id)
-            Column(Modifier.tourAnchor(QuickTourStep.PROFILE), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfilePreferences(state, attendanceTarget, labBatch, onTarget, onBatch, marksMethod, onMarksMethod)
-            }
-        }
-        settingsOpen && state.accountLoadError -> {
-            GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = stringResource(R.string.profile_locked_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                )
-                Text(
-                    text = stringResource(R.string.profile_locked_subtitle),
-                    style = MsritianTheme.typography.bodySecondary,
-                    color = colors.muted,
-                )
-                SecondaryButton(
-                    onClick = onSetup,
-                    enabled = !busy,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_setup_button"),
-                ) {
-                    Text(stringResource(R.string.profile_reenter_action))
-                }
-                SecondaryButton(
-                    hapticEnabled = false,
-                    onClick = { confirmSignOut = true },
-                    enabled = !busy,
-                    colors = MsritianButtonDefaults.secondaryDestructiveColors(),
-                    border = MsritianButtonDefaults.destructiveBorder(!busy),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("profile_sign_out_button"),
-                ) {
-                    Text(stringResource(R.string.profile_sign_out))
-                }
-            }
-        }
-    }
-
-    if (!settingsOpen) {
-        if (state.accountLoadError) Text(
-            text = stringResource(R.string.profile_locked_subtitle),
-            style = MsritianTheme.typography.bodySecondary,
-            color = colors.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        )
-        SecondaryButton(
-            onClick = onCheckUpdates,
-            enabled = !busy,
-            modifier = Modifier.fillMaxWidth().testTag("profile_check_updates"),
-        ) { Text("Check for updates") }
-        return
-    }
-    GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = stringResource(R.string.profile_appearance_title),
-            style = MsritianTheme.typography.headline,
-            color = colors.text,
-        )
-        SegmentedControl(
-            items = Appearance.entries,
-            selected = state.appearance,
-            onSelect = onAppearance,
-            label = { it.label },
-            enabled = !busy,
-            role = Role.RadioButton,
-        )
-    }
-
-    SecondaryButton(onClick = onReplayTour, modifier = Modifier.fillMaxWidth()) {
-        Text(stringResource(R.string.quick_tour_replay))
-    }
-
-    if (account != null) {
-        key(account.id) { AcademicAlertSettings(account.id, alertsAnchor) }
-        PlannerReminderCard(
-            reminders = state.plannerReminders,
-            busy = busy,
-            onToggle = onToggleReminders,
-            onOpenSettings = onOpenNotificationSettings,
-            onDismissHint = onDismissReminderHint,
-        )
-        Phase12ToolsSection(
-            state = state,
-            semesterHistory = semesterHistory,
-            busy = busy,
-            onExportBackup = onExportBackup,
-            onRestoreBackup = onRestoreBackup,
-            onExportPdf = onExportPdf,
-        )
-    }
-
-    if (account != null) {
-        SectionHeader(stringResource(R.string.profile_account_title))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton(
-                onClick = onEditLogin,
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_change_credentials_button"),
-            ) {
-                Text(stringResource(R.string.profile_change_credentials))
-            }
-            SecondaryButton(
-                hapticEnabled = false,
-                onClick = { confirmSignOut = true },
-                enabled = !busy,
-                colors = MsritianButtonDefaults.secondaryDestructiveColors(),
-                border = MsritianButtonDefaults.destructiveBorder(!busy),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("profile_sign_out_button"),
-            ) {
-                Text(stringResource(R.string.profile_sign_out))
-            }
-        }
-    }
-
-    ProfileFooter()
-}
-
-/**
- * Reads the versionName of the installed package at runtime so the footer follows the
- * installed build without a generated BuildConfig constant.
- */
-@Composable
-private fun rememberInstalledVersionName(): String? {
-    val context = LocalContext.current
-    return remember(context.packageName) {
-        runCatching {
-            if (android.os.Build.VERSION.SDK_INT < 33) {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0).versionName
-            } else context.packageManager.getPackageInfo(
-                context.packageName,
-                PackageManager.PackageInfoFlags.of(0L),
-            ).versionName
-        }.getOrNull()?.takeIf { it.isNotBlank() }
-    }
-}
-
-/**
- * Centered end-of-page footer. Both lines wrap and stay centered at large font sizes, and the
- * footer sits in the page scroll rather than the dock area.
- */
-@Composable
-private fun ProfileFooter() {
-    val colors = MsritianTheme.colors
-    val versionName = rememberInstalledVersionName()
-    val context = LocalContext.current
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 4.dp)
-            .testTag("profile_footer"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(
-            text = if (versionName != null) {
-                stringResource(R.string.profile_build_version, versionName)
-            } else {
-                stringResource(R.string.profile_build_label)
-            },
-            style = MsritianTheme.typography.caption,
-            color = colors.muted,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("profile_build_version"),
-        )
-        Text(
-            text = stringResource(R.string.profile_send_feedback),
-            style = MsritianTheme.typography.captionMedium,
-            color = colors.accent,
-            textAlign = TextAlign.Center,
-            textDecoration = TextDecoration.Underline,
-            modifier = Modifier
-                .testTag("profile_feedback")
-                .clickable(role = Role.Button) { openFeedbackIssue(context) }
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-        )
-    }
-}
-
-private fun openFeedbackIssue(context: Context) {
-    val issue = Intent(
-        Intent.ACTION_VIEW,
-        Uri.parse("https://github.com/avinavkaushal/MSRITian/issues/new"),
-    )
-    try {
-        context.startActivity(issue)
-    } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, R.string.profile_no_feedback_app, Toast.LENGTH_SHORT).show()
-    }
-}
-
-@Composable
-private fun ProfileDetailRow(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    valueModifier: Modifier = Modifier,
-) {
-    val colors = MsritianTheme.colors
-    FlowRow(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MsritianTheme.typography.bodySecondary,
-            color = colors.muted,
-            modifier = Modifier.padding(end = 12.dp),
-        )
-        Text(
-            text = value,
-            style = MsritianTheme.typography.subheadline.tabularFigures(),
-            color = colors.text,
-            modifier = valueModifier,
-        )
-    }
-}
-
-@Composable
 internal fun AttendanceRing(
     percent: Double,
     threshold: Double,
     modifier: Modifier = Modifier,
     size: Dp = 46.dp,
     strokeWidth: Dp = 4.dp,
-    trackColor: Color = MsritianTheme.colors.border,
+    trackColor: Color = MsritianTheme.colors.control,
     strokeColor: Color? = null,
 ) {
     val colors = MsritianTheme.colors
@@ -1548,7 +1283,7 @@ internal fun Title(text: String) {
 }
 
 @Composable
-private fun ErrorText(text: String) {
+internal fun ErrorText(text: String) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.errorContainer,

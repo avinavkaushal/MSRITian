@@ -1115,38 +1115,113 @@ const CourseParser = (() => {
     };
   }
 
-  function attendance(tables) {
-    let matched = false;
+  // Only use a count explicitly attached to the table, never page-wide numbers.
+  function attendanceBadge(table) {
+    let node = table;
+    for (let depth = 0; node && depth < 3; depth++, node = node.parentElement) {
+      const heading = node.previousElementSibling;
+      if (!heading) continue;
+      if (heading.tagName === "TABLE" || heading.querySelector?.("table")) break;
+      const hit = text(heading).match(/^(present|absent)(?:\s*list)?\s*classes\s*:?\s*(\d{1,5})$/i);
+      if (hit) return [hit[1].toLowerCase(), +hit[2]];
+      break;
+    }
+    return null;
+  }
+
+  function attendanceDetail(tables) {
     function requireAttendance(valid, reason) {
       if (!valid) throw new Error("ATT_" + reason);
     }
-    const slots = [];
-    const seen = new Set();
+    const slots = [], unresolved = [], badges = new Map(), sections = new Set();
     for (const table of tables) {
       const rows = Array.from(table.rows, cells);
       const head = rows.shift();
-      if (head?.length !== 4 || !/date/i.test(head[1]) || !/time/i.test(head[2])) continue;
-      matched = true;
-      for (const row of rows) {
-        if (row.length === 1 && /no (data|record|class)/i.test(row[0])) continue;
-        requireAttendance(row.length === 4, "COLUMNS");
-        requireAttendance(/^\d+$/.test(row[0]), "INDEX");
-        requireAttendance(/^(present|absent)$/i.test(row[3]), "STATUS");
-        const date = tryDay(row[1]);
+      if (!head) continue;
+      const dateIndex = head.findIndex(v => /\bdate\b/i.test(v));
+      const timeIndex = head.findIndex(v => /\btime\b/i.test(v));
+      if (dateIndex < 0 || timeIndex < 0) continue;
+      const statusIndex = head.findIndex((v, i) => i !== dateIndex && i !== timeIndex &&
+        /status|^attendance$|present\s*\/\s*absent/i.test(v));
+      const serial = head.findIndex(v => /^(sl|sr|s\.?\s*no|serial|#)/i.test(v));
+      const indices = [serial < 0 ? 0 : serial, dateIndex, timeIndex, statusIndex < 0 ? 3 : statusIndex];
+      requireAttendance(new Set(indices).size === 4 && head.length >= 4, "HEADER");
+      const badge = attendanceBadge(table);
+      const signature = tables.length > 1 ? JSON.stringify([badge, rows]) : "single";
+      // A responsive copy with its own identical badge cannot represent more units.
+      if (badge && sections.has(signature)) continue;
+      requireAttendance(!sections.has(signature), "DUPLICATE");
+      sections.add(signature);
+      if (badge) {
+        requireAttendance(!badges.has(badge[0]), "DUPLICATE");
+        badges.set(...badge);
+      }
+      for (const fields of rows) {
+        if (fields.length === 1 && /no (data|record|class)/i.test(fields[0])) continue;
+        if (fields.length === head.length && fields.every((v, i) => v === head[i])) continue;
+        requireAttendance(fields.length === head.length, "COLUMNS");
+        const [index, rawDate, rawTime, status] = indices.map(i => fields[i]);
+        requireAttendance(/^\d+$/.test(index), "INDEX");
+        requireAttendance(/^(present|absent)$/i.test(status), "STATUS");
+        const present = /^present$/i.test(status);
+        requireAttendance(!badge || (badge[0] === "present") === present, "COUNTS");
+        const date = tryDay(rawDate);
         requireAttendance(date, "DATE");
-        const times = portalInterval(row[2]);
-        requireAttendance(times, "TIME");
-        requireAttendance(times[0] < times[1], "TIME_ORDER");
-        const key = date + " " + times.join(":");
-        requireAttendance(!seen.has(key), "DUPLICATE");
-        seen.add(key);
-        slots.push([date, ...times, /^present$/i.test(row[3])]);
+        const times = portalInterval(rawTime);
+        if (!times || times[0] >= times[1]) {
+          unresolved.push([slots.length, times?.[0] ?? null, /[ap]m/i.test(rawTime)]);
+          slots.push([date, -1, -1, present]);
+        } else {
+          slots.push([date, ...times, present]);
+        }
+        requireAttendance(slots.length <= 400, "LIMIT");
       }
     }
-    requireAttendance(matched, tables.length ? "HEADER" : "NO_TABLE");
-    requireAttendance(slots.length, "EMPTY");
-    requireAttendance(slots.length <= 400, "LIMIT");
-    return slots;
+    requireAttendance(sections.size, tables.length ? "HEADER" : "NO_TABLE");
+    const present = slots.reduce((n, slot) => n + Number(slot[3]), 0);
+    for (const [kind, total] of badges) {
+      requireAttendance(total === (kind === "present" ? present : slots.length - present), "COUNTS");
+    }
+    const counts = badges.size === 2 ? [present, slots.length - present] : null;
+    requireAttendance(slots.length || counts, "EMPTY");
+    return { slots, counts, unresolved };
+  }
+
+  // Use independent weeks, not the number of repeated rows, as evidence.
+  function resolveTimes(record, entries) {
+    const { slots, unresolved } = record;
+    delete record.unresolved;
+    if (!unresolved?.length) return;
+    const weekdayOf = date => new Date(date).getUTCDay() || 7;
+    const patterns = new Map();
+    for (const [date, start, end] of slots) {
+      if (start < 0) continue;
+      const key = weekdayOf(date) + ":" + start;
+      if (!patterns.has(key)) patterns.set(key, { ends: new Set(), dates: new Set() });
+      patterns.get(key).ends.add(end);
+      patterns.get(key).dates.add(date);
+    }
+    const inferred = [];
+    for (const [index, start, explicit] of unresolved) {
+      if (explicit || start == null) continue;
+      const date = slots[index][0], day = weekdayOf(date);
+      const pattern = patterns.get(day + ":" + start);
+      if (!pattern || pattern.ends.size !== 1 || pattern.dates.has(date)) continue;
+      const [end] = pattern.ends;
+      if (![50, 55, 110].includes(end - start)) continue;
+      const matching = entries.filter(e => e.courseCode === record.code && e.dayOfWeek === day && e.startMinute === start);
+      if (matching.some(e => e.endMinute !== end) || pattern.dates.size < (matching.length ? 2 : 3)) continue;
+      slots[index][1] = start;
+      slots[index][2] = end;
+      inferred.push(index);
+    }
+    if (inferred.length) record.inferred = inferred;
+  }
+
+  function attendance(tables) {
+    const detail = attendanceDetail(tables);
+    resolveTimes(detail, []);
+    return detail.slots;
   }
 
   function score(value) {
@@ -1723,6 +1798,8 @@ const CourseParser = (() => {
   return {
     dashboard,
     attendance,
+    attendanceDetail,
+    resolveTimes,
     marks,
     examHistory,
     timetable,

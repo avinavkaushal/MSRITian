@@ -57,10 +57,10 @@ import androidx.compose.ui.unit.sp
 import dev.msritian.R
 
 private object HomeSkeletonTokens {
-    val DarkBase = Color(0xFF1D1D20)
-    val DarkHighlight = Color(0xFF2D2D32)
-    val LightBase = Color(0xFFEAEAEF)
-    val LightHighlight = Color(0xFFF6F6F9)
+    val DarkBase = msritianDarkColors().control
+    val DarkHighlight = msritianDarkColors().selectedTab
+    val LightBase = msritianLightColors().control
+    val LightHighlight = msritianLightColors().surface
     const val ShimmerDurationMs = 1050
 }
 
@@ -578,9 +578,9 @@ private fun HomeSkeletonTabBar(
     val pillShape = RoundedCornerShape(50)
     val rim = Brush.linearGradient(
         listOf(
-            Color.White.copy(alpha = if (colors.isDark) 0.42f else 0.98f),
+            GlassWhite.copy(alpha = if (colors.isDark) 0.42f else 0.98f),
             colors.text.copy(alpha = if (colors.isDark) 0.1f else 0.14f),
-            Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.88f),
+            GlassWhite.copy(alpha = if (colors.isDark) 0.24f else 0.88f),
         ),
     )
     Box(

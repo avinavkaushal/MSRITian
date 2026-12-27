@@ -82,7 +82,8 @@ class LocalBackupEngineTest {
             ),
             slots = listOf(
                 AttendanceSlot(c1Id, "2026-09-07", 540, 595, present = true),
-                AttendanceSlot(c1Id, "2026-09-08", 600, 655, present = false),
+                AttendanceSlot(c1Id, "2026-09-07", 540, 595, present = false, occurrence = 1, inferredTime = true),
+                AttendanceSlot(c1Id, "2026-09-08", -1, -1, present = false),
             ),
         )
         val timetable = listOf(
@@ -225,6 +226,7 @@ class LocalBackupEngineTest {
         assertEquals(4, decoded.activeSemester)
         assertEquals(2, decoded.semesters.size)
         val restored4 = decoded.semesters.first { it.profile.semester == 4 }
+        assertEquals(sampleSemester().courses.single().slots, restored4.courses.single().slots)
         assertEquals(0.0, restored4.courses.single().course.finalCie!!, 0.001)
         assertEquals("2026-09-10", restored4.courses.single().course.sourceDate)
         assertEquals(PortalSectionStatus.AVAILABLE, restored4.syncStatus?.timetableStatus)

@@ -9,6 +9,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -136,6 +137,7 @@ internal fun rememberPageMotion(
 internal fun DashboardPageTransition(
     motion: PageMotion,
     tagPages: Boolean = true,
+    parentOverlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable (detail: Boolean) -> Unit,
 ) {
     val background = MaterialTheme.colorScheme.background
@@ -152,6 +154,7 @@ internal fun DashboardPageTransition(
             .then(if (tagPages) Modifier.testTag("dashboard_parent") else Modifier)
             .then(if (motion.open) Modifier.clearAndSetSemantics {} else Modifier)) {
             content(false)
+            parentOverlay()
         }
         if (motion.open) {
             Box(Modifier.matchParentSize().pointerInput(Unit) {

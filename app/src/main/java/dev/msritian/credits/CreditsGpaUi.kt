@@ -10,7 +10,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -70,24 +69,37 @@ internal fun ProfileGpa(profileId: String?) {
         val overall = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa
         var revealed by remember(profileId) { mutableStateOf(false) }
         LifecycleResumeEffect(profileId) { onPauseOrDispose { revealed = false } }
-        GroupedCard {
+        GroupedCard(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Published records", Modifier.weight(1f), style = MsritianTheme.typography.headline)
-                IconButton(onClick = { revealed = !revealed }) {
-                    Icon(
-                        painterResource(if (revealed) R.drawable.ic_hide_gpa else R.drawable.ic_show_gpa),
-                        contentDescription = if (revealed) "Hide GPA records" else "Show GPA records",
-                        tint = colors.accent,
-                    )
+                TextButton(
+                    onClick = { revealed = !revealed },
+                    modifier = Modifier.semantics {
+                        contentDescription = if (revealed) "Hide GPA records" else "Show GPA records"
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.action),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Icon(painterResource(if (revealed) R.drawable.ic_hide_gpa else R.drawable.ic_show_gpa),
+                        contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(if (revealed) "Hide" else "Show")
                 }
             }
             // Keep private values out of rendered text and accessibility while hidden.
-            val mask = if (revealed) Modifier else Modifier.blur(5.dp).clearAndSetSemantics {
+            val mask = if (revealed) Modifier else Modifier.clearAndSetSemantics {
                 contentDescription = "GPA records hidden"
             }
             Column(mask.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
+                    Text("Overall CGPA", style = MsritianTheme.typography.caption, color = colors.textSecondary)
+                    Text(
+                        if (revealed) formatGpaValue(overall) else "••••",
+                        style = MsritianTheme.typography.numericTitle.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.textPrimary,
+                    )
+                }
                 if (revealed) {
-                    Metric("Overall CGPA", overall)
                     if (history.isEmpty() && semesters.isEmpty()) {
                         Text("No semester results published yet.", color = colors.muted)
                     } else {
@@ -101,7 +113,6 @@ internal fun ProfileGpa(profileId: String?) {
                         }
                     }
                 } else {
-                    HistoryRow("Overall CGPA", "", "••••")
                     HistoryRow("Semester", "••••", "••••")
                 }
             }
@@ -200,6 +211,10 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                                 AbsoluteGrade.entries.forEach { option ->
                                     val selected = manual[i].value == option
                                     FilterChip(
+                                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                                            containerColor = MsritianTheme.colors.control,
+                                            selectedContainerColor = MsritianTheme.colors.selectedTab,
+                                        ),
                                         selected = selected,
                                         onClick = {
                                             manual[i].value = if (selected) null else option
@@ -280,6 +295,10 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
         AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.forEach { target ->
             val need = target.requiredSee(cie)
             FilterChip(
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    containerColor = MsritianTheme.colors.control,
+                    selectedContainerColor = MsritianTheme.colors.selectedTab,
+                ),
                 selected = grade == target,
                 enabled = need != null,
                 onClick = {
@@ -309,8 +328,8 @@ private fun CreditPicker(row: ResolvedCourseAcademicInfo, codes: Set<String>) {
             expanded = open,
             onDismissRequest = { open = false },
             shape = MsritianTheme.shapes.small,
-            containerColor = if (colors.isDark) androidx.compose.ui.graphics.Color(0xFF303036) else colors.surface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, colors.text.copy(alpha = .22f)),
+            containerColor = colors.surfaceElevated,
+            border = colors.cardStroke,
         ) {
             for (credit in 0..4) {
                 DropdownMenuItem(

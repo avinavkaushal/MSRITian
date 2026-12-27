@@ -30,7 +30,7 @@ internal fun latestRelease(json: JSONObject, installed: String): Release? {
     return release
 }
 
-private suspend fun <T> request(url: String, asset: Boolean, read: suspend (InputStream) -> T): T {
+private suspend fun <T> request(url: String, asset: Boolean, offset: Long = 0, size: Long = 0, read: suspend (InputStream, Boolean) -> T): T {
     var target = URL(url)
     repeat(4) {
         currentCoroutineContext().ensureActive()
@@ -42,8 +42,17 @@ private suspend fun <T> request(url: String, asset: Boolean, read: suspend (Inpu
             connection.useCaches = false
             connection.setRequestProperty("User-Agent", "MSRITian-Android")
             connection.setRequestProperty("Accept", if (asset) "application/octet-stream" else "application/vnd.github+json")
-            when (connection.responseCode) {
-                200 -> return connection.inputStream.use { read(it) }
+            if (asset) {
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+            }
+            when (val code = connection.responseCode) {
+                200, 206 -> {
+                    val append = if (asset) resumeResponse(code, offset, size, connection.getHeaderField("Content-Range"))
+                        else if (code == 200) false else throw IOException()
+                    return connection.inputStream.use { read(it, append) }
+                }
+                416 -> if (asset) throw InvalidUpdate() else throw IOException()
                 301, 302, 303, 307, 308 -> {
                     if (!asset) throw IOException()
                     target = assetRedirect(connection.getHeaderField("Location") ?: throw IOException()).toURL()
@@ -58,7 +67,7 @@ private suspend fun <T> request(url: String, asset: Boolean, read: suspend (Inpu
 }
 
 internal suspend fun checkGitHub(installed: String): Release? =
-    request("https://api.github.com/repos/$REPO/releases/latest", asset = false) { input ->
+    request("https://api.github.com/repos/$REPO/releases/latest", asset = false) { input, _ ->
         val data = java.io.ByteArrayOutputStream()
         val buffer = ByteArray(8192)
         while (true) {
@@ -86,21 +95,31 @@ internal fun Context.installedApp(): PackageInfo =
 internal suspend fun downloadUpdate(context: Context, release: Release, progress: (Int) -> Unit): File {
     val root = File(context.cacheDir, "updates")
     val verified = File(root, "verified").apply { mkdirs() }
-    val part = File.createTempFile("download-", ".apk", root)
+    val part = File(root, release.partialName())
+    val file = File(verified, "MSRITian-v${release.version}.apk")
+    // Previously completed files are also untrusted on process restart.
+    if (file.exists() && !file.renameTo(part)) throw IOException()
     try {
-        request(release.url, asset = true) { input ->
-            part.outputStream().use { copyVerified(input, it, release, progress) }
+        val offset = part.length()
+        if (offset > release.size) throw InvalidUpdate()
+        if (offset < release.size) {
+            request(release.url, true, offset, release.size) { input, append ->
+                saveResponse(part, input, release, if (append) offset else 0, progress)
+            }
         }
+        progress(100)
+        part.inputStream().use { copyVerified(it, DiscardBytes, release) {} }
         currentCoroutineContext().ensureActive()
         val archive = context.packageManager.getPackageArchiveInfo(
             part.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES,
         ) ?: throw InvalidUpdate()
         if (!matchesUpdate(context.installedApp(), archive, release)) throw InvalidUpdate()
-        val file = File(verified, "MSRITian-v${release.version}.apk")
+        currentCoroutineContext().ensureActive()
         if (!part.renameTo(file)) throw IOException()
         return file
-    } finally {
+    } catch (invalid: InvalidUpdate) {
         part.delete()
+        throw invalid
     }
 }
 

@@ -1,8 +1,7 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,10 +9,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -45,7 +40,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -66,6 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -85,6 +80,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -97,6 +93,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.msritian.R
@@ -129,7 +126,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -164,6 +160,7 @@ internal fun HomeScreen(
     busy: Boolean,
     error: String?,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
+    localTime: LocalDateTime = LocalDateTime.now(PortalSyncEnvironment.clock()),
     requestedDate: Pair<Long, LocalDate>? = null,
     onConsumeRequestedDate: () -> Unit = {},
     onSyncClick: () -> Unit,
@@ -178,19 +175,7 @@ internal fun HomeScreen(
     val firstName = homeGreetingTitle(active, state.account?.id, state.profiles)
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
 
-    val now by produceState(initialValue = LocalDateTime.now(PortalSyncEnvironment.clock()), today) {
-        while (true) {
-            val current = LocalDateTime.now(PortalSyncEnvironment.clock())
-            value = if (current.toLocalDate() != today) {
-                today.atTime(current.toLocalTime())
-            } else {
-                current
-            }
-            val millisIntoMinute = (value.second * 1_000L) + (value.nano / 1_000_000L)
-            val delayMs = (60_000L - millisIntoMinute).coerceIn(1_000L, 60_000L)
-            delay(delayMs)
-        }
-    }
+    val now = today.atTime(localTime.toLocalTime())
     var lastDefaultTodayIso by rememberSaveable { mutableStateOf(today.toString()) }
     var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
     LaunchedEffect(requestedDate) {
@@ -212,6 +197,7 @@ internal fun HomeScreen(
 
     HomeHeader(
         firstName = firstName,
+        greetingHour = localTime.hour,
         busy = busy,
         onSyncClick = onSyncClick,
     )
@@ -318,6 +304,14 @@ private fun homeActionTextColor(): Color {
     return if (colors.surface.luminance() < 0.5f) colors.onAccentContainer else colors.accent
 }
 
+@androidx.annotation.StringRes
+internal fun homeGreetingResource(hour: Int): Int = when (hour) {
+    in 5..11 -> R.string.home_good_morning
+    in 12..16 -> R.string.home_good_afternoon
+    in 17..20 -> R.string.home_good_evening
+    else -> R.string.home_empty_title
+}
+
 private fun formatGreetingFirstName(firstName: String?, locale: Locale): String? {
     val trimmed = firstName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return trimmed
@@ -330,12 +324,13 @@ private fun formatGreetingFirstName(firstName: String?, locale: Locale): String?
 @Composable
 private fun HomeHeader(
     firstName: String?,
+    greetingHour: Int,
     busy: Boolean,
     onSyncClick: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
-    val welcomeBack = stringResource(R.string.home_empty_title)
+    val greeting = stringResource(homeGreetingResource(greetingHour))
     val displayFirstName = remember(firstName, locale) {
         formatGreetingFirstName(firstName, locale)
     }
@@ -345,11 +340,11 @@ private fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).largeHeaderTitle(),
             verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
         ) {
             Text(
-                text = welcomeBack,
+                text = greeting,
                 style = MsritianTheme.typography.bodySecondary,
                 color = colors.muted,
             )
@@ -364,11 +359,13 @@ private fun HomeHeader(
                     .semantics { heading() },
             )
         }
-        SyncSemesterButton(
-            busy = busy,
-            onClick = onSyncClick,
-            modifier = Modifier.testTag("home_sync_semester_button"),
-        )
+        HeaderActions {
+            SyncSemesterButton(
+                busy = busy,
+                onClick = onSyncClick,
+                modifier = Modifier.testTag("home_sync_semester_button"),
+            )
+        }
     }
 }
 
@@ -533,7 +530,7 @@ private fun OverallAttendanceBenchmarkBar(
                 },
         ) {
             val radius = size.height / 2f
-            drawRect(color = colors.border)
+            drawRect(color = colors.control)
             val fillWidth = (size.width * fillFraction).coerceIn(0f, size.width)
             if (fillWidth > 0f) {
                 drawRoundRect(
@@ -665,101 +662,75 @@ internal fun AttendanceTargetDialog(
         parseCustomAttendanceTarget(customInput)?.let(onSelectTarget)
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = colors.surface,
-        titleContentColor = colors.text,
-        textContentColor = colors.muted,
-        title = {
-            Text(
-                text = stringResource(R.string.home_choose_attendance_target),
-                style = MsritianTheme.typography.title2,
-                color = colors.text,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap)) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-                    verticalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-                ) {
-                    for (option in listOf(75, 85)) {
-                        val isSelected = currentTarget == option && customInput.isBlank()
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectTarget(option) },
-                            modifier = Modifier
-                                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                                .testTag("home_target_preset_$option"),
-                            shape = MsritianTheme.shapes.small,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.surface,
-                                labelColor = colors.text,
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.onAccentContainer,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = colors.input,
-                                selectedBorderColor = colors.accent,
-                            ),
-                            label = {
-                                Text(
-                                    text = stringResource(R.string.home_attendance_target_percent, option),
-                                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                                )
-                            },
-                        )
-                    }
-                }
-
-                AppTextField(
-                    value = customInput,
-                    onValueChange = { raw ->
-                        customInput = raw.filterNot(Char::isISOControl).take(12)
-                    },
-                    modifier = Modifier.testTag("home_target_custom_input"),
-                    label = { Text(stringResource(R.string.home_overall_target_custom_label)) },
-                    placeholder = { Text(stringResource(R.string.home_overall_target_custom_placeholder)) },
-                    isError = showValidationError,
-                    supportingText = {
+    GroupedSheet(
+        stringResource(R.string.home_choose_attendance_target), dismiss = onDismiss,
+        closeLabel = stringResource(R.string.onboarding_cancel),
+        action = stringResource(R.string.home_overall_target_apply), onAction = ::submitCustom,
+        actionTag = "home_target_apply_button",
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
+            verticalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
+        ) {
+            for (option in listOf(75, 85)) {
+                val isSelected = currentTarget == option && customInput.isBlank()
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { onSelectTarget(option) },
+                    modifier = Modifier
+                        .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                        .testTag("home_target_preset_$option"),
+                    shape = MsritianTheme.shapes.small,
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = MsritianTheme.colors.control,
+                        labelColor = colors.text,
+                        selectedContainerColor = colors.accentContainer,
+                        selectedLabelColor = colors.onAccentContainer,
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = isSelected,
+                        borderColor = colors.input,
+                        selectedBorderColor = colors.accent,
+                    ),
+                    label = {
                         Text(
-                            text = if (showValidationError) {
-                                stringResource(R.string.home_overall_target_custom_error)
-                            } else {
-                                stringResource(R.string.home_overall_target_custom_helper)
-                            },
+                            text = stringResource(R.string.home_attendance_target_percent, option),
+                            style = MsritianTheme.typography.captionMedium.tabularFigures(),
                         )
                     },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = { submitCustom() },
-                    ),
                 )
             }
-        },
-        confirmButton = {
-            TertiaryButton(
-                onClick = { submitCustom() },
-                modifier = Modifier.testTag("home_target_apply_button"),
-            ) {
-                Text(stringResource(R.string.home_overall_target_apply))
-            }
-        },
-        dismissButton = {
-            TertiaryButton(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("home_target_cancel_button"),
-            ) {
-                Text(stringResource(R.string.onboarding_cancel), color = colors.muted)
-            }
-        },
-    )
+        }
+
+        AppTextField(
+            value = customInput,
+            onValueChange = { raw ->
+                customInput = raw.filterNot(Char::isISOControl).take(12)
+            },
+            modifier = Modifier.testTag("home_target_custom_input"),
+            label = { Text(stringResource(R.string.home_overall_target_custom_label)) },
+            placeholder = { Text(stringResource(R.string.home_overall_target_custom_placeholder)) },
+            isError = showValidationError,
+            supportingText = {
+                Text(
+                    text = if (showValidationError) {
+                        stringResource(R.string.home_overall_target_custom_error)
+                    } else {
+                        stringResource(R.string.home_overall_target_custom_helper)
+                    },
+                )
+            },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Done,
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { submitCustom() },
+            ),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -835,6 +806,7 @@ private fun CalendarScheduleCard(
     } else {
         YearMonth.from(selectedDate)
     }
+    val todayEnabled = selectedDate != today || displayedMonth != baseMonth
     val monthTitle = remember(displayedMonth, locale) {
         DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
     }
@@ -882,11 +854,12 @@ private fun CalendarScheduleCard(
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("home_calendar_today_button"),
+                        enabled = todayEnabled,
                     ) {
                         Text(
                             text = stringResource(R.string.home_calendar_today),
                             style = MsritianTheme.typography.action,
-                            color = if (selectedDate == today && displayedMonth == baseMonth) colors.muted else homeActionTextColor(),
+                            color = if (todayEnabled) colors.action else colors.muted,
                             maxLines = 1,
                         )
                     }
@@ -905,7 +878,7 @@ private fun CalendarScheduleCard(
                                 stringResource(R.string.home_calendar_month_toggle)
                             },
                             style = MsritianTheme.typography.action,
-                            color = homeActionTextColor(),
+                            color = colors.action,
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(4.dp))
@@ -936,127 +909,157 @@ private fun CalendarScheduleCard(
                 }
             }
 
-            if (!monthExpanded) {
-                HorizontalPager(
-                    state = weekPagerState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_weekly_pager"),
-                ) { page ->
-                    val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
-                    val days = remember(weekStart) { weekDates(weekStart) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                    ) {
-                        days.forEach { date ->
-                            CalendarDayCell(
-                                date = date,
-                                isSelected = date == selectedDate,
-                                isToday = date == today,
-                                hasClasses = smartIndex.hasActiveClasses(date),
-                                hasPlans = smartIndex.hasPendingPlans(date),
-                                isHoliday = smartIndex.isHoliday(date),
-                                modifier = Modifier.weight(1f),
-                                onClick = { onSelectDate(date) },
-                            )
+            val expandedFraction by animateFloatAsState(
+                if (monthExpanded) 1f else 0f,
+                animationSpec = if (animatorsEnabled) tween(300) else snap(),
+                label = "Calendar height",
+            )
+            val gridMonth = baseMonth.plusMonths((monthPagerState.currentPage - INITIAL_MONTH_PAGE).toLong())
+            val gridWeeks = remember(gridMonth) { monthGridWeeks(gridMonth) }
+            val selectedWeek = gridWeeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0)
+            Layout(
+                modifier = Modifier.fillMaxWidth().clipToBounds(),
+                content = {
+                    Box(Modifier.then(if (monthExpanded) Modifier.clearAndSetSemantics {} else Modifier)) {
+                        HorizontalPager(
+                            state = weekPagerState,
+                            userScrollEnabled = !monthExpanded,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_weekly_pager"),
+                        ) { page ->
+                            val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
+                            val days = remember(weekStart) { weekDates(weekStart) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                            ) {
+                                days.forEach { date ->
+                                    CalendarDayCell(
+                                        date = date,
+                                        isSelected = date == selectedDate,
+                                        isToday = date == today,
+                                        hasClasses = smartIndex.hasActiveClasses(date),
+                                        hasPlans = smartIndex.hasPendingPlans(date),
+                                        isHoliday = smartIndex.isHoliday(date),
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { onSelectDate(date) },
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
-
-            AnimatedVisibility(
-                visible = monthExpanded,
-                enter = if (animatorsEnabled) fadeIn() + expandVertically() else fadeIn(),
-                exit = if (animatorsEnabled) fadeOut() + shrinkVertically() else fadeOut(),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("home_month_grid_container"),
-                    verticalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
-                ) {
-                    HairlineDivider()
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                    Column(
+                        Modifier.fillMaxWidth().testTag("home_month_grid_container")
+                            .then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {}),
+                        verticalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
                     ) {
-                        TertiaryButton(
-                            onClick = {
-                                val target = (monthPagerState.currentPage - 1).coerceAtLeast(0)
-                                scope.launch {
-                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                    else monthPagerState.scrollToPage(target)
-                                }
-                            },
-                            enabled = monthPagerState.currentPage > 0,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .testTag("home_month_prev_button")
-                                .semantics { contentDescription = "Previous month" },
-                        ) {
-                            Text("<", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
-                        }
-                        TertiaryButton(
-                            onClick = {
-                                val target = (monthPagerState.currentPage + 1).coerceAtMost(MONTH_PAGE_COUNT - 1)
-                                scope.launch {
-                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                    else monthPagerState.scrollToPage(target)
-                                }
-                            },
-                            enabled = monthPagerState.currentPage < MONTH_PAGE_COUNT - 1,
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .testTag("home_month_next_button")
-                                .semantics { contentDescription = "Next month" },
-                        ) {
-                            Text(">", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
-                        }
-                    }
-
-                    HorizontalPager(
-                        state = monthPagerState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_month_pager"),
-                    ) { page ->
-                        val pageMonth = baseMonth.plusMonths((page - INITIAL_MONTH_PAGE).toLong())
-                        val weeks = remember(pageMonth) { monthGridWeeks(pageMonth) }
-                        Column(
+                        HairlineDivider()
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            weeks.forEach { week ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                                ) {
-                                    week.forEach { date ->
-                                        if (date == null) {
-                                            Spacer(
-                                                Modifier
-                                                    .weight(1f)
-                                                    .height(56.dp),
-                                            )
-                                        } else {
-                                            CalendarDayCell(
-                                                date = date,
-                                                isSelected = date == selectedDate,
-                                                isToday = date == today,
-                                                hasClasses = smartIndex.hasActiveClasses(date),
-                                                hasPlans = smartIndex.hasPendingPlans(date),
-                                                isHoliday = smartIndex.isHoliday(date),
-                                                modifier = Modifier.weight(1f),
-                                                tagPrefix = "month_day",
-                                                onClick = { onSelectDate(date) },
-                                            )
+                            TertiaryButton(
+                                onClick = {
+                                    val target = (monthPagerState.currentPage - 1).coerceAtLeast(0)
+                                    scope.launch {
+                                        if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
+                                        else monthPagerState.scrollToPage(target)
+                                    }
+                                },
+                                enabled = monthPagerState.currentPage > 0,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .testTag("home_month_prev_button")
+                                    .semantics { contentDescription = "Previous month" },
+                            ) {
+                                Text("<", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
+                            }
+                            TertiaryButton(
+                                onClick = {
+                                    val target = (monthPagerState.currentPage + 1).coerceAtMost(MONTH_PAGE_COUNT - 1)
+                                    scope.launch {
+                                        if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
+                                        else monthPagerState.scrollToPage(target)
+                                    }
+                                },
+                                enabled = monthPagerState.currentPage < MONTH_PAGE_COUNT - 1,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .testTag("home_month_next_button")
+                                    .semantics { contentDescription = "Next month" },
+                            ) {
+                                Text(">", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
+                            }
+                        }
+                    }
+                    Box(Modifier.then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {})) {
+                        HorizontalPager(
+                            state = monthPagerState,
+                            userScrollEnabled = monthExpanded,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("home_month_pager"),
+                        ) { page ->
+                            val pageMonth = baseMonth.plusMonths((page - INITIAL_MONTH_PAGE).toLong())
+                            val weeks = remember(pageMonth) { monthGridWeeks(pageMonth) }
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                            ) {
+                                weeks.forEach { week ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                                    ) {
+                                        week.forEach { date ->
+                                            if (date == null) {
+                                                Spacer(
+                                                    Modifier
+                                                        .weight(1f)
+                                                        .height(56.dp),
+                                                )
+                                            } else {
+                                                CalendarDayCell(
+                                                    date = date,
+                                                    isSelected = date == selectedDate,
+                                                    isToday = date == today,
+                                                    hasClasses = smartIndex.hasActiveClasses(date),
+                                                    hasPlans = smartIndex.hasPendingPlans(date),
+                                                    isHoliday = smartIndex.isHoliday(date),
+                                                    modifier = Modifier.weight(1f),
+                                                    tagPrefix = "month_day",
+                                                    onClick = { onSelectDate(date) },
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
+                },
+            ) { children, constraints ->
+                val measure = constraints.copy(minHeight = 0)
+                val week = children[0].measure(measure)
+                val arrows = children[1].measure(measure)
+                val month = children[2].measure(measure)
+                val gap = HomeSpacing.ItemGap.roundToPx()
+                val rowGap = HomeSpacing.LabelGap.roundToPx()
+                val fullMonthTop = arrows.height + gap
+                val monthHeight = fullMonthTop + month.height
+                val rowStep = (month.height + rowGap).toFloat() / gridWeeks.size
+                val frame = calendarCollapseFrame(
+                    week.height, monthHeight, fullMonthTop, rowStep * selectedWeek, expandedFraction,
+                )
+                layout(constraints.maxWidth, constraints.constrainHeight(frame.height)) {
+                    if (expandedFraction > 0f) {
+                        arrows.placeRelativeWithLayer(0, 0) { alpha = expandedFraction }
+                        month.placeRelativeWithLayer(0, frame.monthTop) { alpha = expandedFraction }
+                    }
+                    if (expandedFraction < 1f) {
+                        week.placeRelativeWithLayer(0, 0) { alpha = 1f - expandedFraction }
                     }
                 }
             }
@@ -1083,6 +1086,19 @@ private fun CalendarScheduleCard(
         }
     }
 }
+
+internal data class CalendarCollapseFrame(val height: Int, val monthTop: Int)
+
+internal fun calendarCollapseFrame(
+    weekHeight: Int,
+    monthHeight: Int,
+    fullMonthTop: Int,
+    selectionTop: Float,
+    expandedFraction: Float,
+): CalendarCollapseFrame = CalendarCollapseFrame(
+    (weekHeight + (monthHeight - weekHeight) * expandedFraction).roundToInt(),
+    (fullMonthTop * expandedFraction - selectionTop * (1f - expandedFraction)).roundToInt(),
+)
 
 @Composable
 internal fun CalendarDayCell(
@@ -1285,7 +1301,7 @@ private fun TimetableCard(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                     .testTag("home_add_date_class_button"),
             ) {
-                Text(stringResource(R.string.smart_add_for_date_action), color = homeActionTextColor())
+                Text(stringResource(R.string.smart_add_for_date_action), color = MsritianTheme.colors.action)
             }
         }
     }
@@ -1324,17 +1340,11 @@ internal fun SyncSemesterButton(
     modifier: Modifier = Modifier,
 ) {
     val colors = MsritianTheme.colors
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
     val actionHaptics = rememberActionHaptics()
     val currentBusy by rememberUpdatedState(busy)
     val currentOnClick by rememberUpdatedState(onClick)
     val label = stringResource(R.string.portal_sync_action)
 
-    val contentColor by animateColorAsState(
-        targetValue = if (busy) colors.onAccentContainer else colors.accent,
-        animationSpec = if (animatorsEnabled) tween(180) else snap(),
-        label = "syncButtonContent",
-    )
     Box(
         modifier = modifier
             .size(MsritianButtonDefaults.MinTouchHeight)
@@ -1362,7 +1372,7 @@ internal fun SyncSemesterButton(
     ) {
         GlassActionFill()
         RefreshGlyph(
-            tint = contentColor,
+            tint = colors.onAccentContainer,
             spinning = busy,
             modifier = Modifier.size(24.dp),
         )

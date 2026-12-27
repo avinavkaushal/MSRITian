@@ -39,6 +39,9 @@ data class Course(
     val maxCie: Double? = null,
     val sourceDate: String? = null,
     val savedAt: Long = 0,
+    val attendanceIssue: String? = null,
+    val marksStale: Boolean = false,
+    val countsVerified: Boolean = false,
 ) {
     val calculatedPercent: Double?
         get() = if (equalWeight && present != null && conducted != null && conducted > 0) {
@@ -73,7 +76,7 @@ data class Assessment(
 
 @Entity(
     tableName = "attendance_slots",
-    primaryKeys = ["courseId", "date", "startMinute", "endMinute"],
+    primaryKeys = ["courseId", "date", "startMinute", "endMinute", "occurrence"],
     foreignKeys = [ForeignKey(
         entity = Course::class, parentColumns = ["id"], childColumns = ["courseId"],
         onDelete = ForeignKey.CASCADE,
@@ -85,7 +88,13 @@ data class AttendanceSlot(
     val startMinute: Int,
     val endMinute: Int,
     val present: Boolean,
-)
+    val occurrence: Int = 0,
+    val inferredTime: Boolean = false,
+) {
+    fun identity() = SlotIdentity(date, startMinute, endMinute, occurrence)
+}
+
+data class SlotIdentity(val date: String, val start: Int, val end: Int, val occurrence: Int)
 
 enum class EntrySource(val label: String) { MANUAL("Manual"), PORTAL("Portal") }
 enum class PortalSectionStatus { UNAVAILABLE, PARTIAL, AVAILABLE }
@@ -227,6 +236,8 @@ interface AcademicDao {
     @Upsert suspend fun upsertProfile(profile: Profile)
     @Upsert suspend fun upsertCourse(course: Course)
     @Upsert suspend fun upsertAssessments(assessments: List<Assessment>)
+    @Query("DELETE FROM attendance_slots WHERE courseId = :courseId")
+    suspend fun clearAttendance(courseId: String)
     @Upsert suspend fun upsertSlots(slots: List<AttendanceSlot>)
 
     @Query("SELECT * FROM timetable_entries WHERE profileId = :profileId ORDER BY dayOfWeek, startMinute, endMinute, date, batch, id")
@@ -267,12 +278,29 @@ interface AcademicDao {
         PlanItem::class,
         PortalSyncStatus::class,
     ],
-    version = 4,
+    version = 5,
 )
 abstract class AcademicDatabase : RoomDatabase() {
     abstract fun academicDao(): AcademicDao
 
     companion object {
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE courses ADD COLUMN attendanceIssue TEXT")
+                db.execSQL("ALTER TABLE courses ADD COLUMN marksStale INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE courses ADD COLUMN countsVerified INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""CREATE TABLE attendance_new (
+                    courseId TEXT NOT NULL, date TEXT NOT NULL, startMinute INTEGER NOT NULL,
+                    endMinute INTEGER NOT NULL, present INTEGER NOT NULL, occurrence INTEGER NOT NULL,
+                    inferredTime INTEGER NOT NULL, PRIMARY KEY(courseId,date,startMinute,endMinute,occurrence),
+                    FOREIGN KEY(courseId) REFERENCES courses(id) ON DELETE CASCADE)""")
+                db.execSQL("""INSERT INTO attendance_new
+                    SELECT courseId,date,startMinute,endMinute,present,0,0 FROM attendance_slots""")
+                db.execSQL("DROP TABLE attendance_slots")
+                db.execSQL("ALTER TABLE attendance_new RENAME TO attendance_slots")
+            }
+        }
+
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -335,6 +363,7 @@ abstract class AcademicDatabase : RoomDatabase() {
             MIGRATION_1_2,
             MIGRATION_2_3,
             MIGRATION_3_4,
+            MIGRATION_4_5,
         )
     }
 }

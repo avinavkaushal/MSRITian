@@ -27,6 +27,25 @@ class PortalImportTest {
         "final":[34,40],"slots":[["2026-05-01",480,535,true],["2026-05-02",600,710,false]],
         "marks":[["Quiz","PUBLISHED",0,10],["Project","PENDING",null,null]]}""")
 
+    @Test fun failedSyncWaitIsScopedAndDoesNotChangeSuccess() {
+        val account = UUID.randomUUID().toString()
+        val now = PortalSyncEnvironment.clock().millis()
+        try {
+            FailedSync.record(context, account)
+            val recorded = context.getSharedPreferences("failed_sync", 0).getLong(account, 0)
+            assertTrue(recorded >= now)
+            assertEquals(300, FailedSync.waitSeconds(context, account, recorded))
+            assertEquals(1, FailedSync.waitSeconds(context, account, recorded + 299999))
+            assertEquals(0, FailedSync.waitSeconds(context, account, recorded + 300000))
+            assertEquals(0, FailedSync.waitSeconds(context, "other", recorded))
+            assertEquals("Exam History (NETWORK)", optionalWarning(JSONObject()
+                .put("stage", "Exam History").put("code", "NETWORK")))
+            assertNull(optionalWarning(JSONObject().put("stage", "private").put("code", "NETWORK")))
+        } finally {
+            context.getSharedPreferences("failed_sync", 0).edit().remove(account).apply()
+        }
+    }
+
     @Test fun encryptedHandoffAndTampering() {
         PortalTransfer.prepare(context)
         val pub = Base64.decode(context.filesDir.resolve("pilot-public.b64").readText(),Base64.NO_WRAP)
@@ -55,6 +74,60 @@ class PortalImportTest {
         assertEquals(0.0,PortalTransfer.read(envelope()).courses.first().assessments.first().marks!!,0.0)
         bytes[0] = bytes[0].inc()
         assertTrue(runCatching { PortalTransfer.read(envelope()) }.isFailure)
+    }
+
+    @Test fun repeatedUnitsPartialRecoveryAndVerifiedReplacement() = runBlocking {
+        val name = "units-${UUID.randomUUID()}.db"
+        fun open() = Room.databaseBuilder(context, AcademicDatabase::class.java, name).build()
+        var db = open()
+        try {
+            val account = "a".repeat(32)
+            val source = fixture()
+            val slots = JSONArray("""[["2026-03-02",665,775,false],["2026-03-02",665,775,true],
+                ["2026-03-02",665,775,true],["2026-03-03",-1,-1,false]]""")
+            source.put("slots", slots).put("counts", JSONArray("[2,2]")).put("percent", 50)
+            suspend fun save(): CourseSnapshot {
+                val now = System.currentTimeMillis()
+                val preview = parsePreview(source.put("readAt", now), preserveFutureSlots = true)
+                val batch = preview.batch(4, account)
+                AcademicRepository(db).savePortalBatch(batch, now, allowFutureSlots = true)
+                return db.academicDao().findCourse(batch.courses.single().course.id)!!
+            }
+            val original = save()
+            assertEquals(4, original.slots.size)
+            assertEquals(2, original.slots.single { !it.present && it.startMinute == 665 }.occurrence)
+            slots.put(slots.remove(0))
+            assertEquals(original, save())
+            db.close()
+            db = open()
+            assertEquals(original, db.academicDao().findCourse(original.course.id))
+            source.remove("counts")
+            source.put("attendanceIssue", "ATT_STATUS").put("slots", JSONArray())
+            source.getJSONArray("marks").getJSONArray(0).put(2, 8)
+            val partial = save()
+            assertEquals(original.slots, partial.slots)
+            assertEquals(8.0, partial.assessments.single { it.key == "quiz" }.marks!!, 0.0)
+            assertFalse(partial.course.hasCompatibleCounts())
+            source.remove("attendanceIssue")
+            slots.remove(3)
+            source.put("slots", slots)
+            assertEquals(4, save().slots.size)
+            source.put("counts", JSONArray("[2,1]"))
+            assertEquals(4, save().slots.size) // dashboard percentage still describes the previous snapshot
+            source.put("percent", 66.67).put("marksStale", true)
+                .put("marks", JSONArray()).put("final", JSONArray("[null,null]"))
+            val corrected = save()
+            assertEquals(3, corrected.slots.size)
+            assertEquals(partial.assessments, corrected.assessments)
+            assertNull(corrected.course.attendanceIssue)
+            assertTrue(corrected.course.marksStale)
+            source.put("counts", JSONArray("[2,2]"))
+            assertTrue(runCatching { save() }.isFailure)
+            assertEquals(corrected, db.academicDao().findCourse(original.course.id))
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
     }
 
     @Test fun isolatedSemesterAndCorrection() = runBlocking {

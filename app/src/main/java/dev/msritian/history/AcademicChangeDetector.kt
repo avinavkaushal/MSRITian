@@ -365,39 +365,49 @@ private fun detectSlotChanges(
     afterCourse: Course,
     localDate: LocalDate,
 ): List<FieldChangeSpec> {
-    val beforeByKey = beforeSlots.associateBy { Triple(it.date, it.startMinute, it.endMinute) }
+    // Occurrence is local to a snapshot. Match unchanged statuses first so
+    // adding a Present alongside an Absent produces one addition, no correction.
+    val remaining = beforeSlots.groupingBy {
+        it.identity().copy(occurrence = 0) to it.present
+    }.eachCount().toMutableMap()
+    fun consume(slot: AttendanceSlot, present: Boolean): Boolean {
+        val key = slot.identity().copy(occurrence = 0) to present
+        val count = remaining[key] ?: return false
+        if (count == 1) remaining.remove(key) else remaining[key] = count - 1
+        return true
+    }
     val sortedAfterSlots = afterSlots.sortedWith(
         compareBy<AttendanceSlot> { it.date }
             .thenBy { it.startMinute }
             .thenBy { it.endMinute },
     )
     val results = mutableListOf<FieldChangeSpec>()
-    for (slot in sortedAfterSlots) {
-        val key = Triple(slot.date, slot.startMinute, slot.endMinute)
-        val beforeSlot = beforeByKey[key]
-        val timeRange = "${formatTimeMinute(slot.startMinute)}–${formatTimeMinute(slot.endMinute)}"
+    for (slot in sortedAfterSlots.filterNot { consume(it, it.present) }) {
+        val suffix = if (slot.occurrence == 0) "" else "#${slot.occurrence}"
+        val correction = consume(slot, !slot.present)
+        val timeRange = if (slot.startMinute < 0) "Time unavailable" else "${formatTimeMinute(slot.startMinute)}–${formatTimeMinute(slot.endMinute)}"
         val slotTitle = "${slot.date} · $timeRange"
         val isAdvance = parseSlotDateOrNull(slot.date)?.isAfter(localDate) == true
         val detailNote = buildSlotDetailNote(afterCourse, isAdvance)
-        if (beforeSlot == null) {
+        if (!correction) {
             results += FieldChangeSpec(
                 kind = AcademicChangeKind.ATTENDANCE_SLOT_ADDED,
-                entityKey = "slot:$code:${slot.date}:${slot.startMinute}-${slot.endMinute}",
+                entityKey = "slot:$code:${slot.date}:${slot.startMinute}-${slot.endMinute}$suffix",
                 title = slotTitle,
                 previousValue = null,
                 newValue = attendanceStatusText(slot.present),
                 detailNote = detailNote,
-                transitionKey = "SLOT_ADD|$code|${slot.date}|${slot.startMinute}-${slot.endMinute}|${slot.present}",
+                transitionKey = "SLOT_ADD|$code|${slot.date}|${slot.startMinute}-${slot.endMinute}$suffix|${slot.present}",
             )
-        } else if (beforeSlot.present != slot.present) {
+        } else {
             results += FieldChangeSpec(
                 kind = AcademicChangeKind.ATTENDANCE_SLOT_CORRECTED,
-                entityKey = "slot:$code:${slot.date}:${slot.startMinute}-${slot.endMinute}",
+                entityKey = "slot:$code:${slot.date}:${slot.startMinute}-${slot.endMinute}$suffix",
                 title = slotTitle,
-                previousValue = attendanceStatusText(beforeSlot.present),
+                previousValue = attendanceStatusText(!slot.present),
                 newValue = attendanceStatusText(slot.present),
                 detailNote = detailNote,
-                transitionKey = "SLOT_FIX|$code|${slot.date}|${slot.startMinute}-${slot.endMinute}|${beforeSlot.present}->${slot.present}",
+                transitionKey = "SLOT_FIX|$code|${slot.date}|${slot.startMinute}-${slot.endMinute}$suffix|${!slot.present}->${slot.present}",
             )
         }
     }

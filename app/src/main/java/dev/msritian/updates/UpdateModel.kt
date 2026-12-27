@@ -20,7 +20,7 @@ internal sealed interface UpdateState {
     data object Idle : UpdateState
     data object Checking : UpdateState
     data class Current(val version: String) : UpdateState
-    data class Available(val release: Release) : UpdateState
+    data class Available(val release: Release, val resume: Boolean = false) : UpdateState
     data class Downloading(val percent: Int) : UpdateState
     data class Ready(val file: File, val version: String) : UpdateState
     data class Failure(val message: String) : UpdateState
@@ -30,21 +30,23 @@ internal class UpdateModel(application: Application) : AndroidViewModel(applicat
     private val app = application
     private val prefs = app.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private var task: Job? = null
-    var state by mutableStateOf<UpdateState>(UpdateState.Idle)
-        private set
+    private var local by mutableStateOf<UpdateState>(UpdateState.Idle)
+    var state: UpdateState
+        get() = Transfer.state.value ?: local
+        private set(value) { local = value }
 
     init {
-        // Remove stale downloads after replacement or process death.
-        viewModelScope.launch(Dispatchers.IO) {
-            val root = File(app.cacheDir, "updates")
-            for (dir in listOf(root, File(root, "verified"))) {
-                dir.listFiles()?.filter { it.isFile && it.extension == "apk" }?.forEach { it.delete() }
-            }
+        if (Transfer.state.value == null) {
+            Transfer.pending(app)?.let { local = UpdateState.Available(it, resume = true) }
         }
     }
 
     fun check(automatic: Boolean) {
         if (state != UpdateState.Idle) return
+        if (!automatic) Transfer.pending(app)?.let {
+            local = UpdateState.Available(it, resume = true)
+            return
+        }
         if (automatic && (task?.isActive == true ||
                 app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 ||
                 !checkDue(prefs.getLong("checked", 0), System.currentTimeMillis()))) return
@@ -72,33 +74,21 @@ internal class UpdateModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun download(release: Release) {
-        if (state != UpdateState.Available(release)) return
-        state = UpdateState.Downloading(0)
-        task = viewModelScope.launch {
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    downloadUpdate(app, release) { percent ->
-                        launch(Dispatchers.Main) { state = UpdateState.Downloading(percent) }
-                    }
-                }
-                state = UpdateState.Ready(file, release.version)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: InvalidUpdate) {
-                state = UpdateState.Failure("The APK failed verification. Nothing was installed.")
-            } catch (_: Exception) {
-                state = UpdateState.Failure("Download failed. Check your connection and free storage, then try again.")
-            }
-        }
+        if ((state as? UpdateState.Available)?.release != release) return
+        local = UpdateState.Idle
+        Transfer.start(app, release)
     }
 
     fun installerFailed() {
+        Transfer.dismiss(app)
         state = UpdateState.Failure("Couldn’t open the Android installer. Check your installation settings and try again.")
     }
 
     fun dismiss() {
+        val previous = state
+        Transfer.dismiss(app, paused = previous is UpdateState.Downloading)
         task?.cancel()
-        if (state is UpdateState.Available || state is UpdateState.Ready) {
+        if (previous is UpdateState.Available || previous is UpdateState.Ready) {
             prefs.edit { putLong("checked", System.currentTimeMillis()) }
         }
         state = UpdateState.Idle

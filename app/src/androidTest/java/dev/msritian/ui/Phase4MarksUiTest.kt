@@ -6,6 +6,15 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.msritian.MainActivity
@@ -30,6 +39,48 @@ import java.time.LocalDate
 class Phase4MarksUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
+
+    @Test fun twentyPlusThirtyCalculatorUsesOnlyTwoComponentsInBothThemes() {
+        val db = "test-twenty-thirty-calculator.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline calculator fixture") }
+        val profile = "fixture-marks"
+        val course = Course(courseKey(profile, "ZZ501"), profile, "ZZ501", "Synthetic Design", CourseType.OTHER,
+            finalCie = 45.0, maxCie = 50.0)
+        val snapshot = CourseSnapshot(course, listOf(
+            Assessment(course.id, "t1", "T1", "CIE", Publication.PUBLISHED, 16.0, 20.0),
+            Assessment(course.id, "aq1", "A/Q1", "CIE", Publication.PUBLISHED, 29.0, 30.0),
+            Assessment(course.id, "t2", "T2", "CIE", Publication.UNAVAILABLE),
+            Assessment(course.id, "aq2", "A/Q2", "CIE", Publication.UNAVAILABLE),
+        ))
+        val screen = launch() as MainActivity
+        try {
+            for (dark in listOf(false, true)) {
+                runner.runOnMainSync {
+                    screen.setContent {
+                        key(dark) {
+                            DashboardTheme(dark) {
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                    MarksCourseDetailScreen(null, null, {}, snapshot, onBack = {})
+                                }
+                            }
+                        }
+                    }
+                }
+                awaitLabel("Target calculator")
+                awaitLabelContaining("Target met at 45/50")
+                click("50/50")
+                awaitLabelContaining("Max 45/50")
+                assertNoLabel("Avg 2 tests")
+                assertNoLabel("Best 2 of 3")
+            }
+        } finally {
+            runner.runOnMainSync { screen.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
 
     private fun findNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
         val root = runner.uiAutomation.rootInActiveWindow ?: return emptyList()
@@ -303,7 +354,7 @@ class Phase4MarksUiTest {
         display.edit().apply { keys.forEach { remove(it) } }.commit()
         var activity = launch()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             click(app.getString(R.string.academics_segment_marks))
             awaitLabel("Final CIE by subject")
@@ -440,7 +491,7 @@ class Phase4MarksUiTest {
             runner.waitForIdleSync()
             DashboardModel.closeSharedDatabase()
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             click(app.getString(R.string.academics_segment_marks))
             awaitLabel("47 / 50")

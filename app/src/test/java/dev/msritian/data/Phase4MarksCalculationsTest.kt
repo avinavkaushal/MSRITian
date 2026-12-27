@@ -156,6 +156,80 @@ class Phase4MarksCalculationsTest {
         }
     }
 
+    @Test fun twentyPointTestAndThirtyPointCourseworkUseThePublishedScale() {
+        val items = listOf(
+            assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 16.0, maximum = 20.0),
+            assessment("aq1", "A/Q1", publication = Publication.PUBLISHED, marks = 29.0, maximum = 30.0),
+            assessment("t2", "T2", publication = Publication.UNAVAILABLE),
+            assessment("aq2", "A/Q2"),
+        )
+        val source = snapshot(finalCie = 45.0, maxCie = 50.0, assessments = items)
+        for (name in listOf("Example Lab", "Example Design")) {
+            val named = source.copy(course = source.course.copy(name = name))
+            val scenario = defaultMarksScenario(named.assessments, MarksScenario.AVG_3_TESTS, named.course.maxCie)
+            assertEquals(MarksScenario.DIRECT_SUM, scenario)
+            assertEquals(listOf(scenario), availableMarksScenarios(named.assessments, named.course.maxCie))
+            val slots = buildMarksCalculatorSlots(named, scenario)
+            assertEquals(listOf("t1", "aq1"), slots.map { it.id })
+            assertEquals(listOf(30.0, 35.0, 40.0, 45.0, 50.0), marksTargetPresets(scenarioMaxScore(slots, scenario)))
+            assertEquals(MarksTargetStatus.ACHIEVED, evaluateMarksTarget(slots, scenario, 45.0).status)
+            assertEquals(MarksTargetStatus.IMPOSSIBLE, evaluateMarksTarget(slots, scenario, 50.0).status)
+            assertEquals(45.0, named.course.finalCie!!, 0.0)
+        }
+    }
+
+    @Test fun eitherKnownMaximumAllowsOnlyTheOtherComponentAsAHypothetical() {
+        val test = assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 16.0, maximum = 20.0)
+        val assignment = assessment("aq1", "A/Q1", publication = Publication.PUBLISHED, marks = 29.0, maximum = 30.0)
+        for ((known, missingMax, required) in listOf(Triple(test, 30.0, 29.0), Triple(assignment, 20.0, 16.0))) {
+            val source = snapshot(assessments = listOf(known))
+            val scenario = defaultMarksScenario(source.assessments)
+            val slots = buildMarksCalculatorSlots(source, scenario)
+            assertEquals(MarksScenario.DIRECT_SUM, scenario)
+            assertEquals(listOf(20.0, 30.0), slots.map { it.effectiveMax })
+            val open = slots.single { !it.isLocked }
+            assertTrue(open.isSimulatedSlot)
+            assertEquals(missingMax, open.effectiveMax!!, 0.0)
+            assertEquals(required, evaluateMarksTarget(slots, scenario, 45.0).singleOpenSlotRequired!!, 1e-6)
+            assertEquals(MarksTargetStatus.INVALID_ESTIMATE,
+                evaluateMarksTarget(slots, scenario, 45.0, mapOf(open.id to missingMax + 1)).status)
+            assertEquals(listOf(known), source.assessments)
+        }
+    }
+
+    @Test fun ambiguousMaximaAndConflictingComponentsLeaveTheTheoryDefaultInPlace() {
+        val test = assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 16.0)
+        val assignment = assessment("aq1", "A/Q1", publication = Publication.PUBLISHED, marks = 29.0)
+        val items = listOf(test.copy(maximum = 20.0), assignment.copy(maximum = 30.0))
+        val publishedSecondTest = assessment("t2", "T2", publication = Publication.PUBLISHED, marks = 0.0)
+        for (ambiguous in listOf(listOf(test, assignment), listOf(items[0], assignment.copy(maximum = 40.0)),
+            items + publishedSecondTest, items + test.copy(key = "makeup"),
+        )) {
+            assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(ambiguous))
+        }
+        assertEquals(MarksScenario.AVG_2_TESTS, defaultMarksScenario(items, courseMax = 80.0))
+    }
+
+    @Test fun pendingActualComponentAndPublishedZeroStayDistinctInTheNewScheme() {
+        val source = snapshot(assessments = listOf(
+            assessment("t1", "T1", publication = Publication.PUBLISHED, marks = 0.0, maximum = 20.0),
+            assessment("aq1", "A/Q1"),
+        ))
+        val scenario = defaultMarksScenario(source.assessments)
+        val slots = buildMarksCalculatorSlots(source, scenario)
+        assertEquals(0.0, slots.first().publishedMarks!!, 0.0)
+        assertTrue(slots.first().isLocked)
+        assertFalse(slots.last().isSimulatedSlot)
+        assertNull(slots.last().publishedMarks)
+        assertEquals(30.0, evaluateMarksTarget(slots, scenario, 45.0).maxPossible, 0.0)
+        val pending = buildMarksCalculatorSlots(source, scenario, setOf("t1"))
+        val atMaximum = evaluateMarksTarget(pending, scenario, 50.0, mapOf("t1" to 20.0, "aq1" to 30.0))
+        assertEquals(MarksTargetStatus.ACHIEVED, atMaximum.status)
+        assertEquals(50.0, atMaximum.maxPossible, 0.0)
+        assertEquals(Publication.PUBLISHED, source.assessments.first().publication)
+        assertEquals(Publication.PENDING, source.assessments.last().publication)
+    }
+
     @Test
     fun componentClassificationCoversPortalAndManualLabelsWithoutFalsePositives() {
         assertEquals(MarksComponentRole.TEST_1, classifyMarksComponent(assessment("k1", "T1")))

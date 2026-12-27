@@ -49,6 +49,9 @@
     <string name="onboarding_back">Back</string>
 
     <string name="home_empty_title">Welcome back</string>
+    <string name="home_good_morning">Good morning</string>
+    <string name="home_good_afternoon">Good afternoon</string>
+    <string name="home_good_evening">Good evening</string>
     <string name="home_no_synced_semester">No synced semester yet. Tap Sync semester to import your courses from the portal.</string>
 
     <string name="academics_title">Academics</string>
@@ -58,11 +61,19 @@
     <string name="planner_title">Planner</string>
 
     <string name="profile_title">Profile</string>
+    <string name="profile_sync_again">Sync again</string>
+    <string name="profile_syncing">Syncing…</string>
     <string name="profile_semester_value">Semester %1$d</string>
-    <string name="profile_last_sync_label">Last sync</string>
+    <string name="profile_section_name">Section %1$s</string>
+    <string name="profile_last_sync_label">Synced %1$s</string>
+    <string name="profile_last_sync_today">Synced today, %1$s</string>
+    <string name="profile_last_sync_yesterday">Synced yesterday, %1$s</string>
     <string name="profile_last_sync_never">Not synced yet</string>
     <string name="profile_settings_title">Settings</string>
-    <string name="profile_appearance_title">Theme</string>
+    <string name="profile_appearance_title">Appearance</string>
+    <string name="profile_about_title">About</string>
+    <string name="profile_notifications_title">Notifications</string>
+    <string name="profile_check_updates">Check for updates</string>
     <string name="profile_account_title">Account</string>
     <string name="profile_change_credentials">Edit login</string>
     <string name="profile_sign_out">Sign out</string>

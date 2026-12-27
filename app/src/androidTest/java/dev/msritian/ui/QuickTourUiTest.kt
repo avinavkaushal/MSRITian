@@ -143,7 +143,7 @@ class QuickTourUiTest {
             val home = await("Home calendar")
             SystemClock.sleep(1200)
             check(home.isHeading)
-            assertEquals("Step 1 of 11", home.stateDescription?.toString())
+            assertEquals("Step 1 of ${QuickTourStep.entries.size}", home.stateDescription?.toString())
             check(home.windowId != dashboardWindow)
             check(nodes().none { it.text?.toString() == "Today" })
             click("Skip tour")
@@ -164,9 +164,14 @@ class QuickTourUiTest {
             click("Replay quick tour", scroll = true)
             await("Home calendar")
             click("Next")
+            var resourceStops = 0
             for (step in QuickTourStep.entries.drop(1)) {
                 check(await(step.title) { it.isHeading }.isHeading)
                 await(step.cue)
+                if (step == QuickTourStep.RESOURCES) {
+                    await("Find syllabi, past papers and your favourites here.")
+                    resourceStops++
+                }
                 if (step == QuickTourStep.WIDGET) check(!step.automatic)
                 if (step.automatic && android.animation.ValueAnimator.areAnimatorsEnabled() &&
                     !app.getSystemService(android.view.accessibility.AccessibilityManager::class.java).isTouchExplorationEnabled
@@ -185,6 +190,7 @@ class QuickTourUiTest {
                     click("Next")
                 }
             }
+            assertEquals(1, resourceStops)
             click("Done")
             await("Today", scroll = true)
             assertEquals(originalPreferences, prefs.all)

@@ -34,7 +34,7 @@ internal fun InfoLabel(title: String, explanation: String, modifier: Modifier = 
                     properties = PopupProperties(focusable = true)) {
                     Surface(Modifier.padding(16.dp).widthIn(max = 300.dp),
                         shape = MsritianTheme.shapes.small, shadowElevation = 8.dp,
-                        color = colors.text, contentColor = colors.surface) {
+                        color = colors.surfaceElevated, contentColor = colors.text) {
                         Text(explanation, Modifier.padding(14.dp).semantics { liveRegion = LiveRegionMode.Polite },
                             style = MsritianTheme.typography.bodySecondary)
                     }

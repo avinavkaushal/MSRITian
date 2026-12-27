@@ -12,16 +12,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -193,78 +189,6 @@ internal fun SwipeablePlan(
         }) {
             content(PlanTransition(enabled && !settling, fill.asState(), pop.asState()) { if (enabled) settle(true, button = true) })
         }
-    }
-}
-
-@Composable
-internal fun PlannerEmptyState(view: PlannerView, selectedWeekEmpty: Boolean = false) {
-    val colors = MsritianTheme.colors
-    val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val title = when (view) {
-        PlannerView.AGENDA -> "Your agenda is clear"
-        PlannerView.ARCHIVE -> "No archived items"
-        PlannerView.WEEK -> if (selectedWeekEmpty) "Nothing scheduled this week." else "No weekly classes yet."
-    }
-    val hint = when (view) {
-        PlannerView.AGENDA -> "Enjoy the quiet, or add something to plan."
-        PlannerView.ARCHIVE -> "Completed tasks appear here."
-        PlannerView.WEEK -> if (selectedWeekEmpty) "A little breathing room." else "Add a class to start your week."
-    }
-    val float = if (ValueAnimator.areAnimatorsEnabled()) {
-        rememberInfiniteTransition(label = "ghost").animateFloat(
-            initialValue = 0f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-            label = "hover",
-        )
-    } else remember { mutableFloatStateOf(.5f) }
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = (height * .51f).coerceIn(220.dp, 480.dp)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Canvas(Modifier.size(144.dp, 128.dp)) {
-            val u = size.width / 144f
-            val lift = float.value
-            drawOval(colors.accent.copy(alpha = .14f - lift * .05f),
-                Offset((41 + lift * 5) * u, 113 * u), Size((62 - lift * 10) * u, 8 * u))
-            translate(top = -6 * lift * u) {
-                val body = Path().apply {
-                    moveTo(33*u, 93*u)
-                    cubicTo(30*u, 48*u, 35*u, 19*u, 72*u, 19*u)
-                    cubicTo(107*u, 19*u, 111*u, 49*u, 111*u, 93*u)
-                    for (i in 0..2) {
-                        val x = (111 - 26*i)*u
-                        cubicTo(x-8*u, 111*u, x-18*u, 79*u, x-26*u, 93*u)
-                    }
-                    close()
-                }
-                drawPath(body, Brush.verticalGradient(listOf(Color.White, Color(0xFFD8D9FF))))
-                drawPath(body, Color(0xFF8985D9), style = Stroke(2*u))
-                val ink = Color(0xFF423C77)
-                val pen = Stroke(3*u, cap = StrokeCap.Round)
-                for (x in listOf(58f, 86f)) {
-                    drawOval(Color(0xFFFFB2C8), Offset((x + if (x < 72) -13 else 1)*u, 64*u), Size(12*u, 6*u))
-                    if (view == PlannerView.ARCHIVE) {
-                        drawArc(ink, 20f, 140f, false, Offset((x-5)*u, 51*u), Size(10*u, 9*u), style = pen)
-                    } else if (view == PlannerView.WEEK) {
-                        drawArc(ink, 195f, 150f, false, Offset((x-5)*u, 53*u), Size(10*u, 10*u), style = pen)
-                    } else drawOval(ink, Offset((x-3)*u, 52*u), Size(6*u, 10*u))
-                }
-                if (view == PlannerView.ARCHIVE) {
-                    drawOval(ink, Offset(69*u, 65*u), Size(6*u, 8*u))
-                } else drawArc(ink, 25f, 130f, false,
-                    Offset(66*u, 61*u), Size(12*u, 10*u), style = pen)
-                for ((x,y) in listOf(19f to 49f, 120f to 28f, 127f to 77f)) {
-                    val r = if (y == 28f) 7*u else 4*u
-                    drawLine(colors.accent, Offset(x*u-r,y*u), Offset(x*u+r,y*u), 2*u, StrokeCap.Round)
-                    drawLine(colors.accent, Offset(x*u,y*u-r), Offset(x*u,y*u+r), 2*u, StrokeCap.Round)
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(title, style = MsritianTheme.typography.headline, color = colors.text, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(hint, style = MsritianTheme.typography.bodySecondary, color = colors.muted, textAlign = TextAlign.Center)
     }
 }
 

@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -16,6 +18,10 @@
         android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false" android:theme="@style/MSRITian">
+        <service android:name=".portal.PortalSyncService" android:exported="false"
+            android:foregroundServiceType="dataSync" android:stopWithTask="true" />
+        <service android:name=".updates.UpdateDownloadService" android:exported="false"
+            android:foregroundServiceType="dataSync" android:stopWithTask="false" />
         <activity android:name="dev.msritian.sessioncheck.SessionCheckActivity" android:exported="false" />
         <activity
             android:name="dev.msritian.portal.PortalSyncActivity"
@@ -86,6 +92,13 @@
             android:name="dev.msritian.widget.TodoWidgetService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.syllabus"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/syllabus_paths" />
+        </provider>
         <provider
             android:name=".updates.UpdateProvider"
             android:authorities="${applicationId}.updates"

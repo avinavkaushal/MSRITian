@@ -39,6 +39,7 @@ internal enum class QuickTourStep(val title: String, val cue: String, val automa
     ATTENDANCE("Attendance target", "Try a goal to see how many classes you need."),
     MARKS("CIE calculator", "Adjust your CIE target to see the marks needed."),
     GPA("Credits & GPA", "Try an exam score to forecast your grade."),
+    RESOURCES("Resources", "Find syllabi, past papers and your favourites here."),
     ADD("Add a to-do", "Tap + to plan a task."),
     SWIPE("Manage a to-do", "Swipe right to archive or left to edit."),
     ARCHIVE("Archive", "Find completed tasks here."),
@@ -138,7 +139,7 @@ internal fun SettleTour(stage: TourStage, scroll: ScrollState) {
 }
 
 @Composable
-private fun touchExploration(): Boolean {
+internal fun touchExploration(): Boolean {
     val manager = LocalContext.current.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
     var active by remember { mutableStateOf(manager.isTouchExplorationEnabled) }
     DisposableEffect(manager) {
@@ -197,7 +198,7 @@ internal fun QuickTourCard(
         }
     }
     val dark = MsritianTheme.colors.isDark
-    val ink = if (dark) Color.White else Color.Black
+    val ink = MsritianTheme.colors.textPrimary
     val density = LocalDensity.current
     val title = step?.title ?: stringResource(R.string.quick_tour_title)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(
@@ -220,7 +221,7 @@ internal fun QuickTourCard(
                             if (box.width <= box.height * 1.15f) path.addOval(box)
                             else path.addRoundRect(RoundRect(box, CornerRadius(16.dp.toPx())))
                         }
-                        clipPath(path, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = .58f)) }
+                        clipPath(path, ClipOp.Difference) { drawRect(GlassBlack.copy(alpha = .58f)) }
                         if (entering && hole != null) {
                             val t = stage.tap.value
                             val center = Offset(hole.left + hole.width * .76f, hole.center.y)
@@ -229,7 +230,7 @@ internal fun QuickTourCard(
                             drawCircle(ink.copy(alpha = .85f * opacity), 9.dp.toPx(), center)
                         }
                         if (ready && alpha < 1f) clipPath(path) {
-                            drawRect(Color.Black.copy(alpha = .58f * (1f - alpha)))
+                            drawRect(GlassBlack.copy(alpha = .58f * (1f - alpha)))
                         }
                     },
                 content = {
@@ -240,10 +241,17 @@ internal fun QuickTourCard(
                         shape = RoundedCornerShape(30.dp), shadowElevation = 5.dp,
                     ) {
                         Box {
-                            NavigationGlass(backdrop, dark)
-                            // A light wash keeps the cue legible over dense page text.
-                            val tint = if (dark) Color.Black else Color.White
-                            Box(Modifier.matchParentSize().background(tint.copy(alpha = .50f)))
+                            val liveGlass = backdrop != null && android.os.Build.VERSION.SDK_INT >= 33 &&
+                                LocalView.current.isHardwareAccelerated
+                            if (liveGlass) NavigationGlass(backdrop, dark)
+                            // Preserve contrast when the cue is in a separate sheet window.
+                            val wash = when {
+                                liveGlass -> .16f
+                                dark -> .34f
+                                else -> .55f
+                            }
+                            val tint = if (dark) GlassBlack else GlassWhite
+                            Box(Modifier.matchParentSize().background(tint.copy(alpha = wash)))
                             Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp)) {
                                 key(step) {
                                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

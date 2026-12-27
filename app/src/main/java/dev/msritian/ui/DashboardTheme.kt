@@ -34,24 +34,18 @@ data class MsritianColors(
     val isDark: Boolean,
     val background: Color,
     val surface: Color,
-    val raised: Color,
-    val overlay: Color,
-    val text: Color,
-    val muted: Color,
-    val border: Color,
-    val input: Color,
-    val subtle: Color,
-    val highlight: Color,
-    val message: Color,
+    val surfaceElevated: Color,
+    val control: Color,
+    val selectedTab: Color,
+    val cardBorder: Color,
+    val divider: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val inOverlay: Boolean = false,
     val accent: Color,
     val action: Color,
-    val code: Color,
     val search: Color,
     val current: Color,
-    val sidebar: Color,
-    val controls: Color,
-    val selection: Color,
-    val terminal: Color,
     val error: Color,
     val warning: Color,
     val onAccent: Color,
@@ -72,7 +66,52 @@ data class MsritianColors(
     val onSuccessContainer: Color,
     val focusRing: Color,
     val scrim: Color,
-)
+) {
+    val text get() = textPrimary
+    val muted get() = textSecondary
+    val border get() = divider
+    val controls get() = control
+    val input get() = control
+    val selection get() = selectedTab
+    val highlight get() = control
+    val message get() = control
+    val code get() = surface
+    val raised get() = surfaceElevated
+    val overlay get() = surfaceElevated
+    val subtle get() = control
+    val terminal get() = surface
+    val sidebar get() = background
+    val track get() = if (isDark && !inOverlay) surface else control
+    val cardStroke get() = if (isDark) androidx.compose.foundation.BorderStroke(1.dp, cardBorder) else null
+}
+
+internal val GlassWhite = Color.White
+internal val GlassBlack = Color.Black
+
+internal fun MsritianColors.forOverlay(): MsritianColors =
+    if (isDark) copy(surface = selectedTab, control = selectedTab, inOverlay = true)
+    else copy(inOverlay = true)
+
+@Composable
+internal fun ElevatedTheme(content: @Composable () -> Unit) {
+    val nested = MsritianTheme.colors.forOverlay()
+    val scheme = MaterialTheme.colorScheme
+    CompositionLocalProvider(LocalMsritianColors provides nested) {
+        MaterialTheme(
+            colorScheme = scheme.copy(
+                surface = nested.surface,
+                surfaceVariant = nested.control,
+                surfaceContainerLow = nested.surface,
+                surfaceContainer = nested.surfaceElevated,
+                surfaceContainerHigh = nested.surfaceElevated,
+                surfaceContainerHighest = nested.control,
+                secondaryContainer = nested.control,
+                outline = nested.control,
+            ),
+            content = content,
+        )
+    }
+}
 
 /**
  * SF Pro-inspired Inter semantic text roles using scalable [sp] units.
@@ -125,38 +164,31 @@ fun msritianMaterialColorScheme(dark: Boolean): ColorScheme =
 
 private val LightSemanticColors = MsritianColors(
     isDark = false,
-    background = Color(0xFFFCFCFC),
+    background = Color(0xFFF2F2F7),
     surface = Color(0xFFFFFFFF),
-    raised = Color(0xFFFCFCFC),
-    overlay = Color(0xFFFFFFFF),
-    text = Color(0xFF27272A),
-    muted = Color(0xFF71717B),
-    border = Color(0xFFE4E4E7),
-    input = Color(0xFFD4D4D8),
-    subtle = Color(0xFFFAFAFA),
-    highlight = Color(0xFFF4F4F5),
-    message = Color(0xFFF4F4F5),
+    surfaceElevated = Color(0xFFFFFFFF),
+    control = Color(0xFFE5E5EA),
+    selectedTab = Color(0xFFFFFFFF),
+    cardBorder = Color.Transparent,
+    divider = Color(0xFFC6C6C8),
+    textPrimary = Color(0xFF000000),
+    textSecondary = Color(0xFF6C6C70),
     accent = Color(0xFF1B4ED8),
     action = Color(0xFF1B4ED8),
-    code = Color(0xFFFFFFFF),
     search = Color(0xFFFFDE8B),
     current = Color(0xFFEEA52B),
-    sidebar = Color(0xFFFAFAFA),
-    controls = Color(0xFFF4F4F5),
-    selection = Color(0xFFFFFFFF),
-    terminal = Color(0xFFFCFCFC),
     error = Color(0xFFFB2C36),
     warning = Color(0xFFFE9A00),
     onAccent = Color(0xFFFFFFFF),
     onAction = Color(0xFFFFFFFF),
     accentContainer = Color(0xFFEAF0FD),
     onAccentContainer = Color(0xFF12369E),
-    onSearch = Color(0xFF27272A),
-    onCurrent = Color(0xFF27272A),
+    onSearch = GlassBlack,
+    onCurrent = GlassBlack,
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEF2F2),
     onErrorContainer = Color(0xFFA6131C),
-    onWarning = Color(0xFF27272A),
+    onWarning = GlassBlack,
     warningContainer = Color(0xFFFFF6E5),
     onWarningContainer = Color(0xFF8A5000),
     success = Color(0xFF15803D),
@@ -170,37 +202,30 @@ private val LightSemanticColors = MsritianColors(
 private val DarkSemanticColors = MsritianColors(
     isDark = true,
     background = Color(0xFF000000),
-    surface = Color(0xFF111111),
-    raised = Color(0xFF111111),
-    overlay = Color(0xFF111111),
-    text = Color(0xFFF5F5F5),
-    muted = Color(0xFF818181),
-    border = Color(0xFF191919),
-    input = Color(0xFF1E1E1E),
-    subtle = Color(0xFF111111),
-    highlight = Color(0xFF141414),
-    message = Color(0xFF141414),
+    surface = Color(0xFF1C1C1E),
+    surfaceElevated = Color(0xFF2C2C2E),
+    control = Color(0xFF2C2C2E),
+    selectedTab = Color(0xFF3A3A3C),
+    cardBorder = Color(0xFF2C2C2E),
+    divider = Color(0xFF38383A),
+    textPrimary = Color(0xFFFFFFFF),
+    textSecondary = Color(0xFF98989F),
     accent = Color(0xFF346BF1),
     action = Color(0xFF346BF1),
-    code = Color(0xFF111111),
     search = Color(0xFF8C6C1F),
     current = Color(0xFFEEA52B),
-    sidebar = Color(0xFF000000),
-    controls = Color(0xFF0A0A0A),
-    selection = Color(0xFF111111),
-    terminal = Color(0xFF0A0A0A),
     error = Color(0xFFFB414A),
     warning = Color(0xFFFE9A00),
     onAccent = Color(0xFFFFFFFF),
     onAction = Color(0xFFFFFFFF),
     accentContainer = Color(0xFF11224D),
     onAccentContainer = Color(0xFFD8E4FF),
-    onSearch = Color(0xFFF5F5F5),
-    onCurrent = Color(0xFF18181B),
+    onSearch = GlassWhite,
+    onCurrent = GlassBlack,
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFF2C0B0E),
     onErrorContainer = Color(0xFFFFD6D8),
-    onWarning = Color(0xFF18181B),
+    onWarning = GlassBlack,
     warningContainer = Color(0xFF291B00),
     onWarningContainer = Color(0xFFFFD280),
     success = Color(0xFF22C55E),
@@ -217,7 +242,7 @@ private val LightMaterialColorScheme: ColorScheme = lightColorScheme(
     primaryContainer = LightSemanticColors.accentContainer,
     onPrimaryContainer = LightSemanticColors.onAccentContainer,
     inversePrimary = DarkSemanticColors.accent,
-    secondary = Color(0xFF52525B),
+    secondary = LightSemanticColors.textSecondary,
     onSecondary = Color(0xFFFFFFFF),
     secondaryContainer = LightSemanticColors.controls,
     onSecondaryContainer = LightSemanticColors.text,
@@ -229,9 +254,9 @@ private val LightMaterialColorScheme: ColorScheme = lightColorScheme(
     onBackground = LightSemanticColors.text,
     surface = LightSemanticColors.surface,
     onSurface = LightSemanticColors.text,
-    surfaceVariant = LightSemanticColors.highlight,
+    surfaceVariant = LightSemanticColors.control,
     onSurfaceVariant = LightSemanticColors.muted,
-    surfaceTint = LightSemanticColors.accent,
+    surfaceTint = Color.Transparent,
     inverseSurface = LightSemanticColors.text,
     inverseOnSurface = LightSemanticColors.background,
     error = LightSemanticColors.error,
@@ -244,10 +269,10 @@ private val LightMaterialColorScheme: ColorScheme = lightColorScheme(
     surfaceBright = LightSemanticColors.surface,
     surfaceDim = LightSemanticColors.controls,
     surfaceContainerLowest = LightSemanticColors.surface,
-    surfaceContainerLow = LightSemanticColors.raised,
-    surfaceContainer = LightSemanticColors.subtle,
-    surfaceContainerHigh = LightSemanticColors.highlight,
-    surfaceContainerHighest = LightSemanticColors.border,
+    surfaceContainerLow = LightSemanticColors.surfaceElevated,
+    surfaceContainer = LightSemanticColors.surfaceElevated,
+    surfaceContainerHigh = LightSemanticColors.surfaceElevated,
+    surfaceContainerHighest = LightSemanticColors.control,
     primaryFixed = LightSemanticColors.accentContainer,
     primaryFixedDim = Color(0xFFCBD9FB),
     onPrimaryFixed = Color(0xFF0D256E),
@@ -255,7 +280,7 @@ private val LightMaterialColorScheme: ColorScheme = lightColorScheme(
     secondaryFixed = LightSemanticColors.controls,
     secondaryFixedDim = LightSemanticColors.border,
     onSecondaryFixed = LightSemanticColors.text,
-    onSecondaryFixedVariant = Color(0xFF52525B),
+    onSecondaryFixedVariant = LightSemanticColors.textSecondary,
     tertiaryFixed = LightSemanticColors.search,
     tertiaryFixedDim = LightSemanticColors.current,
     onTertiaryFixed = LightSemanticColors.text,
@@ -268,21 +293,21 @@ private val DarkMaterialColorScheme: ColorScheme = darkColorScheme(
     primaryContainer = DarkSemanticColors.accentContainer,
     onPrimaryContainer = DarkSemanticColors.onAccentContainer,
     inversePrimary = LightSemanticColors.accent,
-    secondary = Color(0xFFA1A1AA),
-    onSecondary = Color(0xFF0A0A0A),
+    secondary = DarkSemanticColors.textSecondary,
+    onSecondary = DarkSemanticColors.background,
     secondaryContainer = DarkSemanticColors.input,
     onSecondaryContainer = DarkSemanticColors.text,
     tertiary = DarkSemanticColors.current,
-    onTertiary = Color(0xFF18181B),
+    onTertiary = GlassBlack,
     tertiaryContainer = DarkSemanticColors.search,
     onTertiaryContainer = DarkSemanticColors.onSearch,
     background = DarkSemanticColors.background,
     onBackground = DarkSemanticColors.text,
     surface = DarkSemanticColors.surface,
     onSurface = DarkSemanticColors.text,
-    surfaceVariant = DarkSemanticColors.input,
+    surfaceVariant = DarkSemanticColors.control,
     onSurfaceVariant = DarkSemanticColors.muted,
-    surfaceTint = DarkSemanticColors.accent,
+    surfaceTint = Color.Transparent,
     inverseSurface = DarkSemanticColors.text,
     inverseOnSurface = DarkSemanticColors.surface,
     error = DarkSemanticColors.error,
@@ -294,11 +319,11 @@ private val DarkMaterialColorScheme: ColorScheme = darkColorScheme(
     scrim = DarkSemanticColors.scrim,
     surfaceBright = DarkSemanticColors.input,
     surfaceDim = DarkSemanticColors.background,
-    surfaceContainerLowest = DarkSemanticColors.background,
-    surfaceContainerLow = DarkSemanticColors.controls,
-    surfaceContainer = DarkSemanticColors.surface,
-    surfaceContainerHigh = DarkSemanticColors.highlight,
-    surfaceContainerHighest = DarkSemanticColors.input,
+    surfaceContainerLowest = DarkSemanticColors.surface,
+    surfaceContainerLow = DarkSemanticColors.surfaceElevated,
+    surfaceContainer = DarkSemanticColors.surfaceElevated,
+    surfaceContainerHigh = DarkSemanticColors.surfaceElevated,
+    surfaceContainerHighest = DarkSemanticColors.control,
     primaryFixed = LightSemanticColors.accentContainer,
     primaryFixedDim = Color(0xFFCBD9FB),
     onPrimaryFixed = Color(0xFF0D256E),
@@ -306,7 +331,7 @@ private val DarkMaterialColorScheme: ColorScheme = darkColorScheme(
     secondaryFixed = LightSemanticColors.controls,
     secondaryFixedDim = LightSemanticColors.border,
     onSecondaryFixed = LightSemanticColors.text,
-    onSecondaryFixedVariant = Color(0xFF52525B),
+    onSecondaryFixedVariant = LightSemanticColors.textSecondary,
     tertiaryFixed = LightSemanticColors.search,
     tertiaryFixedDim = LightSemanticColors.current,
     onTertiaryFixed = LightSemanticColors.text,
@@ -443,6 +468,7 @@ fun DashboardTheme(dark: Boolean, content: @Composable () -> Unit) {
     val semanticColors = if (dark) DarkSemanticColors else LightSemanticColors
     val materialColors = if (dark) DarkMaterialColorScheme else LightMaterialColorScheme
     CompositionLocalProvider(
+        androidx.compose.material3.LocalTonalElevationEnabled provides false,
         LocalMsritianColors provides semanticColors,
         LocalMsritianTypography provides SemanticTypography,
         LocalMsritianShapes provides SemanticShapes,

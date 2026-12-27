@@ -201,8 +201,7 @@ private fun isRoleExplicitlyInapplicable(
 }
 
 // Ignore only empty follow-up columns. A real maximum, average or published zero is evidence.
-internal fun singleTestLab(assessments: List<Assessment>): List<Assessment>? {
-    val components = assessments.filterNot {
+private fun List<Assessment>.withoutEmptyFollowups(): List<Assessment> = filterNot {
         it.publication == Publication.INAPPLICABLE ||
             (it.publication in setOf(Publication.PENDING, Publication.UNAVAILABLE) &&
                 it.maximum == null && it.average == null && it.marks == null &&
@@ -212,6 +211,9 @@ internal fun singleTestLab(assessments: List<Assessment>): List<Assessment>? {
                     MarksComponentRole.QUIZ_2, MarksComponentRole.QUIZ_3_OR_MORE,
                 ))
     }
+
+internal fun singleTestLab(assessments: List<Assessment>): List<Assessment>? {
+    val components = assessments.withoutEmptyFollowups()
     if (components.size != 2) return null
     val test = components.singleOrNull { classifyMarksComponent(it) == MarksComponentRole.TEST_1 }
     val coursework = components.singleOrNull {
@@ -221,8 +223,55 @@ internal fun singleTestLab(assessments: List<Assessment>): List<Assessment>? {
     return components.takeIf { test?.maximum == 30.0 && coursework?.maximum == 20.0 }
 }
 
-fun availableMarksScenarios(assessments: List<Assessment>): List<MarksScenario> {
-    if (singleTestLab(assessments) != null || !hasTestComponents(assessments)) return listOf(MarksScenario.DIRECT_SUM)
+private fun Assessment.isFirstAssignment(): Boolean =
+    classifyMarksComponent(this) == MarksComponentRole.ASSIGNMENT_1 || label.trim().equals("A/Q", ignoreCase = true)
+
+private fun singleTestDirectSlots(assessments: List<Assessment>, courseMax: Double?): List<MarksCalculatorSlot>? {
+    if (courseMax != null && courseMax != 50.0) return null
+    if (assessments.any {
+            it.publication == Publication.INAPPLICABLE &&
+                (classifyMarksComponent(it) == MarksComponentRole.TEST_1 || it.isFirstAssignment())
+        }) return null
+
+    val components = assessments.withoutEmptyFollowups()
+    val tests = components.filter { classifyMarksComponent(it) == MarksComponentRole.TEST_1 }
+    val assignments = components.filter { it.isFirstAssignment() }
+    if (tests.size > 1 || assignments.size > 1 || tests.size + assignments.size != components.size) return null
+    val test = tests.singleOrNull()
+    val assignment = assignments.singleOrNull()
+    if (test?.maximum != 20.0 && assignment?.maximum != 30.0) return null
+
+    fun compatible(component: Assessment?, maximum: Double): Boolean =
+        (component?.maximum == null || component.maximum == maximum) &&
+            (component?.publication != Publication.PUBLISHED || component.marks == null || component.marks in 0.0..maximum)
+
+    if (!compatible(test, 20.0) || !compatible(assignment, 30.0)) return null
+
+    fun slot(component: Assessment?, id: String, label: String, maximum: Double, isTest: Boolean): MarksCalculatorSlot {
+        val published = component?.takeIf { it.publication == Publication.PUBLISHED }?.marks
+        return MarksCalculatorSlot(
+            id = component?.key ?: id,
+            label = component?.label ?: label,
+            isTest = isTest,
+            isLocked = published != null,
+            publishedMarks = published,
+            rawMaximum = component?.maximum,
+            effectiveMax = maximum,
+            maxInferred = component?.maximum == null,
+            isSimulatedSlot = component == null,
+            average = component?.average,
+        )
+    }
+    return listOf(
+        slot(test, "__sim_test_1", "Test 1", 20.0, isTest = true),
+        slot(assignment, "__sim_assignment_1", "A/Q 1", 30.0, isTest = false),
+    )
+}
+
+fun availableMarksScenarios(assessments: List<Assessment>, courseMax: Double? = null): List<MarksScenario> {
+    if (singleTestDirectSlots(assessments, courseMax) != null || singleTestLab(assessments) != null || !hasTestComponents(assessments)) {
+        return listOf(MarksScenario.DIRECT_SUM)
+    }
     val test2Inapplicable = isRoleExplicitlyInapplicable(assessments, MarksComponentRole.TEST_2)
     val test3Inapplicable = isRoleExplicitlyInapplicable(assessments, MarksComponentRole.TEST_3)
     if (test2Inapplicable) return listOf(MarksScenario.DIRECT_SUM)
@@ -242,8 +291,9 @@ val marksMethodChoices = listOf(
 fun defaultMarksScenario(
     assessments: List<Assessment>,
     preferred: MarksScenario? = null,
+    courseMax: Double? = null,
 ): MarksScenario {
-    val available = availableMarksScenarios(assessments)
+    val available = availableMarksScenarios(assessments, courseMax)
     if (preferred != null && preferred in available) return preferred
     return when {
         MarksScenario.AVG_3_TESTS in available && hasCie3Evidence(assessments) -> MarksScenario.AVG_3_TESTS
@@ -316,6 +366,11 @@ fun buildMarksCalculatorSlots(
     scenario: MarksScenario,
     pendingZeroIds: Collection<String> = emptySet(),
 ): List<MarksCalculatorSlot> {
+    if (scenario == MarksScenario.DIRECT_SUM) {
+        singleTestDirectSlots(snapshot.assessments, snapshot.course.maxCie)?.let { slots ->
+            return slots.map { it.withPendingZero(pendingZeroIds) }
+        }
+    }
     val classified = (singleTestLab(snapshot.assessments) ?: snapshot.assessments).map { it to classifyMarksComponent(it) }
     val testSlotsByRole = HashMap<MarksComponentRole, Assessment>()
     val otherItems = mutableListOf<Pair<Assessment, MarksComponentRole>>()
@@ -473,12 +528,11 @@ fun buildMarksCalculatorSlots(
             )
         }
 
-    return (testCalculatorSlots + otherCalculatorSlots).map { slot ->
-        if (slot.publishedMarks == 0.0 && slot.id in pendingZeroIds) {
-            slot.copy(isLocked = false)
-        } else slot
-    }
+    return (testCalculatorSlots + otherCalculatorSlots).map { it.withPendingZero(pendingZeroIds) }
 }
+
+private fun MarksCalculatorSlot.withPendingZero(pendingZeroIds: Collection<String>): MarksCalculatorSlot =
+    if (publishedMarks == 0.0 && id in pendingZeroIds) copy(isLocked = false) else this
 
 private fun combineScenarioScores(
     testScores: List<Double>,

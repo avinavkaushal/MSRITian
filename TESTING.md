@@ -1,5 +1,217 @@
 # Testing MSRITian
 
+## v1.0.40 (70) · Planner empty states · 28 December 2026
+
+The 15 supplied SVG paths matched the Android vector path strings, stroke attributes and rotation pivots. Before the test pause, 210 JVM, 48 JavaScript and 11 Python tests passed. The Pixel 6 API 37 test matched the To-do and Week title positions and found an Archive offset while entering the page. Archive now uses page-local coordinates for placement. The owner deferred the emulator rerun, task lifecycle checks, large-font checks and further tests. The emulator was shut down.
+
+Production APK path: `app/build/verified/1.0.40/MSRITian-v1.0.40.apk`.
+
+## v1.0.39 (69) · Combined local pass continuation · 27 December 2026
+
+Codex reached its usage limit during the syllabus catalogue work. Aru continued on the existing local checkout at the owner's request. The 20+30 assessment calculator and Preview scroll-control changes already passed the focused offline tests before the interruption. No live portal/authentication changes, new worktree, commit or publication were made.
+
+Completed the official-source syllabus catalogue and generated search/course-page indexes using the public snapshots already downloaded locally. Refined explicit elective-table recognition, restricted semester mappings to the department's advertised year and matching cover evidence, preserved historical keys/index identities, and fixed the Edition row's null callback compilation error. Updated `CatalogueTest`, `CourseIndexTest` and the previously stale Quick Tour step expectation; added five focused updater tests and the annual update instructions in README.md. The audit is `captures/syllabus-coverage-v1.0.39.txt`.
+
+Coverage: 75 catalogue entries across 20 degree branches, with 63 distinct PDF digests referenced (65 source digests parsed in the audit). All referenced source bytes, index SHA-256 identities, course-page bounds and search index presence checked locally. Classification metadata includes 309 Core, 98 Electives, 158 Labs, 264 General and 735 Unclassified indexed rows. This is not an exhaustive manual per-course reference audit. Unclassified rows are shown honestly; do not infer scheme category from title alone. Official listing gaps: AIML semesters 7–8 (advertised year-four document cover says semesters 5–6); IEM semesters 1–2; MBA semesters 3–4 (ambiguous listing). Chemistry, Humanities, Mathematics and Physics do not have independently verified degree syllabus listings in the captured public pages. Some advertised documents cover only electives or partial schemes; verify coverage before claiming completeness.
+
+Final incremental offline `:app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease` succeeded. 208 JVM tests passed, 48 JavaScript tests passed and 11 Python tests (six packaging plus five syllabus updater) passed. Debug lint: zero errors, 53 warnings, two hints; release lint: zero errors, 48 warnings, two hints. No emulator or physical-device UI tests were run for this combined pass per owner direction. Pass 1's remaining injected light-mode touch page-jump retest is deferred; accessible Go and dark PDF navigation passed previously. Other deferred manual checks: PDF controls reveal while scrolling, pinch/text/search, 20+30 vs normal theory target behaviour, official syllabus branch/edition/category/page navigation and saved PDF/bookmark retention. User will test the installed app and report feedback.
+
+Production APK: `app/build/verified/1.0.39/MSRITian-v1.0.39.apk`; SHA-256 `8d3df997692aea33f8417cb4392bc3704864e8662fedcc9ca573b2afa4cee12a`. Signed and package/certificate/alignment verified. Installed in place on Galaxy A52s from 1.0.38 (68) to 1.0.39 (69); original first-install timestamp preserved and installed APK hash matched. No uninstall, data clear, portal launch or device UI verification. Keep the existing checkout and avoid repeating this completed build/install.
+
+## Dashboard and reader polish · Pass 1 · 27 December 2026
+
+The incremental offline debug and instrumentation builds succeeded. The APKs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. The focused JVM test passed all ten local greeting boundary cases. Full regression, lint and the release build are deferred to pass 3.
+
+A single read-only Pixel 6 emulator ran Android API 37 ARM64 at standard text size with airplane mode enabled and Wi-Fi disabled. All records and PDFs were synthetic. The reader’s indexed navigation passed in light and dark, resolving the deferred dark rerun. The PDF captures showed the floating controls above unshaded pages. The final inset keeps document text clear of the Android status icons. The reader now dismisses the numeric page-jump sheet before applying the jump, matching the navigation panel’s behavior.
+
+The Resources walkthrough passed in both palettes, including the pinned branch with a matching entry in the alphabetical list, branch search, the anchored exam menu, cached papers, Favourites and Undo. The dashboard navigation check passed the Attendance and Marks gestures, both course-detail Back paths, Settings scroll restoration after Edit login and the Planner tab gestures. Quick Tour replay passed with one Resources stop after Credits & GPA. The Planner check passed after updating its stale Course picker selector. The real software keyboard stayed open, title focus stayed in place, and the Type row kept its position while choosing Exam. The same test saved and reopened the to-do with its selected course.
+
+Profile and Settings passed in both palettes, including protected GPA values, the ready, cooldown and syncing states, the progress pill, fresh Settings opening at the top, sign-out confirmation and dock restoration. The sync states were driven by synthetic local fixtures. Live sync, physical-device behavior, TalkBack speech, reduced-motion behavior and larger text sizes were outside this emulator run.
+
+The final reader checks passed in both palettes. An earlier light-mode run using an injected tap on Go timed out waiting for the expected page. The final light-mode check used the accessible Go action and reached the exact page. The owner paused further verification, and the temporary emulator was shut down.
+
+Application files changed in this pass include `AcademicsScreen.kt`, `AcademicAlertSettings.kt`, `CreditsGpaUi.kt`, `Dashboard.kt`, `GroupedSheet.kt`, `HomeScreen.kt`, `NavigationGlass.kt`, `PaperArchive.kt`, `Phase12ProfileFeatures.kt`, `PlannerScreen.kt`, `ProfileScreen.kt`, `QuickTour.kt`, `ReaderActions.kt`, `ReaderChrome.kt`, `ResourceSaved.kt`, `ResourceSyllabus.kt`, `ResourcesSection.kt`, `SyncPill.kt`, `SyllabusReader.kt` and `onboarding.xml`. Test changes include `HomeGreetingTest.kt`, `HomeGreetingFixture.kt`, `Phase3CoursesUiTest.kt`, `QuickTourUiTest.kt` and the dashboard greeting assertions in `Phase4MarksUiTest.kt`, `Phase6PlannerUiTest.kt`, `Phase11CreditsGpaUiTest.kt`, `PortalDashboardTest.kt` and `PortalOnboardingAndHapticsTest.kt`.
+
+## v1.0.38 (68) · Local phone update
+
+The compact APK built offline and passed the package, production certificate and alignment checks. The signed archive is `app/build/verified/1.0.38/MSRITian-v1.0.38.apk`. Its SHA-256 is `b9779528709af11d1abd56faa2677f5bc61644929f18d09bcebe61e5b8827b3c`.
+
+This build includes the Preview reader and Profile, Settings and Resources changes, including the keyboard-dismissal fix for indexed page jumps. The dark-mode indexed navigation rerun was on hold at this installation and passed later in the local pass 1 checks above.
+
+The Galaxy A52s (Android 14) upgraded over USB from v1.0.37 (67) to v1.0.38 (68). Android retained the first-install timestamp, and the installed base APK matched the signed archive digest. Phone verification covered the package and installation only.
+
+## Targeted Preview reader and dashboard verification · 27 December 2026
+
+One read-only Pixel 6 emulator ran Android API 37 ARM64 in airplane mode with Wi-Fi disabled. The checks used only synthetic records and generated PDFs. The initial run exposed a wrong-page landing after selecting a filtered Contents result with the keyboard open. The reader now clears focus and hides the navigation sheet before applying the jump. The selected thumbnail announces “Current page.”
+
+The light indexed PDF flow passed exact Contents, Pages and Bookmarks jumps, the last-page reopen and Document info. The combined indexed test stopped on the dark fixture’s initial page because the test reused the closed light reader composition. The fixture reset compiled. The owner placed its rerun on hold. The reader pinch, double-tap, hide and show, embedded-text copy, native search and Go to page checks passed in separate light and dark runs. The saved-paper test passed on the updated reader. The Resources walkthrough passed in both themes. The focused Profile, Settings and Resources test passed in both themes at standard and 160% text size, including the hidden GPA accessibility state, Settings dock restoration, sign-out confirmation and Change sheet. The large-text run completed in 59.768 seconds. The emulator was shut down.
+
+The emulator checks covered app screens and synthetic documents. Android 11 fallback, system share and save, external readers and physical-device UI interactions remain outside this run.
+
+## Profile, Settings and Resources home · Local patch
+
+The offline debug, Android test and compact unsigned release APKs built at `app/build/outputs/apk/debug/app-debug.apk`, `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`. Debug and release lint each reported zero errors, with 53 and 48 warnings respectively.
+
+All 201 JVM tests passed offline, including the Profile display-name test for uppercase imports, initials, punctuation and mixed-case names. The Android test APK compiled with updated synthetic UI assertions for the student card, sync label, GPA privacy, the Settings dock and update location, and the Resources context action.
+
+Static checks of the current light and dark theme tokens measured text contrast between 4.69:1 and 16.46:1 for the compact profile details, sync and section labels, Resources Change button and Sign out row. Emulator, ADB and physical-device checks were skipped at the owner's request. Rendered layout, accessibility navigation and touch interactions remain unverified.
+
+Changed application files are `Dashboard.kt`, `ProfileScreen.kt`, `ProfilePreferences.kt`, `CreditsGpaUi.kt`, `AcademicAlertSettings.kt`, `PlannerScreen.kt`, `Phase12ProfileFeatures.kt`, `Components.kt`, `AppUpdateDialog.kt`, `ResourcesSection.kt`, `onboarding.xml` and `phase12_strings.xml`. The test changes are in `Phase1AccountModelTest.kt`, `Phase3CoursesUiTest.kt`, `Phase11CreditsGpaUiTest.kt` and the dashboard UI assertions in `PortalDashboardTest.kt`. `README.md` records the new update location and `FEASIBILITY.md` records the design decisions.
+
+## Preview-style PDF reader · Local patch
+
+The offline debug, Android test and compact unsigned release APKs built at `app/build/outputs/apk/debug/app-debug.apk`, `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`. All 200 JVM, 48 JavaScript and six packaging tests passed. Debug and release lint each reported zero errors, with 54 and 49 warnings respectively. Both reports flag the retained Close and Zoom out icons as unused after the toolbar change.
+
+The updated Android test sources cover the new Contents, Pages and Bookmarks entry points, jumping to the saved page, tap-to-reveal controls, pinch, double-tap and the existing text selection and export actions. These tests were compiled only. The owner requested offline verification and skipped emulator, ADB and physical-device checks. Rendering, gesture behavior, the Android 11 fallback and external-reader interactions remain unverified at runtime. The patch was built locally without an installation or release.
+
+## v1.0.37 (67) · Favourites and PDF reader
+
+The compact production-signed APK is `app/build/verified/1.0.37/MSRITian-v1.0.37.apk`, SHA-256 `c3b2297cd79d9b41b045fd2c2ae977586d0c761573dfce9c0a5c19f036071046`. Debug, instrumentation and release builds completed offline. All 200 JVM, 48 JavaScript and six packaging tests passed, including tests for grouping compatible paper aliases without losing individual papers and keeping exact bookmark pages independent of stars and recent history. Debug and release lint both reported zero errors, with 52 and 47 warnings respectively.
+
+The Galaxy A52s accepted the in-place update from 1.0.36 (66) to 1.0.37 (67). The production signing certificate matched, the first-install timestamp was preserved, and the installed APK matched the archived SHA-256. Phone use was limited to installing and verifying the package. Emulator and device UI tests were skipped at the owner's request, so rendering, touch interaction and gestures in this build remain unverified at runtime.
+
+## v1.0.36 (66) · Resources, sheets and local update
+
+The compact production-signed package is `app/build/verified/1.0.36/MSRITian-v1.0.36.apk`, SHA-256 `a7b4543ec78cb7e1cee0a85d84299f8b3875f4946d670ae2455399bf9269b2f8`. Debug and instrumentation outputs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Debug, instrumentation and release builds passed. All 198 JVM, 48 JavaScript and six packaging tests passed. Debug and release lint reported zero errors, with 52 and 47 warnings respectively.
+
+The temporary read-only Pixel 6 emulator ran Android API 37 in airplane mode. Synthetic tests verified the neutral header over vivid content in both themes, a real two-finger pinch, copying embedded PDF text, the image-only page response, legacy imported PDF reopening with its bookmark and original bytes, and clearing the Planner notice when navigating away. The Resources journey exercised both themes, software keyboard insets, the filter anchor, inline expansion, app-owned import removal after the Undo window and Academics taps and swipes. The first combined run reached all these assertions, then stopped at an invalid Back lookup in Settings. The separate Resources test passed at 160% system text size, in both themes. The Profile test at the same scale checked trailing Done in Marks target calculator, Lab batch and Local backup & restore, and replayed the Quick Tour. Both theme captures showed the translucent glass cue and legible actions. The temporary emulator was shut down.
+
+The Galaxy A52s on Android 14 accepted the in-place USB update from 1.0.35 (65) to 1.0.36 (66). The existing and candidate signing certificates matched, the first-install timestamp stayed the same, and the installed APK matched the archived SHA-256. The phone check covered installation only. Native text selection was tested on API 37. The PDF system-extension and external-reader paths on older Android versions were not device-tested.
+
+The implementation is in `app/src/main/java/dev/msritian/ui/` (`AcademicsScreen.kt`, `CollapsingHeader.kt`, `Components.kt`, `Dashboard.kt`, `GroupedSheet.kt`, `PaperArchive.kt`, `ResourceLibraryUi.kt`, `ResourceSaved.kt`, `ResourceSyllabus.kt`, `ResourcesSection.kt`, `SyllabusReader.kt`, `ReaderActions.kt`, `PlannerArchive.kt`, `ProfilePreferences.kt`, `Phase12ProfileFeatures.kt`, `QuickTour.kt`) and `app/src/main/java/dev/msritian/resources/` (`CourseIndex.kt`, `PaperArchive.kt`, `PapersStore.kt`, `PdfTextSelection.kt`, `ResourceContext.kt`, `ResourceLibrary.kt`, `SavedRemovals.kt`). Bundled syllabus metadata is in `assets/syllabus/courses.txt`, the Papers line icon is `res/drawable/ic_resource_papers.xml`, version metadata is in `app/build.gradle.kts`, and the updated UI tests are in `Phase3CoursesUiTest.kt` and `Phase6PlannerUiTest.kt`.
+
+## Dock glass and Credits & GPA colour follow-up · 27 December 2026
+
+The baseline dashboard test on a temporary read-only Pixel 6 emulator (API 37 ARM64) reproduced the fixed dock pixels while the synthetic Marks page scrolled. The updated dashboard passed in light and dark. The dock sampled scrolling content, the last course card cleared the dock and opened when tapped, and the Credits & GPA entry opened the calculator and returned to Marks. The separate `NavigationGlassTest` passed the blur and refraction pixel probes and selected-pill drag. Synthetic light and dark captures checked the restored card finish and live dock. Physical rendering and the pre-Android 13 fallback remain unverified.
+
+The course and calculator transition test captured only start and end positions during the first run and passed on the standalone rerun after release packaging finished. The temporary emulator was shut down after verification.
+
+The offline debug and unsigned release builds passed. All 198 JVM tests, 48 JavaScript tests and six packaging tests passed. Debug lint reported zero errors and 51 warnings. Release lint reported zero errors and 46 warnings. Local app outputs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+## v1.0.35 (65) · Local Resources update
+
+The compact ARM64 release built offline and passed package and production certificate verification. The local signed APK is `app/build/verified/1.0.35/MSRITian-v1.0.35.apk`. The build differs from the emulator-verified Resources build by release packaging and version metadata.
+
+The Galaxy A52s on Android 14 updated in place over USB from v1.0.34 (64) to v1.0.35 (65). Android reported the new version and the same first-install timestamp. This pass verified installation only.
+
+## Resources-first redesign · 27 December 2026
+
+The Resources entry point was exercised from the bottom-bar Academics tab on a temporary read-only Pixel 6 emulator, Android API 37 ARM64, with airplane mode enabled. The synthetic fixture covered profile-derived context, branch search and reset, Syllabus and cached Question papers opening locally, predictive Back through the activity dispatcher, recent-file resumption, and Saved removal with Undo. The Resources and legacy-PDF journeys passed at 160% system font scale. The device tests used fictional records and generated two-page PDFs.
+
+The migration check opened a version 1 import from both Recent files and Saved. Page 2, the existing favourite and bookmark, exam metadata and the original PDF bytes were retained. JVM checks covered version 2 imports with absent exam fields, concurrent duplicate imports, rejected inputs and preserving bookmarks when clearing recents.
+
+The shared header check exercised the Sync callback and expansion in both palettes using synthetic coloured stripes beneath a pinned header. The final frames showed a legible title through the collapse, with the theme surface covering the title and actions. The Resources frames confirmed that the Academics segment and dock labels fit at 160% and the branch selection checkmark was visible. The Planner hierarchy and reminder test passed in both palettes with its 160% font fixture. The final APK also passed Credits & GPA, course details and the grouped event sheet Back checks. The first Resources run exposed a test account fixture bound to the wrong database namespace. A later run exposed a race between reader dismissal and the next Back input. The corrected tests wait for the underlying toolbar and exercise the activity Back dispatcher.
+
+The offline debug and unsigned release builds passed. The JVM suite passed 198 tests, the JavaScript suite passed 48, and the packaging helper suite passed six. Debug lint reported zero errors and 51 warnings. Release lint reported zero errors and 46 warnings. Build outputs are `app/build/outputs/apk/debug/app-debug.apk`, `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`, and `app/build/outputs/apk/release/app-release-unsigned.apk`. The temporary emulator was shut down.
+
+The existing source catalogue covers EIE, ECE and CSE syllabus PDFs, with a department website link for other branches. Remote archive refresh, public PDF downloading and Google Drive handoff were not exercised. The system import picker, live portal, physical hardware, and complete device walkthrough of all screens were outside this run.
+
+## Grouped sheets · v1.0.34 (64)
+
+Debug, instrumentation and release builds passed. All 196 JVM, 48 JavaScript and six packaging tests passed. Debug and release lint each reported zero errors, with 47 and 42 warnings respectively. The signed APK passed certificate verification. The in-place USB installation returned success.
+
+Local production APK path is `app/build/verified/1.0.34/MSRITian-v1.0.34.apk`. Physical and emulator tests skipped at the user's request. Device use is limited to installation. The updated instrumentation sources cover the Planner menu and Save label, PDF privacy note and Profile and Settings capture policy. Runtime appearance, picker interaction, backup confirmation and Academics header alignment remain unverified.
+
+## Gaussian collapsing headers · 27 December 2026
+
+The feathered variant initially stopped after one marker with an Android `DeadObjectException`. No app frames appeared in that stack. The full retry passed both cases in 36.874 seconds. Compared synthetic Home, Academics and Planner captures in both palettes. The darker and lighter backdrops both fade at the lower edge. The release candidate path for the local update is `app/build/verified/1.0.33/MSRITian-v1.0.33.apk`.
+
+Built `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Updated both isolated debug packages in place on the Galaxy A52s (Android 14). Both `PhysicalHeaderTest` cases passed with `-e frames true` in 38.829 seconds. Checked all four headers in light and dark mode, including expanded and pinned controls. Profile kept its secure window. Android 11 and software rendering fallbacks were not exercised. All 196 JVM tests passed, release Kotlin compiled and debug lint returned 0 errors, 47 warnings and 2 hints.
+
+## Resources on Galaxy A52s · 27 December 2026
+
+**Physical follow-up.** The isolated debug runner passed `Phase3CoursesUiTest#physicalPdfExportToDownloads` with `-e physicalPdfExport true`. This opt-in test leaves a UUID-named synthetic PDF in Downloads. It verified the provider, filename, saved bytes and return to the reader. The first picker check stopped before Save. The passing check recognizes the Android primary button and verifies the visible location and filename.
+
+Both tests in `PhysicalHeaderTest` passed with `-e frames true`. A Home fixture and the dashboard with synthetic course, plan and exam data exercised light and dark headers. Checks included expanded and compact actions, re-expansion, intercepted Academics refresh, Planner Archive and reminder state, and Profile Settings. The test uses Compose scroll actions and checks reminder state through the model after the tap. Profile remained secure and was excluded from frame capture. These checks do not measure frame rate, send notifications or connect to the portal.
+
+**Initial run.** Six distinct device checks passed. Debug lint reported 0 errors, 47 warnings and 2 hints. The JVM suite passed 196 tests.
+
+`PublicSyllabusTest#publicQuestionPaper` fetched a public EIE archive entry, imported its PDF, reopened it from a fresh store and checked duplicate detection. `Phase3CoursesUiTest#savedPaperCanBeBookmarkedAndReopenedFromLibrary` used a synthetic two-page paper to verify favourites, bookmarking and reopening page 2. `PhysicalHeaderTest` checked the Home greeting, collapsed heading, Sync callback and re-expansion in both palettes. Its first run failed to locate a clickable Sync node. The rerun passed after allowing the test to use the labelled icon's clickable ancestor. Other dashboard headers and visual blur remain unchecked.
+
+Physical Android 14 (API 34), fresh debug package alongside production. The app and instrumentation APKs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Run only on an empty debug installation because the offline fixture resets syllabus preferences. Use the AndroidJUnitRunner class filter and `-e publicSyllabus true` for live public downloads.
+
+Passed `PublicSyllabusTest#publicEiePdf`, `Phase3CoursesUiTest#resourcesOpenOfflineWithoutPortalCourses` and `Phase3CoursesUiTest#publicSyllabusNavigationAndSearch`. The EIE syllabus opened on page 16, indexed search for “amplifier” reached page 20, direct navigation reached page 58 and the course list returned to page 20. Save and Share opened system UI and were cancelled. No file export, recipient selection or portal login was exercised.
+
+## Specialized portal CRNN OCR · 26–27 December 2026
+
+**JVM checks run.** `./gradlew --offline :app:testDebugUnitTest --tests dev.msritian.portal.PortalCrnnProcessorTest :app:assembleDebug :app:assembleDebugAndroidTest` passed `5/5` tests (`0` failed, `0` skipped) in `PortalCrnnProcessorTest`, using the Android Studio JDK and `ANDROID_HOME` from the local Android SDK. The full `:app:testDebugUnitTest` suite and `:app:compileReleaseKotlin` then passed `196/196` JVM tests across `42` classes (`0` failed, `0` errors, `0` skipped) and compiled release Kotlin. Coverage includes the 37-class CRNN charset (`A-Z0-9` plus blank), fixed `[1, 1, 64, 224]` input padding/truncation, CRNN CTC decoding including the five previously unseen characters, confidence bounds, invalid output shapes, the CRNN-only `>= 0.98` decision policy, base64/MIME/magic validation, crop geometry, alpha flattening, and contrast normalization. The packaged debug APK contains only `assets/ocr/portal_crnn_int8.onnx` (plus `assets/licenses/Inter.txt`); the two DdddOCR models and their license are absent.
+
+**Offline model evaluation (separate local workspace).** The private 112-crop dataset stayed outside git. Five-fold out-of-fold fine-tuning reached `111/112` exact with one substitution error and zero abstentions; the final model scored `112/112` in sample. The INT8 ONNX export matched FP32 on those 112 crops with `99.952%` argmax agreement and maximum logit difference `0.2928` (`~4.8 ms/image` CPU at two threads in the Python ORT baseline). Held-out synthetic tests scored `199/200` on a mixed 31/36-character set and `198/200` on a full-36 set. The deployed CRNN-only `0.98` policy scored `109` exact, `1` wrong and `2` abstained on the out-of-fold predictions; re-running it with the final model trained on all 112 crops (in-sample, not an independent estimate) scored `111` exact, `0` wrong and `1` abstained. These are offline Python ORT results, not Android execution evidence.
+
+**Offline emulator instrumentation.** `./gradlew --offline :app:assembleDebug :app:assembleDebugAndroidTest` succeeded. On a temporary read-only `Pixel_6` API 37 ARM64 emulator in airplane mode, `./gradlew --offline :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.msritian.portal.PortalSecurityCodeRecognizerTest` passed `2/2` tests (`0` failed, `0` errors, `0` skipped; `7.625s` total, `0.513s` test time) after the CRNN-only cleanup. It verified manifest telemetry-provider stripping with `ACCESS_NETWORK_STATE` retention, and real on-device ONNX Runtime inference with only the bundled CRNN asset on the synthetic fixtures (`portal_png_alpha.png` → `NTFJE`, `portal_jpeg.jpg` → `A5W5D`, `portal_faint.png` → `D64JA`) plus blank and invalid-input abstention. Airplane mode was restored and the emulator was shut down afterward.
+
+**Fresh real-sample check · 27 December 2026.** `14` fresh real portal full-frame PNGs in a private local folder (no duplicate hashes with the 112 training crops, labels kept in memory only) were evaluated with the offline Python ORT replica of the then-deployed CRNN + DdddOCR policy: `12` exact, `2` wrong, `0` abstained (all 14 accepted). The CRNN-only policy would have accepted the same 14 with the same `12` exact / `2` wrong result because both wrong readings exceeded `0.98`. FP32 and INT8 models agreed on all 14; both errors were single-character substitutions with high CRNN confidence and both DdddOCR crop models also agreed with the wrong reading. One error involved one of the five characters absent from the original 112 training crops (`0/1/I/O/Q`). File names/prediction strings were not printed or committed. This is a small non-independent timing sample collected after model freeze; live portal outcomes remain unverified and auto-submit risk is not cleared.
+
+**Native portal-size check · 27 December 2026.** `100` manually saved native `160×56` JPEG portal images in a private local folder (unique content hashes, no duplicate hashes with the 112 training crops, labels kept in memory only) were evaluated with the offline Python ORT replica of the deployed CRNN-only policy: `100` exact / `0` wrong / `0` abstained, with primary confidence minimum `0.9805`, median `0.9934` and maximum `0.9999`; no contrast retry was needed. The former hybrid policy scored `99` exact / `0` wrong / `1` abstained before it was removed. All 100 labels were distinct and used the same 31-character alphabet seen in the training set; the user reports that portal CAPTCHAs do not use `0/1/I/O/Q`, so this is the effective alphabet. File names/prediction strings were not printed or committed. Live portal outcomes remain unverified.
+
+**Second native portal-size check · 27 December 2026.** `100` more fresh native `160×56` JPEG images in a private local folder (unique hashes, no overlap with the first native batch or the 112 training crops, labels kept in memory only) were evaluated with the offline Python ORT replica. One initially flagged filename label was corrected by the user; on the corrected labels the deployed CRNN-only policy scored `99` exact / `1` wrong / `0` abstained (remaining error confidence `0.9935`, an image the user reports has an ambiguous first-character pair; primary confidence minimum `0.9842`, no contrast retry needed) and FP32 scored `99` exact with `100/100` INT8 agreement. The former hybrid policy scored `98` exact / `0` wrong / `2` abstained (contrast fallback on `8`, DdddOCR consensus abstaining on `7`) before it was removed. Combined over both native batches (`200` images): deployed CRNN-only `199` exact / `1` wrong / `0` abstained; former hybrid `197` exact / `0` wrong / `3` abstained. File names/prediction strings were not printed or committed.
+
+**Native-format fine-tune check · 27 December 2026.** A five-fold fine-tune on the corrected 200 native images with native augmentation and synthetic `160×56` JPEG (quality 80, 4:2:0) scored `199/200` out-of-fold with the same remaining error as the existing model; a fixed `300`-sample native-format synthetic set scored `300/300` for both old and new folds. Confidence did not clearly improve (minimum correct confidence `0.9705` vs `0.9799`, median `0.9949` vs `0.9939`). Because there was no clear improvement, the bundled model was unchanged; the deployment policy was later simplified separately to CRNN-only.
+
+**Skipped / remaining checks.** Debug/release lint, release signing/packaging, the rest of the connected instrumentation suite and physical-device/live-portal checks were not run. Live `parents.msrit.edu` sign-in and CAPTCHA handling remain unverified. Packaged OCR assets now contain only `portal_crnn_int8.onnx` (`1,066,035` bytes); removing `common_old.onnx` and `common_int8.onnx` drops `27,208,566` bytes of bundled models (plus the `DdddOCR.txt` license).
+
+## Resources phases 3 and 4 · 26 December 2026
+
+Passed 197 JVM, 48 JavaScript and six packaging tests. Debug and instrumentation APKs assembled. Release Kotlin compiled. Debug lint returned zero errors, 47 warnings and two hints. Release lint returned zero errors, 42 warnings and two hints. Debug APK at `app/build/outputs/apk/debug/app-debug.apk`.
+
+Synthetic JVM cases include listing parsing and filtering, allowed redirects, duplicate imports across stores, interrupted or rejected imports, offline reopening, deletion, recents, bookmark retention and changed editions. The host also checked four real public archive listings and one Drive download as described in FEASIBILITY.md. These checks do not establish Android runtime behavior.
+
+No emulator or physical device checks for these phases, by request. On a phone, verify archive loading and Drive fallback, import and reopen offline, share and export, duplicate detection, a final-page bookmark, page resumption after restart, clearing recents while keeping favourites, removal, rotation and narrow-screen toolbar layout. Check both text and scanned papers. Text search for unindexed PDFs depends on Android 15+ and embedded text.
+
+## Dashboard surfaces and collapsing headers · 26 December 2026
+
+Debug and instrumentation APKs assembled and release Kotlin compiled. All 182 JVM, 48 JavaScript and six packaging tests passed. JVM coverage includes exact palette values, overlay and track roles, card borders, Material colour mappings and scroll fraction clamping. Debug lint reported 0 errors, 47 warnings, 2 hints. Release lint reported 0 errors, 42 warnings, 2 hints. Local output at `app/build/outputs/apk/debug/app-debug.apk`.
+
+No emulator or physical device tests for this change, per request. Header animation, actual button interaction, pull-to-refresh and blur rendering remain visually unverified.
+
+## Resources phase 2 · local debug
+
+Debug and instrumentation builds passed, 180 JVM tests passed, debug lint reported zero errors, 47 warnings and two hints. APK at `app/build/outputs/apk/debug/app-debug.apk`.
+
+Temporary Pixel 6 emulator passed the synthetic offline reader test and the opt-in `publicSyllabusNavigationAndSearch` test with `-e publicSyllabus true`. The live EIE year-two PDF opened at page 16 for 25EI31. Searching amplifier reached page 20, manual navigation reached 58 and selecting 25EI32 returned to 20. Both Android pickers opened and returned. An earlier run with `-e saveOnDisposableEmulator true` wrote a Downloads copy matching the source SHA-256 but timed out after the share sheet. The corrected test uses a single Back for sharing. No recipient selected. Actual pinch gestures, older Android versions, physical phones, other departments' reader flows and release builds remain unverified.
+
+## Resources phase 1 · local debug
+
+Passed 177 JVM tests, 48 JavaScript tests and six packaging tests. Debug app and instrumentation assembled. Debug lint had zero errors, 50 warnings and two hints. APK at `app/build/outputs/apk/debug/app-debug.apk`.
+
+Temporary read-only Pixel 6 emulator, two passing checks. `Phase3CoursesUiTest#resourcesOpenOfflineWithoutPortalCourses` used a synthetic saved PDF with no course records, switched departments, opened and zoomed twice, then removed the file. `PublicSyllabusTest` (opt in with instrumentation argument `-e publicSyllabus true`) downloaded the official EIE year-two PDF and reopened it with multiple pages. No portal login. Link recovery tested with synthetic JVM markup only. Other PDFs, external viewer handoff, physical hardware and release build unverified.
+
+## 1.0.32 (62) · Background sync phone upgrade
+
+Release build and JVM tests passed after the version increment. Production signature verified for `app/build/verified/1.0.32/MSRITian-v1.0.32.apk`.
+
+## Local background sync and update controls
+
+Passed 175 JVM, 48 JavaScript, six packaging and eight distinct offline emulator tests. On the temporary Pixel 6 emulator, PortalDashboardTest covered Home completion, notification cancellation and failure-screen privacy. AppUpdateTest covered all five updater cases including retention of partial bytes after notification Pause. Debug and release lint had zero errors. Unsigned local output at `app/build/outputs/apk/release/app-release-unsigned.apk`. No physical install, live account or live download test.
+
+## 1.0.31 (61) · Local sync upgrade
+
+Production signature verified for `app/build/verified/1.0.31/MSRITian-v1.0.31.apk`. Release build and JVM tests passed after the version increment. The sync checks below preceded the version increment.
+
+## Local sync reliability checks
+
+Passed 173 JVM, 48 JavaScript and six packaging tests. The paired synthetic one-course fixture made seven requests without cache reuse and two with all three sections fresh. Late cache messages for a different read were ignored. Network loss stopped optional traffic while preserving courses. Redirects and rate limits stopped the read. These are fixture results. Live latency and the participant's earlier portal warning remain unverified.
+
+Passed 18 airplane-mode tests on a temporary read-only Pixel 6 emulator. Coverage included PortalImportTest, AcademicRepositoryTest and three PortalDashboardTest cases for safe error copying, dashboard navigation and offline reopening, and semester, identity and roster handling. The cooldown storage test exercised account isolation and expiry. Synthetic sessions do not exercise live portal throttling.
+
+Debug and release lint reported zero errors, 45 and 40 warnings respectively and two hints each. Debug, instrumentation and unsigned release packages built and passed package verification. Local unsigned output at `app/build/outputs/apk/release/app-release-unsigned.apk`. No new phone install or distribution.
+
+## 1.0.30 (60) · Local phone upgrade
+
+Production APK path `app/build/verified/1.0.30/MSRITian-v1.0.30.apk`. Includes the attendance changes below.
+
+Passed 170 JVM tests, 47 JavaScript tests and six host packaging tests. On an isolated API 37 ARM64 emulator all 18 tests across AppUpdateTest, PortalImportTest and AcademicRepositoryTest passed. A synthetic complete file with an incorrect digest was rejected and removed by the service. The tests cover archive identity, upgrade version and signer checks, FileProvider isolation, exact range handling, restarting on a full response, short writes, size bounds and corruption of a saved prefix. No live GitHub update, visual notification check, process kill or actual interrupted mobile transfer was exercised.
+
+## Attendance reliability · initial local development
+
+The local debug APK is `app/build/outputs/apk/debug/app-debug.apk`. This initial build used version 1.0.29 (59). The packaged extension version is 2.28.
+
+Passed 168 JVM tests, 47 JavaScript tests and six host packaging tests. The generated test shuffles 2,000 synthetic sets of repeated intervals. On the API 37 ARM64 emulator, AcademicRepositoryTest and PortalImportTest passed all 14 tests including migration, replay, offline reopen, corrections, verified removal, stale component handling and rejection of inconsistent counts. Two synthetic GeckoView dashboard tests passed in the same 16-test run. They checked repeated units with a zero Absent badge, identity failures, semester confirmation, roster isolation, cancellation, offline reopening and five-day rollover. The test claims the later foreground window to simulate a prior offline attempt. No production schedule was changed.
+
+Debug and release lint passed. The unsigned compact build at `app/build/outputs/apk/release/app-release-unsigned.apk` passed packaging verification. Both scripts and the release extension manifest matched the checkout byte for byte. No signed update was produced.
+
+A local Node comparison against abcbc76 used in-memory table objects, 10 warm-ups and 40 alternating timed samples per version. For 10 courses of 100 rows the median moved from 2.84 to 3.04 ms. At 24 courses of 400 rows it moved from 26.57 to 27.62 ms. This excludes HTML decoding, network, Android and Room. The bridge tests check fetch counts, concurrency and pacing. No live portal or physical phone measurements.
+
 ## 1.0.29 (59)
 
 Production APK path `app/build/verified/1.0.29/MSRITian-v1.0.29.apk`.

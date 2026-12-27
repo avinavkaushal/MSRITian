@@ -2,6 +2,7 @@ package dev.msritian.ui
 
 import dev.msritian.portal.configure
 import android.app.Application
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.animation.ValueAnimator
 import android.view.inspector.WindowInspector
 import androidx.activity.BackEventCompat
@@ -16,13 +17,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.msritian.data.demoBatch
+import dev.msritian.data.monthGridWeeks
 import dev.msritian.data.partitionAttendance
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,14 +49,33 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import android.content.ContextWrapper
 import android.content.Intent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.OpenableColumns
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.core.app.ActivityOptionsCompat
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import dev.msritian.BuildConfig
 import dev.msritian.MainActivity
 import dev.msritian.R
+import dev.msritian.credits.CreditsGpaStore
 import dev.msritian.data.AcademicBatch
 import dev.msritian.data.Assessment
 import dev.msritian.data.AttendanceSlot
@@ -58,16 +85,39 @@ import dev.msritian.data.CourseType
 import dev.msritian.data.Profile
 import dev.msritian.data.Publication
 import dev.msritian.data.courseKey
+import dev.msritian.portal.ExamHistory
+import dev.msritian.portal.ExamPeriod
+import dev.msritian.portal.FailedSync
+import dev.msritian.portal.PillStage
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
+import dev.msritian.portal.RefreshHandle
+import dev.msritian.resources.ArchiveCache
+import dev.msritian.resources.ArchivePaper
+import dev.msritian.resources.Department
+import dev.msritian.resources.PaperDetails
+import dev.msritian.resources.PaperImport
+import dev.msritian.resources.PaperType
+import dev.msritian.resources.PapersStore
+import dev.msritian.resources.ResourceLibrary
+import dev.msritian.resources.Syllabus
+import dev.msritian.resources.remove
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -75,17 +125,123 @@ class Phase3CoursesUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
 
-    private fun findNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> {
-        val root = runner.uiAutomation.rootInActiveWindow ?: return emptyList()
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun homeCalendarCollapseMovesTimetableToExactWeekHeight() {
+        val db = "test-calendar-collapse.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline calendar animation fixture") }
+        val activity = launch() as MainActivity
+        val slot = mutableStateOf(LocalDate.of(2027, 2, 1))
+        val night = mutableStateOf(false)
+        val profile = Profile("fixture-calendar", "Calendar Example", 4)
+        val decor = activity.window.decorView
+        fun taggedNode(tag: String): SemanticsNode? {
+            fun find(node: SemanticsNode): SemanticsNode? {
+                if (node.config.getOrNull(SemanticsProperties.TestTag) == tag) return node
+                return node.children.firstNotNullOfOrNull(::find)
+            }
+            return composeRoot(decor)?.semanticsOwner?.unmergedRootSemanticsNode?.let(::find)
+        }
+        fun timetableTop(): Float? {
+            return taggedNode("home_timetable_card")?.positionInRoot?.y
+        }
+        fun currentTop(): Float {
+            var top: Float? = null
+            runner.runOnMainSync { top = timetableTop() }
+            return checkNotNull(top)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33 && InstrumentationRegistry.getArguments().getString("calendarSlow") == "true") {
+                assertEquals(5f, ValueAnimator.getDurationScale(), 0f)
+            }
+            runner.runOnMainSync {
+                activity.setContent {
+                    key(slot.value, night.value) {
+                        DashboardTheme(night.value) {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                                HomeScreen(DashboardState(profile = profile), busy = false, error = null, today = slot.value,
+                                    onSyncClick = {}, onEditClass = {}, attendanceTarget = 85, labBatch = null,
+                                    onOpenBelowTargetCourses = {})
+                            }
+                        }
+                    }
+                }
+            }
+            val months = listOf(YearMonth.of(2027, 2), YearMonth.of(2027, 3), YearMonth.of(2027, 5))
+            for (dark in listOf(false, true)) for ((index, month) in months.withIndex()) {
+                assertEquals(index + 4, monthGridWeeks(month).size)
+                for (date in listOf(month.atDay(1), month.atEndOfMonth())) {
+                    runner.runOnMainSync { night.value = dark; slot.value = date }
+                    awaitLabel("Month")
+                    val deadline = SystemClock.elapsedRealtime() + 5000
+                    var daySelected = false
+                    while (!daySelected && SystemClock.elapsedRealtime() < deadline) {
+                        runner.runOnMainSync {
+                            daySelected = taggedNode("week_day_$date")?.config?.getOrNull(SemanticsProperties.Selected) == true
+                        }
+                        if (!daySelected) SystemClock.sleep(50)
+                    }
+                    check(daySelected) { "The fixture week did not select $date" }
+                    val weekTop = currentTop()
+                    click("Month")
+                    awaitLabel("Previous month")
+                    runner.uiAutomation.waitForIdle(350, 5000)
+                    SystemClock.sleep(1650)
+                    val monthTop = currentTop()
+                    check(monthTop > weekTop) { "Month view did not expand for $date" }
+                    val positions = mutableListOf(monthTop)
+                    val listener = ViewTreeObserver.OnPreDrawListener {
+                        decor.post { timetableTop()?.let(positions::add) }
+                        true
+                    }
+                    runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(listener) }
+                    try {
+                        click("Week")
+                        SystemClock.sleep(1800)
+                    } finally {
+                        runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(listener) }
+                    }
+                    assertEquals("Timetable final top for $dark $date", weekTop, currentTop(), 1f)
+                    val samples = positions.toList()
+                    check(samples.distinct().size >= 5 && samples.zipWithNext().none { (a, b) -> b > a + 1f }) {
+                        "Uneven or reversed calendar collapse for $dark $date: $samples"
+                    }
+                    val late = samples.dropWhile { it > weekTop + (monthTop - weekTop) * .13f }
+                    val maxTailStep = with(app.resources.displayMetrics) { 5f * density }
+                    check(late.isNotEmpty() && late.zipWithNext().all { (a, b) -> a - b <= maxTailStep }) {
+                        "Late calendar height jump for $dark $date: $late"
+                    }
+                    if (InstrumentationRegistry.getArguments().getString("frames") == "true") {
+                        val directory = File(app.cacheDir, "resource-ui-frames").apply { mkdirs() }
+                        File(directory, "calendar-${if (dark) "dark" else "light"}-$date.csv")
+                            .writeText("frame,timetable_top_px\n" + samples.mapIndexed { n, top -> "$n,$top" }.joinToString("\n"))
+                    }
+                }
+            }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    private fun findNodes(predicate: (AccessibilityNodeInfo) -> Boolean): List<AccessibilityNodeInfo> =
+        runner.uiAutomation.rootInActiveWindow?.let { root ->
+            findNodes(root) { it.packageName == app.packageName && predicate(it) }
+        }.orEmpty()
+
+    private fun findNodes(
+        root: AccessibilityNodeInfo,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ): List<AccessibilityNodeInfo> {
         val result = mutableListOf<AccessibilityNodeInfo>()
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
         while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
             for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
-            if (node.packageName == app.packageName && predicate(node)) {
-                result += node
-            }
+            if (predicate(node)) result += node
         }
         return result
     }
@@ -437,7 +593,7 @@ class Phase3CoursesUiTest {
 
         var activity = launch()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("Attendance by subject")
             assertNoLabel("Swipe across subjects · Tap a bar for details")
@@ -618,7 +774,7 @@ class Phase3CoursesUiTest {
             runner.waitForIdleSync()
             DashboardModel.closeSharedDatabase()
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("Synthetic Data Structures")
 
@@ -744,6 +900,1052 @@ class Phase3CoursesUiTest {
     }
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun publicSyllabusNavigationAndSearch() {
+        org.junit.Assume.assumeTrue(InstrumentationRegistry.getArguments().getString("publicSyllabus") == "true")
+        val db = "test-syllabus-navigation.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("No portal") }
+        val activity = launch() as MainActivity
+        val file = java.io.File(app.filesDir, "syllabus/EIE-2-2025.pdf")
+        val existed = file.exists()
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    DashboardTheme(false) {
+                        Row(Modifier.padding(top = 48.dp)) { CourseSyllabusAction("25EI31", 3) }
+                    }
+                }
+            }
+            click("View syllabus")
+            awaitLabel("Page 16 / 98")
+            awaitLabel("Page 16")
+            click("Search PDF")
+            setEditableField(0, "amplifier")
+            awaitLabel("Page 20 / 98")
+            awaitLabel("Page 20")
+            click("Close search")
+            click("PDF actions")
+            click("Go to page")
+            setEditableField(0, "58")
+            click("Go")
+            awaitLabel("Page 58 / 98")
+            click("Page navigation")
+            click("Contents")
+            setEditableField(0, "25EI32")
+            click("ANALOG ELECTRONIC CIRCUITS")
+            awaitLabel("Page 20 / 98")
+            for (label in listOf("Save to phone", "Share PDF")) {
+                click(label)
+                val deadline = SystemClock.elapsedRealtime() + 12000
+                while (true) {
+                    val owner = runner.uiAutomation.rootInActiveWindow?.packageName?.toString()
+                    if (owner != null && owner != app.packageName && owner != "com.android.systemui") break
+                    check(SystemClock.elapsedRealtime() < deadline) { "No system dialog for $label" }
+                    SystemClock.sleep(150)
+                }
+                runner.uiAutomation.waitForIdle(500, 5000)
+                if (label == "Save to phone" &&
+                    InstrumentationRegistry.getArguments().getString("saveOnDisposableEmulator") == "true") {
+                    val root = checkNotNull(runner.uiAutomation.rootInActiveWindow)
+                    check(root.packageName.toString().endsWith("documentsui"))
+                    val save = root.findAccessibilityNodeInfosByText("Save").first {
+                        it.isClickable && it.text?.toString().equals("Save", ignoreCase = true)
+                    }
+                    check(save.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                } else {
+                    runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                    if (label == "Save to phone") {
+                        runner.uiAutomation.waitForIdle(750, 5000)
+                        if (runner.uiAutomation.rootInActiveWindow?.packageName.toString().endsWith("documentsui")) {
+                            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                        }
+                    }
+                }
+                awaitLabel("Page 20 / 98")
+            }
+            click("Back")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            if (!existed) file.delete()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun resourcesOpenOfflineWithoutPortalCourses() {
+        val db = "test-resources.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        val store = PortalAccountStore(app)
+        val file = File(app.filesDir, "syllabus/EIE-2-2025.pdf")
+        val archive = ArchivePaper("synthetic2026x", "Synthetic Circuits", "TEST301", listOf(3),
+            "Jan–Mar 2026", "SEE", "circuits.pdf")
+        val paper = File(app.filesDir, "syllabus/${archive.key}.pdf")
+        val outsideCopy = File.createTempFile("resource-original-", ".pdf", app.cacheDir)
+        val imports = PapersStore(app.filesDir)
+        var imported: dev.msritian.resources.SavedPaper? = null
+        val cacheDir = File(app.filesDir, "resource-archive")
+        val cache = ArchiveCache(cacheDir)
+        var activity: MainActivity? = null
+        try {
+            val account = store.configure("RESOURCEFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-3", "Synthetic Learner", 3, branch = "EIE")
+            runBlocking {
+                DashboardModel.sharedDatabase(app).academicDao().upsertProfile(profile)
+                DashboardModel.selectActiveProfile(app, profile.id)
+                cache.write("eie", 2, listOf(archive))
+            }
+            writeSyntheticResource(file)
+            writeSyntheticResource(paper)
+            writeSyntheticResource(outsideCopy, textSize = 24f)
+            val savedImport = runBlocking {
+                (imports.add(PaperDetails.imported("Synthetic reference"), open = outsideCopy::inputStream)
+                    as PaperImport.Added).paper
+            }
+            imported = savedImport
+            val library = ResourceLibrary(app)
+            library.open(savedImport.key, "Synthetic reference", "", 2, 2)
+            library.setBookmark(savedImport.key, 1, true)
+            val beforeRemoval = checkNotNull(library.snapshot().documents[savedImport.key])
+            val screen = launch() as MainActivity
+            activity = screen
+            val model = ViewModelProvider(screen)[DashboardModel::class.java]
+            for (appearance in listOf(Appearance.LIGHT, Appearance.DARK)) {
+                runner.runOnMainSync { model.chooseAppearance(appearance) }
+                runBlocking { withTimeout(5000) { model.state.first { it.appearance == appearance } } }
+                if (appearance == Appearance.LIGHT) {
+                    click("Academics")
+                    click("Marks")
+                    click("Resources")
+                }
+                awaitLabel("EIE · Year 2 · Sem 3")
+                val theme = appearance.name.lowercase(Locale.ROOT)
+                captureResourceFrame("$theme-home")
+                click("Change branch and semester")
+                click("Branch")
+                awaitLabel("My branch")
+                val ownBranch = awaitNode("own branch in full list") {
+                    it.text?.toString() == "Electronics & Instrumentation Engineering" &&
+                        it.parent?.childrenContain("EIE") == true
+                }
+                check(bounds(ownBranch).top > bounds(awaitNode("pinned branch shortcut") {
+                    it.text?.toString() == "My branch"
+                }).top)
+                captureResourceFrame("$theme-branches")
+                setEditableField(0, "Computer Science")
+                click("Computer Science & Engineering")
+                awaitLabel("CSE")
+                click("Reset to my profile")
+                click("Done")
+                click("Syllabus")
+                awaitLabel("Semesters 3 & 4")
+                captureResourceFrame("$theme-syllabus")
+                verifyResourceKeyboard(screen, "Search courses", "25EI32", "Analog Electronic Circuits", theme)
+                click("Scheme & syllabus")
+                awaitLabel("Page 1 / 2")
+                click("Back")
+                awaitLabel("Semesters 3 & 4")
+                click("Back")
+                awaitLabel("Change branch and semester")
+                click("Question papers")
+                awaitLabel("Synthetic Circuits")
+                captureResourceFrame("$theme-papers")
+                verifyResourceKeyboard(screen, "Search question papers", "circuits", "Synthetic Circuits", theme)
+                val type = bounds(awaitNode("Exam type chip") { it.text?.toString() == "Exam type" }.parent)
+                click("Exam type")
+                val menu = bounds(awaitNode("All exam types") { it.text?.toString() == "All exam types" })
+                check(menu.left >= type.left - 24 && menu.top >= type.bottom - 4) { "Exam menu $menu, chip $type" }
+                captureResourceFrame("$theme-exam-menu")
+                pressAt(menu.exactCenterX(), menu.exactCenterY())
+                val subject = awaitNode("paper subject") { it.text?.toString() == "Synthetic Circuits" }
+                val subjectRow = bounds(generateSequence(subject) { it.parent }.first { it.isClickable })
+                pressAt(subjectRow.right - 18f, subjectRow.exactCenterY())
+                assertNoLabel("Jan–Mar 2026 · SEE")
+                pressAt(subjectRow.right - 18f, subjectRow.exactCenterY())
+                awaitLabel("Jan–Mar 2026 · SEE")
+                click("Add Synthetic Circuits Jan–Mar 2026 · SEE to Favourites")
+                val entry = bounds(awaitNode("question paper date") { it.text?.toString()?.startsWith("Jan–Mar 2026") == true })
+                pressAt(entry.exactCenterX(), entry.exactCenterY())
+                awaitLabel("Page 1 / 2")
+                click("Back")
+                awaitLabel("Refresh question papers")
+                if (Build.VERSION.SDK_INT >= 34) previewBack(screen.onBackPressedDispatcher)
+                runner.runOnMainSync { screen.onBackPressedDispatcher.onBackPressed() }
+                awaitLabel("Recent files")
+                click("Favourites")
+                awaitLabel("Import PDF")
+                captureResourceFrame("$theme-saved")
+                awaitLabel("Synthetic reference")
+                if (appearance == Appearance.DARK) {
+                    val reference = awaitNode("Synthetic reference import") { node ->
+                        node.actionList.any { it.label?.toString() == "Remove from Favourites" } &&
+                            node.childrenContain("Synthetic reference")
+                    }
+                    val row = bounds(reference)
+                    pressAt(row.exactCenterX(), row.exactCenterY(), 720L)
+                    awaitLabel("1 selected")
+                    click("Select all")
+                    awaitLabel("2 selected")
+                    click("Delete all")
+                    awaitLabel("Remove 2 from Favourites?")
+                    click("Delete")
+                    awaitLabel("Undo")
+                    assertNoLabel("Synthetic reference")
+                    check(imports.file(savedImport).readBytes().contentEquals(outsideCopy.readBytes()))
+                    click("Undo")
+                    awaitLabel("Synthetic reference")
+                    check(library.snapshot().documents[savedImport.key] == beforeRemoval)
+                    check(imports.file(savedImport).readBytes().contentEquals(outsideCopy.readBytes()))
+                    val action = awaitNode("imported row remove") { node ->
+                        node.actionList.any { it.label?.toString() == "Remove from Favourites" } &&
+                            node.childrenContain("Synthetic reference")
+                    }
+                    check(action.performAction(action.actionList.first { it.label?.toString() == "Remove from Favourites" }.id))
+                    awaitLabel("Remove imported PDF?")
+                    click("Remove")
+                    awaitLabel("Undo")
+                    click("Back")
+                    runBlocking {
+                        withTimeout(15_000L) {
+                            dev.msritian.resources.SavedRemovals.get(app).state.first { savedImport.key in it.deletedImports }
+                        }
+                    }
+                    check(runBlocking { imports.list() }.none { it.key == savedImport.key })
+                    check(library.snapshot().documents[savedImport.key] == null)
+                    check(!imports.file(savedImport).exists() && outsideCopy.isFile)
+                    assertNoLabel("Synthetic reference")
+                    click("Favourites")
+                    assertNoLabel("Synthetic reference")
+                }
+                val removeId = awaitNode("Remove from Favourites action") { node ->
+                    node.actionList.any { it.label?.toString() == "Remove from Favourites" }
+                }.let { node ->
+                    node to node.actionList.single { it.label?.toString() == "Remove from Favourites" }.id
+                }
+                check(removeId.first.performAction(removeId.second))
+                click("Undo")
+                awaitLabel("Synthetic Circuits")
+                click("Back")
+                awaitLabel("Recent files")
+                ResourceLibrary(app).setFavourite(archive.key, false)
+            }
+            fun selectedSection(label: String) {
+                awaitNode("$label selected") { node ->
+                    node.text?.toString() == label && generateSequence(node) { it.parent }.any { it.isSelected }
+                }
+            }
+            fun swipeSection(left: Boolean) {
+                val display = app.resources.displayMetrics
+                val near = display.widthPixels / 5
+                val far = display.widthPixels - near
+                val y = display.heightPixels * 3 / 5
+                val (from, to) = if (left) far to near else near to far
+                runner.uiAutomation.executeShellCommand("input swipe $from $y $to $y 230").use {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                }
+            }
+            selectedSection("Resources")
+            swipeSection(false)
+            selectedSection("Marks")
+            swipeSection(false)
+            selectedSection("Attendance")
+            swipeSection(true)
+            selectedSection("Marks")
+            swipeSection(true)
+            selectedSection("Resources")
+            click("Attendance")
+            selectedSection("Attendance")
+            click("Resources")
+            selectedSection("Resources")
+
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            imported?.let { runBlocking { imports.remove(app, it) } }
+            outsideCopy.delete()
+            file.delete()
+            paper.delete()
+            File(cacheDir, "eie-2.json").delete()
+            ResourceLibrary(app).forget("EIE-2-2025")
+            ResourceLibrary(app).forget(archive.key)
+            store.forget()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun profileSheetsPlaceDoneOnTrailingEdgeAndReplayTour() {
+        val db = "test-profile-sheet-polish.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline Profile fixture") }
+        val store = PortalAccountStore(app)
+        var activity: MainActivity? = null
+        try {
+            val account = store.configure("PROFILEFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-3", "Synthetic Learner", 3, branch = "EIE")
+            runBlocking {
+                DashboardModel.sharedDatabase(app).academicDao().upsertProfile(profile)
+                DashboardModel.selectActiveProfile(app, profile.id)
+            }
+            val screen = launch() as MainActivity
+            activity = screen
+            val model = ViewModelProvider(screen)[DashboardModel::class.java]
+            for (theme in listOf(Appearance.LIGHT, Appearance.DARK)) {
+                runner.runOnMainSync { model.chooseAppearance(theme) }
+                runBlocking { withTimeout(5000) { model.state.first { it.appearance == theme } } }
+                click("Profile")
+                fun assertTrailingDone(title: String) {
+                    val heading = awaitNode(title) { it.text?.toString() == title && it.isHeading }
+                    val done = awaitNode("Done") { it.text?.toString() == "Done" }
+                    check(bounds(done).centerX() > bounds(heading).centerX())
+                    click("Done")
+                }
+                click("Marks calculator")
+                assertTrailingDone("Marks target calculator")
+                click("Lab batch")
+                assertTrailingDone("Lab batch")
+                click("Settings")
+                click("Local backup & restore")
+                assertTrailingDone("Local backup & restore")
+                click("Replay quick tour")
+                awaitLabel("Skip tour")
+                captureResourceFrame("tour-${theme.name.lowercase(Locale.ROOT)}")
+                click("Skip tour")
+            }
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            store.forget()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    private fun AccessibilityNodeInfo.childrenContain(label: String): Boolean =
+        text?.toString() == label || (0 until childCount).any { getChild(it)?.childrenContain(label) == true }
+
+    private fun bounds(node: AccessibilityNodeInfo): android.graphics.Rect =
+        android.graphics.Rect().also(node::getBoundsInScreen)
+
+    private fun pressAt(x: Float, y: Float, hold: Long = 35L) {
+        val start = SystemClock.uptimeMillis()
+        fun send(action: Int) {
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { check(runner.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN)
+        SystemClock.sleep(hold)
+        send(MotionEvent.ACTION_UP)
+    }
+
+    private fun verifyResourceKeyboard(
+        screen: MainActivity, label: String, query: String, result: String?, theme: String,
+    ) {
+        val editable = awaitNode(label) { it.isEditable }
+        val before = bounds(editable)
+        pressAt(before.exactCenterX(), before.exactCenterY())
+        val start = SystemClock.elapsedRealtime()
+        val ime = android.view.WindowInsets.Type.ime()
+        var keyboardTop = 0
+        while (SystemClock.elapsedRealtime() - start < 6000L) {
+            runner.runOnMainSync {
+                val decor = screen.window.decorView
+                val insets = decor.rootWindowInsets
+                if (insets?.isVisible(ime) == true) keyboardTop = decor.height - insets.getInsets(ime).bottom
+            }
+            if (keyboardTop > 0) break
+            SystemClock.sleep(100)
+        }
+        check(keyboardTop > 0) { "$label did not open the software keyboard" }
+        val focused = awaitNode("focused $label") { it.isEditable && it.isFocused }
+        val after = bounds(focused)
+        check(after.height() >= before.height() && after.bottom < keyboardTop) {
+            "Search was clipped after IME. Before $before, after $after, keyboard starts at $keyboardTop"
+        }
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)
+        }
+        check(focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+        result?.let(::awaitLabel)
+        assertNoLabel("Home")
+        captureResourceFrame("$theme-${label.replace(' ', '-')}-ime")
+        check(focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+        }))
+        runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        awaitLabel("Home")
+    }
+
+    @Test fun resourcePdfPinchAndSelectEmbeddedText() {
+        val db = "test-resource-pdf-gestures.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline PDF fixture") }
+        val file = File(app.filesDir, "syllabus/synthetic-reader.pdf")
+        var activity: MainActivity? = null
+        try {
+            writeSyntheticResource(file, textSize = 24f, scannedSecondPage = true)
+            val screen = launch() as MainActivity
+            activity = screen
+            val dark = InstrumentationRegistry.getArguments().getString("previewDark") == "true"
+            val theme = if (dark) "dark" else "light"
+            runner.runOnMainSync {
+                screen.setContent {
+                    DashboardTheme(dark) {
+                        ResourceReader(file, "synthetic-reader", "Synthetic reader", "Offline PDF", 1) {}
+                    }
+                }
+            }
+            val page = bounds(awaitNode("first PDF page") { it.contentDescription?.toString() == "Page 1" })
+            val unit = page.width() / 400f
+            if (dev.msritian.resources.supportsPdfTextSelection()) {
+                pressAt(page.left + 76f * unit, page.top + 73f * unit, 720L)
+                awaitLabel("Text selected")
+                captureResourceFrame("preview-$theme-selection")
+                click("Copy")
+                val clip = app.getSystemService(android.content.ClipboardManager::class.java)
+                var value: String? = null
+                runner.runOnMainSync { value = clip.primaryClip?.getItemAt(0)?.text?.toString() }
+                check(value?.contains("Synthetic", ignoreCase = true) == true) { "Unexpected copied value $value" }
+            }
+            pinchAt(page.exactCenterX(), page.top + page.height() * .36f, page.width() * .12f, page.width() * .30f)
+            awaitNode("zoom after a real pinch") {
+                val label = it.stateDescription?.toString().orEmpty()
+                label.startsWith("Zoom ") && (label.removePrefix("Zoom ").trimEnd('%').toIntOrNull() ?: 0) in 190..400
+            }
+            captureResourceFrame("preview-$theme-pinched")
+            click("PDF actions")
+            click("Fit page")
+            awaitNode("Zoom 100%") { it.stateDescription?.toString() == "Zoom 100%" }
+            runner.uiAutomation.waitForIdle(500, 5000)
+            val fittedPage = bounds(awaitNode("fitted PDF page") { it.contentDescription?.toString() == "Page 1" })
+            val tapX = fittedPage.exactCenterX()
+            val tapY = fittedPage.top + fittedPage.height() * .36f
+            pressAt(tapX, tapY)
+            SystemClock.sleep(350)
+            assertNoLabel("PDF actions")
+            captureResourceFrame("preview-$theme-chrome-hidden")
+            pressAt(tapX, tapY)
+            awaitLabel("PDF actions")
+            pressAt(tapX, tapY)
+            SystemClock.sleep(55)
+            pressAt(tapX, tapY)
+            awaitNode("Double-tap zoom") { it.stateDescription?.toString() == "Zoom 200%" }
+            pressAt(tapX, tapY)
+            SystemClock.sleep(55)
+            pressAt(tapX, tapY)
+            awaitNode("Double-tap fit") { it.stateDescription?.toString() == "Zoom 100%" }
+            if (Build.VERSION.SDK_INT >= 35) {
+                click("Search PDF")
+                setEditableField(0, "Synthetic")
+                awaitLabel("1 of 1 matching pages")
+                captureResourceFrame("preview-$theme-search")
+                click("Close search")
+                awaitLabel("Page 1 / 2")
+            }
+            click("Add to Favourites")
+            awaitLabel("Remove from Favourites")
+            check(ResourceLibrary(app).snapshot().documents["synthetic-reader"]?.favourite == true)
+            click("Remove from Favourites")
+            awaitLabel("Add to Favourites")
+            click("PDF actions")
+            awaitLabel("Dim pages")
+            captureResourceFrame("preview-$theme-menu")
+            click("Dim pages")
+            click("PDF actions")
+            awaitNode("remembered Dim pages state") { it.text?.toString() == "Dim pages" &&
+                generateSequence(it) { node -> node.parent }.any { node -> node.stateDescription?.toString() == "On" } }
+            click("Dim pages")
+            click("PDF actions")
+            click("Go to page")
+            setEditableField(0, "2")
+            runner.uiAutomation.waitForIdle(600, 5000)
+            val go = bounds(awaitNode("Go button") { it.text?.toString() == "Go" && it.isEnabled })
+            pressAt(go.exactCenterX(), go.exactCenterY())
+            try {
+                awaitLabel("Page 2 / 2")
+            } catch (failure: AssertionError) {
+                captureResourceFrame("preview-$theme-page-jump-failure")
+                throw failure
+            }
+            captureResourceFrame("preview-$theme-page-jump")
+            val scan = bounds(awaitNode("scanned PDF page") { it.contentDescription?.toString() == "Page 2" })
+            pressAt(scan.exactCenterX(), scan.top + 120f, 720L)
+            if (dev.msritian.resources.supportsPdfTextSelection()) awaitLabel("No selectable text on this page.")
+            else awaitLabel("Open with")
+            assertNoLabel("Copy")
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            file.delete()
+            app.getSharedPreferences("syllabus", 0).edit().remove("synthetic-reader").commit()
+            ResourceLibrary(app).forget("synthetic-reader")
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun indexedPdfNavigationAndReadingPosition() {
+        val db = "test-indexed-preview.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline indexed PDF fixture") }
+        val assets = runner.context.assets
+        val item = Syllabus(Department.EIE, 2, "synthetic", "")
+        val file = File(app.filesDir, "syllabus/${item.key}.pdf")
+        val prefs = app.getSharedPreferences("syllabus", 0)
+        val library = ResourceLibrary(app)
+        var activity: MainActivity? = null
+        try {
+            check(file.parentFile?.isDirectory == true || file.parentFile?.mkdirs() == true)
+            assets.open("syllabus/synthetic-preview.pdf").use { input ->
+                file.outputStream().use { input.copyTo(it) }
+            }
+            val screen = launch() as MainActivity
+            activity = screen
+            val fixtureContext = object : ContextWrapper(screen) {
+                override fun getAssets() = assets
+            }
+            for (dark in listOf(false, true)) {
+                prefs.edit().remove(item.key).commit()
+                library.forget(item.key)
+                val theme = if (dark) "dark" else "light"
+                runner.runOnMainSync {
+                    screen.setContent {
+                        key(dark) {
+                            DashboardTheme(dark) {
+                                CompositionLocalProvider(LocalContext provides fixtureContext) {
+                                    var reading by remember { mutableStateOf(true) }
+                                    if (reading) SyllabusReader(file, item, start = null) { reading = false }
+                                    else TextButton(onClick = { reading = true }) { Text("Reopen synthetic PDF") }
+                                }
+                            }
+                        }
+                    }
+                }
+                awaitLabel("Page 1 / 3")
+                val page = bounds(awaitNode("fixture page 1") { it.contentDescription?.toString() == "Page 1" })
+                val toolbar = bounds(awaitNode("PDF toolbar") { it.contentDescription?.toString() == "PDF actions" })
+                runner.uiAutomation.executeShellCommand(
+                    "input swipe ${page.centerX()} ${page.top + page.height() / 2} " +
+                        "${page.centerX()} ${page.top + page.height() / 4} 550",
+                ).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+                awaitNode("Page 1 under toolbar after scrolling") {
+                    it.contentDescription?.toString() == "Page 1" && bounds(it).top < toolbar.bottom &&
+                        bounds(it).bottom > toolbar.bottom
+                }
+                captureResourceFrame("preview-$theme-floating")
+                click("Page navigation")
+                awaitLabel("Contents")
+                captureResourceFrame("preview-$theme-thumbnails")
+                if (findNodes { it.isVisibleToUser && it.contentDescription?.toString() == "Expand navigation" }.isNotEmpty()) {
+                    click("Expand navigation")
+                    awaitLabel("Half-height navigation")
+                    captureResourceFrame("preview-$theme-thumbnails-full")
+                }
+                click("Contents")
+                awaitLabel("SYN303 · Page 3")
+                captureResourceFrame("preview-$theme-contents")
+                setEditableField(0, "SYN303")
+                assertNoLabel("Synthetic circuits")
+                val match = bounds(awaitNode("filtered course") { it.text?.toString() == "Synthetic sensors" })
+                pressAt(match.exactCenterX(), match.exactCenterY())
+                captureResourceFrame("preview-$theme-contents-jump")
+                awaitLabel("Page 3 / 3")
+                click("Bookmark page 3")
+                awaitLabel("Remove bookmark on page 3")
+                click("Page navigation")
+                click("Page 2")
+                awaitLabel("Page 2 / 3")
+                click("Page navigation")
+                click("Bookmarks")
+                captureResourceFrame("preview-$theme-bookmarks")
+                click("Page 3")
+                awaitLabel("Page 3 / 3")
+                click("Back")
+                click("Reopen synthetic PDF")
+                awaitLabel("Page 3 / 3")
+                click("PDF actions")
+                click("Document info")
+                awaitLabelContaining("3 pages")
+                click("Done")
+                click("Back")
+                awaitLabel("Reopen synthetic PDF")
+            }
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            prefs.edit().remove(item.key).commit()
+            library.forget(item.key)
+            file.delete()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun profileSettingsAndResourcesHomeInBothThemes() {
+        val db = "test-profile-preview.db"
+        val now = Instant.parse("2026-12-28T10:00:00Z")
+        val zone = ZoneId.of("Asia/Kolkata")
+        val lastSync = now.minusSeconds(86400)
+        PortalSyncEnvironment.configureTestEnvironment(db, Clock.fixed(lastSync, zone)) {
+            error("Offline dashboard fixture")
+        }
+        val store = PortalAccountStore(app)
+        var activity: MainActivity? = null
+        try {
+            val account = store.configure("UIFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-5", "MIRA EXAMPLE", 5, section = "A", branch = "EI")
+            val course = Course(courseKey(profile.id, "SYN501"), profile.id, "SYN501",
+                "Synthetic Systems", CourseType.THEORY, present = 8, absent = 2, conducted = 10)
+            runBlocking {
+                DashboardModel.sharedRepository(app).savePortalBatch(
+                    AcademicBatch(profile, listOf(CourseSnapshot(course, emptyList()))), lastSync.toEpochMilli(),
+                )
+            }
+            CreditsGpaStore.saveExamHistory(app, profile.id,
+                ExamHistory(8.67, listOf(ExamPeriod("Odd Dec 2026", 8.25, 8.67)), lastSync.toEpochMilli()))
+            val viewingClock = Clock.fixed(now, zone)
+            PortalSyncEnvironment.setTestClock(viewingClock)
+            // Keep the yesterday fixture offline when Dashboard sees a new foreground window.
+            runBlocking {
+                ForegroundSyncWindow.claim(PortalSyncEnvironment.preferences(app), account.id,
+                    ForegroundSyncWindow.current(viewingClock), viewingClock, lastSync.toEpochMilli())
+            }
+            val screen = launch() as MainActivity
+            activity = screen
+            val model = ViewModelProvider(screen)[DashboardModel::class.java]
+            val font = if (screen.resources.configuration.fontScale >= 1.5f) "-large" else ""
+            for (appearance in listOf(Appearance.LIGHT, Appearance.DARK)) {
+                runner.runOnMainSync { model.chooseAppearance(appearance) }
+                runBlocking { withTimeout(5000) { model.state.first { it.appearance == appearance } } }
+                val theme = appearance.name.lowercase(Locale.ROOT) + font
+                click("Profile")
+                awaitLabel("Mira Example")
+                awaitLabel("UIFIXTURE")
+                awaitLabel("EI · Semester 5 · Section A")
+                awaitLabelContaining("Synced yesterday,")
+                awaitLabel("GPA records hidden")
+                assertNoLabel("8.67")
+                assertNoLabel("Odd Dec 2026")
+                captureResourceFrame("polish-$theme-profile")
+                click("Show GPA records")
+                awaitLabel("8.67")
+                awaitLabel("Odd Dec 2026")
+                click("Hide GPA records")
+                awaitLabel("GPA records hidden")
+                assertNoLabel("8.67")
+                assertNoLabel("Check for updates")
+                awaitNode("enabled Sync again") {
+                    it.text?.toString() == "Sync again" && generateSequence(it) { node -> node.parent }
+                        .any { node -> node.isClickable && node.isEnabled }
+                }
+
+                click("Settings")
+                awaitNode("Settings heading") { it.text?.toString() == "Settings" && it.isHeading }
+                for (label in listOf("Appearance", "Notifications", "Academic alerts", "To-do notifications")) {
+                    awaitLabel(label)
+                }
+                assertNoLabel("Academics")
+                captureResourceFrame("polish-$theme-settings")
+                for (label in listOf("Data", "Home widget", "Local backup & restore", "Export PDF report",
+                    "Account", "Edit login", "About", "Replay quick tour", "Check for updates", "Send feedback",
+                    "Sign out")) {
+                    awaitLabel(label)
+                }
+                awaitLabelContaining("Build ")
+                captureResourceFrame("polish-$theme-settings-footer")
+                click("Sign out")
+                awaitLabel("Sign out?")
+                click("Cancel")
+                check(store.current()?.id == account.id)
+                click("Back to Profile")
+                awaitLabel("Mira Example")
+                captureResourceFrame("polish-$theme-dock-restored")
+                click("Settings")
+                val entryDeadline = SystemClock.elapsedRealtime() + 5000
+                var atTop = false
+                while (!atTop && SystemClock.elapsedRealtime() < entryDeadline) {
+                    if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                    atTop = findNodes { it.isVisibleToUser && it.isHeading && it.text?.toString() == "Settings" }.isNotEmpty()
+                    if (!atTop) SystemClock.sleep(100)
+                }
+                check(atTop) {
+                    "Fresh Settings entry retained the footer scroll position"
+                }
+                val dispatcher = screen.onBackPressedDispatcher
+                cancelBack(dispatcher)
+                awaitLabel("Academic alerts")
+                assertNoLabel("Sync again")
+                assertNoLabel("Academics")
+                previewBack(dispatcher)
+                runner.runOnMainSync { dispatcher.onBackPressed() }
+                awaitLabel("Sync again")
+                click("Settings")
+                val back = bounds(awaitNode("Back to Profile") { it.contentDescription?.toString() == "Back to Profile" })
+                runner.uiAutomation.waitForIdle(450, 5000)
+                pressAt(back.exactCenterX(), back.exactCenterY())
+                pressAt(back.exactCenterX(), back.exactCenterY())
+                val academics = bounds(awaitNode("Academics dock tab") { it.text?.toString() == "Academics" })
+                pressAt(academics.exactCenterX(), academics.exactCenterY())
+                awaitLabel("Attendance")
+                if (findNodes { it.isVisibleToUser && it.text?.toString() == "EIE · Year 3 · Sem 5" }.isEmpty()) {
+                    click("Resources")
+                }
+                awaitLabel("EIE · Year 3 · Sem 5")
+                awaitLabel("Syllabus")
+                awaitLabel("Question papers")
+                awaitLabel("Favourites")
+                captureResourceFrame("polish-$theme-resources")
+                click("Change branch and semester")
+                awaitLabel("Branch & semester")
+                captureResourceFrame("polish-$theme-context")
+                click("Done")
+                awaitLabel("EIE · Year 3 · Sem 5")
+            }
+            FailedSync.record(app, account.id)
+            click("Profile")
+            awaitNode("disabled Sync again during cooldown") {
+                it.text?.toString() == "Sync again" && generateSequence(it) { node -> node.parent }
+                    .any { node -> !node.isEnabled }
+            }
+            runner.runOnMainSync {
+                model.refresh.value = RefreshHandle().apply { stage = PillStage.FETCHING }
+            }
+            awaitNode("disabled Syncing indication") {
+                it.text?.toString() == "Syncing…" && generateSequence(it) { node -> node.parent }
+                    .any { node -> !node.isEnabled }
+            }
+            awaitLabel(app.getString(PillStage.FETCHING.label))
+            captureResourceFrame("polish-dark-sync-progress")
+            runner.runOnMainSync { model.refresh.value = null }
+            app.getSharedPreferences("failed_sync", 0).edit().remove(account.id).commit()
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            store.forget()
+            CreditsGpaStore.clearForTests(app)
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    private fun pinchAt(x: Float, y: Float, from: Float, to: Float) {
+        val start = SystemClock.uptimeMillis()
+        val ids = Array(2) { index -> MotionEvent.PointerProperties().apply {
+            id = index
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        } }
+        fun send(action: Int, count: Int, radius: Float) {
+            val coords = Array(count) { index -> MotionEvent.PointerCoords().apply {
+                this.x = x + if (index == 0) -radius else radius
+                this.y = y
+                pressure = 1f
+                size = .1f
+            } }
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, count,
+                ids.copyOfRange(0, count), coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            try { check(runner.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+        send(MotionEvent.ACTION_DOWN, 1, from)
+        send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, from)
+        repeat(10) { step ->
+            SystemClock.sleep(24L)
+            send(MotionEvent.ACTION_MOVE, 2, from + (to - from) * (step + 1) / 10)
+        }
+        send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, to)
+        send(MotionEvent.ACTION_UP, 1, to)
+    }
+
+    private fun captureResourceFrame(name: String) {
+        if (InstrumentationRegistry.getArguments().getString("frames") != "true") return
+        runner.uiAutomation.waitForIdle(400, 5000)
+        val bitmap = checkNotNull(runner.uiAutomation.takeScreenshot())
+        try {
+            val directory = File(app.cacheDir, "resource-ui-frames")
+            check(directory.isDirectory || directory.mkdirs())
+            File(directory, "$name.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun writeSyntheticResource(file: File, textSize: Float = 12f, scannedSecondPage: Boolean = false) {
+        file.parentFile?.mkdirs()
+        val pdf = PdfDocument()
+        try {
+            for (number in 1..2) {
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(400, 600, number).create())
+                if (number == 2 && scannedSecondPage) {
+                    val scan = android.graphics.Bitmap.createBitmap(80, 50, android.graphics.Bitmap.Config.ARGB_8888)
+                    scan.eraseColor(android.graphics.Color.DKGRAY)
+                    page.canvas.drawBitmap(scan, 52f, 72f, Paint())
+                } else page.canvas.drawText("Synthetic page $number", 40f, 80f, Paint().apply { this.textSize = textSize })
+                pdf.finishPage(page)
+            }
+            file.outputStream().use { pdf.writeTo(it) }
+        } finally {
+            pdf.close()
+        }
+    }
+
+    @Test fun physicalPdfExportToDownloads() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("physicalPdfExport") == "true")
+        check(BuildConfig.DEBUG && app.packageName.endsWith(".debug"))
+        check(Build.VERSION.SDK_INT == 34 && Build.MANUFACTURER.equals("samsung", ignoreCase = true))
+
+        val id = UUID.randomUUID().toString()
+        val title = "MSRITian synthetic PDF export $id"
+        val fileName = "$title.pdf"
+        val source = File.createTempFile("pdf-export-", ".pdf", app.cacheDir)
+        val readerKey = "test-pdf-export-$id"
+        val db = "test-pdf-export.db"
+        var activity: MainActivity? = null
+        var platformLauncher: ActivityResultLauncher<*>? = null
+        val resultReady = CountDownLatch(1)
+        var exported: Uri? = null
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline export fixture") }
+        try {
+            val pdf = PdfDocument()
+            try {
+                val page = pdf.startPage(PdfDocument.PageInfo.Builder(400, 600, 1).create())
+                page.canvas.drawText("Synthetic export fixture $id", 20f, 80f, Paint())
+                pdf.finishPage(page)
+                source.outputStream().use { pdf.writeTo(it) }
+            } finally {
+                pdf.close()
+            }
+            val original = source.readBytes()
+            val host = launch() as MainActivity
+            activity = host
+            // The real activity launches DocumentsUI. Observe its result and pass it to the reader.
+            val observer = object : ActivityResultRegistryOwner {
+                override val activityResultRegistry = object : ActivityResultRegistry() {
+                    override fun <I, O> onLaunch(
+                        requestCode: Int,
+                        contract: ActivityResultContract<I, O>,
+                        input: I,
+                        options: ActivityOptionsCompat?,
+                    ) {
+                        check(input == fileName && platformLauncher == null)
+                        val launcher = host.activityResultRegistry.register(readerKey, contract) { result ->
+                            dispatchResult(requestCode, result)
+                            exported = result as? Uri
+                            resultReady.countDown()
+                        }
+                        platformLauncher = launcher
+                        launcher.launch(input, options)
+                    }
+                }
+            }
+            runner.runOnMainSync {
+                host.setContent {
+                    CompositionLocalProvider(LocalActivityResultRegistryOwner provides observer) {
+                        DashboardTheme(false) {
+                            ResourceReader(source, readerKey, title, "Synthetic test fixture", start = 1) {}
+                        }
+                    }
+                }
+            }
+            awaitLabel("Page 1 / 1")
+            awaitLabel("Page 1")
+            click("Save to phone")
+            confirmSaveInDownloads(fileName)
+
+            check(resultReady.await(12, TimeUnit.SECONDS)) { "DocumentsUI returned no result" }
+            val uri = checkNotNull(exported) { "DocumentsUI cancelled the export" }
+            check(uri.authority == "com.android.providers.downloads.documents") {
+                "DocumentsUI returned a destination outside the Downloads provider"
+            }
+            val resolver = app.contentResolver
+            val displayName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+            check(displayName == fileName) { "Unexpected name for the exported synthetic PDF" }
+            val deadline = SystemClock.elapsedRealtime() + 12_000
+            while (true) {
+                val saved = resolver.openInputStream(uri)?.use { it.readBytes() }
+                if (saved?.contentEquals(original) == true) break
+                check(SystemClock.elapsedRealtime() < deadline) { "The exported PDF did not match the source bytes" }
+                SystemClock.sleep(100)
+            }
+            awaitLabel("Page 1 / 1")
+            runner.addResults(Bundle().apply { putString("physicalPdfExportFile", fileName) })
+        } finally {
+            repeat(2) {
+                if (runner.uiAutomation.rootInActiveWindow?.packageName?.toString() in documentsUiPackages) {
+                    runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+                    SystemClock.sleep(250)
+                }
+            }
+            runner.runOnMainSync {
+                platformLauncher?.unregister()
+                activity?.finish()
+            }
+            runner.waitForIdleSync()
+            source.delete()
+            app.getSharedPreferences("syllabus", 0).edit().remove(readerKey).apply()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    private val documentsUiPackages = setOf("com.android.documentsui", "com.google.android.documentsui")
+
+    private fun confirmSaveInDownloads(fileName: String) {
+        fun awaitPickerNode(
+            description: String,
+            diagnostics: () -> String = { "" },
+            find: (List<AccessibilityNodeInfo>) -> AccessibilityNodeInfo?,
+        ): AccessibilityNodeInfo {
+            val deadline = SystemClock.elapsedRealtime() + 12_000
+            while (SystemClock.elapsedRealtime() < deadline) {
+                if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                val root = runner.uiAutomation.rootInActiveWindow
+                val owner = root?.packageName?.toString()
+                if (root != null && owner in documentsUiPackages) {
+                    find(findNodes(root) { it.packageName?.toString() == owner })?.let { return it }
+                }
+                SystemClock.sleep(150)
+            }
+            error("Could not verify $description in DocumentsUI${diagnostics()}")
+        }
+
+        fun AccessibilityNodeInfo.inContainer(id: String) =
+            generateSequence(parent) { it.parent }.any { it.viewIdResourceName?.endsWith(":id/$id") == true }
+
+        fun AccessibilityNodeInfo.isDownloadsRoot() = isVisibleToUser && text?.toString() == "Downloads" &&
+            (inContainer("container_roots") || inContainer("nav_rail_container_roots"))
+
+        fun clickPickerNode(node: AccessibilityNodeInfo) {
+            val button = generateSequence(node) { it.parent }.firstOrNull {
+                it.isClickable && it.isEnabled && it.packageName?.toString() in documentsUiPackages
+            }
+            check(button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) {
+                "DocumentsUI did not accept the selected control"
+            }
+        }
+
+        val navigation = awaitPickerNode("the storage drawer") { nodes ->
+            nodes.firstOrNull { it.isDownloadsRoot() } ?: nodes.firstOrNull {
+                it.isVisibleToUser && it.contentDescription?.toString() == "Show roots"
+            }
+        }
+        if (!navigation.isDownloadsRoot()) clickPickerNode(navigation)
+        clickPickerNode(awaitPickerNode("the Downloads storage root") { nodes ->
+            nodes.singleOrNull { it.isDownloadsRoot() }
+        })
+        var saveChecks = " (picker state unavailable)"
+        val baseName = fileName.removeSuffix(".pdf")
+        val save = awaitPickerNode("the Downloads root and unique PDF name", { saveChecks }) { nodes ->
+            val visible = nodes.filter { it.isVisibleToUser }
+            val breadcrumbs = visible.filter { it.viewIdResourceName?.endsWith(":id/breadcrumb_text") == true }
+            val toolbarDownloads = visible.any {
+                it.inContainer("toolbar") && it.text?.toString() == "Downloads"
+            }
+            val downloads = when {
+                breadcrumbs.isNotEmpty() -> breadcrumbs.singleOrNull()?.text?.toString() == "Downloads"
+                else -> toolbarDownloads
+            }
+            val fileNameField = visible.singleOrNull {
+                it.inContainer("container_save") && (it.isEditable || it.viewIdResourceName == "android:id/title")
+            }
+            val fieldText = fileNameField?.text?.toString()
+            val exactName = fieldText == fileName || fieldText == baseName
+            val existingFile = visible.any {
+                !it.isEditable && !it.inContainer("container_save") &&
+                    (it.text?.toString() == fileName || it.text?.toString() == baseName)
+            }
+            val saveButton = visible.singleOrNull {
+                it.inContainer("container_save") &&
+                    (it.viewIdResourceName == "android:id/button1" || it.text?.toString().equals("Save", true))
+            }
+            val canSave = saveButton?.isEnabled == true && saveButton.isClickable
+            saveChecks = " (breadcrumbsVisible=${breadcrumbs.isNotEmpty()}, toolbarDownloads=$toolbarDownloads, " +
+                "downloads=$downloads, filenameField=${fileNameField != null}, nameMatches=$exactName, " +
+                "nameConflictVisible=$existingFile, saveButton=${saveButton != null}, saveEnabled=$canSave)"
+            saveButton?.takeIf { downloads && exactName && !existingFile && canSave }
+        }
+        // A replacement dialog, if shown, is never confirmed.
+        clickPickerNode(save)
+    }
+
+    @Test fun savedPaperCanBeBookmarkedAndReopenedFromLibrary() {
+        val db = "test-paper-library.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        val title = "Synthetic question paper"
+        val details = requireNotNull(PaperDetails.create("TEST301", title, 3, 2025, PaperType.SEE))
+        val store = PapersStore(app.filesDir)
+        val library = ResourceLibrary(app)
+        val accountStore = PortalAccountStore(app)
+        val fixture = File(app.cacheDir, "synthetic-paper-library.pdf")
+        writeSyntheticResource(fixture)
+        val added = runBlocking { store.add(details, open = fixture::inputStream) } as PaperImport.Added
+        val metadata = File(app.filesDir, "question-papers/${added.paper.key}.meta")
+        val legacyBytes = metadata.readBytes()
+        java.nio.ByteBuffer.wrap(legacyBytes).putInt(1)
+        metadata.writeBytes(legacyBytes)
+        library.open(added.paper.key, title, details.sessionLabel, 2, 2)
+        library.setFavourite(added.paper.key, true)
+        library.setBookmark(added.paper.key, 2, true)
+
+        var activity: MainActivity? = null
+        try {
+            val account = accountStore.configure("PAPERFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-3", "Synthetic Learner", 3, branch = "EIE")
+            runBlocking {
+                DashboardModel.sharedDatabase(app).academicDao().upsertProfile(profile)
+                DashboardModel.selectActiveProfile(app, profile.id)
+            }
+            activity = launch() as MainActivity
+            click("Academics")
+            click("Resources")
+            awaitLabel("Recent files")
+            click(title)
+            awaitLabel("Page 2 / 2")
+            awaitLabel("Remove bookmark on page 2")
+            click("Page 2 / 2")
+            awaitLabel("Pages")
+            assertNoLabel("Contents")
+            awaitNode("Selected page 2 thumbnail") { it.text?.toString() == "Page 2" &&
+                generateSequence(it) { node -> node.parent }.any { node ->
+                    node.isSelected || node.stateDescription?.toString() == "Current page"
+                } }
+            click("Page 1")
+            awaitLabel("Page 1 / 2")
+            click("Page navigation")
+            click("Bookmarks")
+            click("Page 2")
+            awaitLabel("Page 2 / 2")
+            click("Back")
+            library.savePage(added.paper.key, 1)
+            click("Favourites")
+            awaitLabel("Bookmarks")
+            clickNode("bookmark on page 2") { node ->
+                node.text?.toString()?.contains("Page 2") == true &&
+                    generateSequence(node) { it.parent }.any { it.childrenContain(title) }
+            }
+            awaitLabel("Page 2 / 2")
+            click("Back")
+
+            val entry = requireNotNull(library.snapshot().documents[added.paper.key])
+            check(entry.favourite)
+            assertEquals(setOf(2), entry.bookmarks)
+            assertEquals(details, runBlocking { store.list() }.single { it.key == added.paper.key }.details)
+            check(fixture.readBytes().contentEquals(store.file(added.paper).readBytes()))
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            runBlocking { store.remove(app, added.paper) }
+            fixture.delete()
+            accountStore.forget()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun narrowCardsAndDatesFitAtDoubleFontScale() {
         val db = "test-large-type.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
@@ -913,7 +2115,7 @@ class Phase3CoursesUiTest {
             check((if (push) xs.last() else xs.first()) <= 1f) { "Wrong resting position: $xs" }
         }
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("Motion Sample")
             checkSlide(true) { click("Motion Sample") }
@@ -956,7 +2158,7 @@ class Phase3CoursesUiTest {
             click("Motion Sample")
             awaitLabel("Back to courses")
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("Attendance by subject")
             assertNoLabel("Back to courses")
@@ -1044,7 +2246,7 @@ class Phase3CoursesUiTest {
 
         val activity = launch()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             fun swipe(left: Boolean) {
                 runner.uiAutomation.waitForIdle(300, 5000)
                 val display = app.resources.displayMetrics
@@ -1076,6 +2278,7 @@ class Phase3CoursesUiTest {
             click("Week")
             click("Profile")
             awaitLabel("EI · Semester 4")
+            awaitLabelContaining("Synced today,")
             click("Attendance target")
             click("75%")
             click("Academics")
@@ -1091,8 +2294,12 @@ class Phase3CoursesUiTest {
             click("85%")
             assertNoLabel("Date of birth")
             assertNoLabel("Edit login")
+            assertNoLabel("Check for updates")
             click("Settings")
+            awaitLabel("Appearance")
+            awaitLabel("Notifications")
             awaitLabel("Academic alerts")
+            assertNoLabel("Academics")
             val dispatcher = (activity as MainActivity).onBackPressedDispatcher
             cancelBack(dispatcher)
             awaitLabel("Academic alerts")
@@ -1103,10 +2310,8 @@ class Phase3CoursesUiTest {
             SystemClock.sleep(5200)
             assertNoLabel(explanation)
             click("Export PDF report")
-            click("About Include USN on PDF")
-            awaitLabel("DOB and login details are never included.")
-            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            click(app.getString(R.string.portal_entry_close))
+            awaitLabelContaining("DOB and login details are never included.")
+            click("Done")
             awaitLabel("Edit login")
             val editTop = visibleTop("Edit login")
             click("Edit login")
@@ -1119,6 +2324,7 @@ class Phase3CoursesUiTest {
             }
             click(app.getString(R.string.onboarding_back))
             assertEquals(editTop, visibleTop("Edit login"))
+            awaitLabel("Check for updates")
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             awaitLabel("EI · Semester 4")
             click("Academics")
@@ -1236,22 +2442,22 @@ class Phase3CoursesUiTest {
             click("Planner")
             click("Add To-do")
             awaitLabel("New item")
-            setEditableField(0, "Revision")
-            click("Exam")
-            click("Choose course (optional)")
-            click("GEN101 · General Subject")
-            click("Save item")
+            selectPlannerTypeWithKeyboard()
+            click("Course")
+            awaitLabel("GEN101")
+            click("General Subject")
+            click("Save")
             awaitLabel("Revision")
             awaitLabelContaining("Exam · GEN101 · Today")
             click("Home")
-            awaitLabelContaining("Welcome back")
+            awaitLabelContaining(app.expectedHomeGreeting())
             assertNoLabel("Revision")
             click("Planner")
             awaitLabel("To-do")
             click("Revision")
             awaitLabel("Edit item")
             setEditableField(0, "Final revision")
-            click("Save item")
+            click("Save")
             awaitLabel("Final revision")
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
@@ -1276,7 +2482,7 @@ class Phase3CoursesUiTest {
                 click("Add To-do")
                 awaitLabel("New item")
                 setEditableField(0, title)
-                click("Save item")
+                click("Save")
                 clickByContentDescriptionPrefix("Complete $title")
                 awaitLabel("Your agenda is clear")
             }
@@ -1337,6 +2543,56 @@ class Phase3CoursesUiTest {
         }
     }
 
+    private fun selectPlannerTypeWithKeyboard() {
+        val automation = runner.uiAutomation
+        val originalFlags = automation.serviceInfo.flags
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = originalFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        }
+        fun keyboardVisible() = automation.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        fun waitForKeyboard(visible: Boolean) {
+            val deadline = SystemClock.elapsedRealtime() + 5000
+            while (keyboardVisible() != visible && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(80)
+            check(keyboardVisible() == visible) { "Expected software keyboard visibility $visible" }
+        }
+        fun titleField() = awaitNode("To-do title field") { it.isEditable }
+        try {
+            val field = bounds(titleField())
+            pressAt(field.exactCenterX(), field.exactCenterY())
+            waitForKeyboard(true)
+            val title = titleField()
+            check(title.isFocused)
+            val args = Bundle().apply {
+                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Revision")
+            }
+            check(title.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            val type = bounds(awaitNode("Type row with active keyboard") { it.text?.toString() == "Type" })
+            pressAt(type.exactCenterX(), type.exactCenterY())
+            val deadline = SystemClock.elapsedRealtime() + 5000L
+            var exam: AccessibilityNodeInfo? = null
+            while (exam == null && SystemClock.elapsedRealtime() < deadline) {
+                if (Build.VERSION.SDK_INT >= 34) automation.clearCache()
+                exam = automation.windows.asSequence().mapNotNull { it.root }.flatMap { root ->
+                    findNodes(root) { it.packageName == app.packageName && it.isVisibleToUser && it.text?.toString() == "Exam" }.asSequence()
+                }.firstOrNull()
+                if (exam == null) SystemClock.sleep(80)
+            }
+            val option = bounds(checkNotNull(exam) { "Missing Exam menu option with keyboard open" })
+            check(keyboardVisible()) { "Type popup dismissed the keyboard" }
+            check(titleField().isFocused) { "Type popup took focus from title" }
+            captureResourceFrame("planner-type-with-keyboard")
+            pressAt(option.exactCenterX(), option.exactCenterY())
+            awaitLabel("Exam")
+            check(keyboardVisible() && titleField().isFocused) { "Type selection changed keyboard or focus" }
+            val selectedType = bounds(awaitNode("Type row after selection") { it.text?.toString() == "Type" })
+            assertEquals("Type row position with keyboard", type.top, selectedType.top)
+            runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            waitForKeyboard(false)
+        } finally {
+            automation.serviceInfo = automation.serviceInfo.apply { flags = originalFlags }
+        }
+    }
+
     @Test
     fun hidesTheoryAndLabFiltersWhenAllCoursesHaveOtherType() {
         val dbName = "test-phase3-other-only.db"
@@ -1383,7 +2639,7 @@ class Phase3CoursesUiTest {
 
         val activity = launch()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("General Subject")
             awaitLabel(app.getString(R.string.courses_filter_all))

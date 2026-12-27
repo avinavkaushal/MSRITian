@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -76,6 +78,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * Shared defaults for MSRITian action buttons.
@@ -187,7 +190,7 @@ object MsritianButtonDefaults {
 }
 
 /**
- * Shared defaults for MSRITian outlined text inputs with 14.dp corners and neutral zinc tokens.
+ * Shared defaults for MSRITian outlined text inputs with 14.dp corners and semantic control colours.
  */
 object MsritianInputDefaults {
     val Shape: Shape = RoundedCornerShape(14.dp)
@@ -195,10 +198,10 @@ object MsritianInputDefaults {
 
     @Composable
     fun colors(
-        focusedContainerColor: Color = MsritianTheme.colors.surface,
-        unfocusedContainerColor: Color = MsritianTheme.colors.surface,
+        focusedContainerColor: Color = MsritianTheme.colors.control,
+        unfocusedContainerColor: Color = MsritianTheme.colors.control,
         disabledContainerColor: Color = MsritianTheme.colors.controls,
-        errorContainerColor: Color = MsritianTheme.colors.surface,
+        errorContainerColor: Color = MsritianTheme.colors.control,
         focusedTextColor: Color = MsritianTheme.colors.text,
         unfocusedTextColor: Color = MsritianTheme.colors.text,
         disabledTextColor: Color = MsritianTheme.colors.muted,
@@ -495,7 +498,7 @@ fun GroupedCard(
     shape: Shape = MsritianTheme.shapes.card,
     containerColor: Color = MsritianTheme.colors.surface,
     contentColor: Color = MsritianTheme.colors.text,
-    border: BorderStroke? = BorderStroke(1.dp, MsritianTheme.colors.border),
+    border: BorderStroke? = MsritianTheme.colors.cardStroke,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
     content: @Composable ColumnScope.() -> Unit,
@@ -530,7 +533,7 @@ fun GroupedCard(
     shape: Shape = MsritianTheme.shapes.card,
     containerColor: Color = MsritianTheme.colors.surface,
     contentColor: Color = MsritianTheme.colors.text,
-    border: BorderStroke? = BorderStroke(1.dp, MsritianTheme.colors.border),
+    border: BorderStroke? = MsritianTheme.colors.cardStroke,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     verticalArrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
     interactionSource: MutableInteractionSource? = null,
@@ -577,7 +580,7 @@ fun GroupedListCard(
     shape: Shape = MsritianTheme.shapes.card,
     containerColor: Color = MsritianTheme.colors.surface,
     contentColor: Color = MsritianTheme.colors.text,
-    border: BorderStroke? = BorderStroke(1.dp, MsritianTheme.colors.border),
+    border: BorderStroke? = MsritianTheme.colors.cardStroke,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     GroupedCard(
@@ -607,6 +610,7 @@ fun GroupedRow(
     trailing: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     interactionSource: MutableInteractionSource? = null,
+    titleColor: Color = MsritianTheme.colors.text,
 ) {
     val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
     val rowModifier = if (onClick != null) {
@@ -636,7 +640,7 @@ fun GroupedRow(
             .padding(contentPadding)
     }
 
-    val titleColor = if (enabled) MsritianTheme.colors.text else MsritianTheme.colors.muted
+    val titleInk = if (enabled) titleColor else MsritianTheme.colors.muted
     val subtitleColor = MsritianTheme.colors.muted
 
     Row(
@@ -645,7 +649,7 @@ fun GroupedRow(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (leading != null) {
-            CompositionLocalProvider(LocalContentColor provides titleColor) {
+            CompositionLocalProvider(LocalContentColor provides titleInk) {
                 leading()
             }
         }
@@ -656,7 +660,7 @@ fun GroupedRow(
             Text(
                 text = title,
                 style = MsritianTheme.typography.headline,
-                color = titleColor,
+                color = titleInk,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -681,7 +685,7 @@ fun GroupedRow(
 fun HairlineDivider(
     modifier: Modifier = Modifier,
     startIndent: Dp = 0.dp,
-    color: Color = MsritianTheme.colors.border,
+    color: Color = MsritianTheme.colors.divider,
 ) {
     HorizontalDivider(
         modifier = modifier.padding(start = startIndent),
@@ -772,9 +776,12 @@ fun AppTextField(
     )
 }
 
+internal const val SegmentedSelectionMillis = 230
+
 /**
  * Apple-style segmented pill selector using `controls` track and `selection` active thumb.
  */
+
 @Composable
 fun <T> SegmentedControl(
     items: List<T>,
@@ -784,21 +791,22 @@ fun <T> SegmentedControl(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     role: Role = Role.Tab,
+    trackColor: Color = MsritianTheme.colors.track,
+    fitLabels: Boolean = false,
 ) {
     val colors = MsritianTheme.colors
     val shapes = MsritianTheme.shapes
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
     val position by animateFloatAsState(
         targetValue = items.indexOf(selected).toFloat(),
-        animationSpec = if (animatorsEnabled) tween(230) else snap(),
+        animationSpec = if (animatorsEnabled) tween(SegmentedSelectionMillis) else snap(),
         label = "Selection position",
     )
     Row(
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup()
-            .background(colors.controls, shapes.segmentedTrack)
-            .border(1.dp, colors.border, shapes.segmentedTrack)
+            .background(trackColor, shapes.segmentedTrack)
             .padding(4.dp)
             .drawWithContent {
                 if (items.isNotEmpty() && position >= 0f) {
@@ -812,7 +820,7 @@ fun <T> SegmentedControl(
                     )
                     translate(left = index * (width + gap)) {
                         drawOutline(outline, colors.selection)
-                        drawOutline(outline, colors.border, style = Stroke(1.dp.toPx()))
+                        if (colors.isDark) drawOutline(outline, colors.cardBorder, style = Stroke(1.dp.toPx()))
                     }
                 }
                 drawContent()
@@ -852,15 +860,16 @@ fun <T> SegmentedControl(
                         indication = LocalIndication.current,
                         onClick = { onSelect(item) },
                     )
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = if (fitLabels) 5.dp else 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label(item),
-                    style = MsritianTheme.typography.action,
-                    color = contentColor,
-                    textAlign = TextAlign.Center,
-                )
+                val style = MsritianTheme.typography.action.copy(color = contentColor, textAlign = TextAlign.Center)
+                if (fitLabels) {
+                    BasicText(label(item), style = style, maxLines = 1,
+                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = .5.sp))
+                } else {
+                    Text(label(item), style = style)
+                }
             }
         }
     }
@@ -880,7 +889,7 @@ fun NoticeBanner(
 ) {
     val colors = MsritianTheme.colors
     val (container, foreground, stroke) = when (tone) {
-        NoticeTone.INFO -> Triple(colors.message, colors.text, colors.border)
+        NoticeTone.INFO -> Triple(colors.message, colors.text, colors.cardBorder)
         NoticeTone.ACCENT -> Triple(colors.accentContainer, colors.onAccentContainer, colors.accent.copy(alpha = 0.22f))
         NoticeTone.WARNING -> Triple(colors.warningContainer, colors.onWarningContainer, colors.warning.copy(alpha = 0.35f))
         NoticeTone.ERROR -> Triple(colors.errorContainer, colors.onErrorContainer, colors.error.copy(alpha = 0.35f))
@@ -927,7 +936,7 @@ internal fun TagBadge(
         contentColor = colors.muted,
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, colors.border),
+        border = colors.cardStroke,
     ) {
         Text(
             text = label,

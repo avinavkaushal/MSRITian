@@ -1,5 +1,173 @@
 # Portal feasibility and decision log
 
+### Planner empty states · 28 December 2026
+
+**Participant direction.** Use the supplied clipboard, chai and archive art. Keep the guide in the first To-do row and align the art and title across all three views.
+
+**Decision.** Store the artwork as Android vectors with the original path data, strokes and pivots. Reveal the vector strokes once per view during the Planner session. The guide uses the same card and row geometry as a task and stays outside the Planner data model.
+
+### Dashboard and reader polish · Pass 1 · 27 December 2026
+
+**Participant direction.** Remove the document-wide reader shading, use the standard action blue for the named controls, tighten Resources and Settings, and add one Resources stop to the Quick Tour. Keep the work on the local UI and verify it with synthetic data before the calculator and syllabus passes.
+
+**Decision.** Confine reader blur to floating controls and reserve the Android status inset for legible system icons. Keep question-paper filters anchored to their labels and the profile branch pinned above the alphabetical list. Use the existing sync action and cooldown for Profile, and the existing foreground clock for both the local greeting and the next cooldown check. Reuse the Academics slide for sibling Planner views and reset the destination scroll on explicit sibling switches.
+
+### Targeted PDF and dashboard emulator verification · 27 December 2026
+
+**Emulator observation.** On the read-only Pixel 6 in airplane mode, synthetic PDF pages scrolled behind the top and bottom controls. A tap on a filtered Contents result with the keyboard open could expose the destination page below the previous page while the counter still showed the previous page.
+
+**Decision.** Apply jumps from Contents, Pages and Bookmarks after the navigation sheet gives up text focus and hides. Announce the selected thumbnail as the current page. Read and verify the test-only course index through the normal syllabus reader with a generated three-page PDF. Keep the Profile fixture’s foreground sync window claimed so it can display yesterday’s timestamp without launching a browser session.
+
+**Device observation.** The Galaxy A52s upgraded in place to the local production-signed v1.0.38 build. The first-install timestamp and installed APK digest matched expectations. [Installation record](TESTING.md#v1038-68--local-phone-update)
+
+### Profile, Settings and Resources home · 27 December 2026
+
+**Participant direction.** Simplify the student card, use a relative sync date, and keep hidden published records legible with masked values. Group Settings by purpose, hide its dock, and place the branch and semester selector immediately above the Resources destinations.
+
+**Decision.** Format names and timestamps for display from the existing profile and sync state. Keep the private GPA reveal and reset behavior, and render only mask characters while hidden. Use the existing Settings actions and permission flows in grouped rows. Move the manual update action to Settings under About. Keep Resources context and saved-file behavior on their existing data paths.
+
+### Preview-style PDF reader · 27 December 2026
+
+**Participant direction.** Give PDF pages the width of the reader and float the document controls over the page. Combine course contents, page thumbnails and bookmarks in one navigation panel. Keep the verification run offline and skip Android runtime checks for this patch.
+
+**Source review.** The existing reader renders read-only local PDFs and verifies syllabus editions against their bundled course index. Its library record already keeps favourites, last page and bookmarks independently. Apple’s Preview guide describes revealing controls with a tap, opening thumbnails from the page count and using More for page jumps. Android exposes link bounds and destinations on API 35 and through S SDK extension 13. [Apple’s Preview guide](https://support.apple.com/en-in/guide/iphone/iph7a0cdad0c/ios) · [Android PDF extension reference](https://developer.android.com/reference/android/graphics/pdf/PdfRendererPreV.Page)
+
+**Decision.** Keep the existing PDF renderer, validated course index, search and library records. Place the full-width document beneath the MSRITian glass controls and move Fit, Go to page, info, external opening and the favourite action to More. Render thumbnails as their grid cells enter view. Use the Android link and selection APIs where available and retain the local external-reader handoff on older devices.
+
+### Resources dock, Favourites and PDF controls · 27 December 2026
+
+**Participant report.** The Resources subpages ended in a hard line above the dock. Expanded paper rows had an uneven dark inset. The owner requested Favourites with separate page bookmarks, a clearer Import action and more room in the PDF reader.
+
+**Source review.** The three subpages subtracted the dock inset from the scroll viewport, so the backdrop layer contained no list content behind the dock. The Resources landing page already used the dashboard's scroll-content inset. The PDF reader allocated a second header row on narrow displays and reserved a full-width footer.
+
+**Decision.** Apply dock clearance to the subpage lists' scroll content and retain the keyboard inset on the viewport. Use equal margins and a subtle surface for expanded papers. Merge title variants only where normalised titles, valid course codes and semesters agree, keeping individual PDF keys. Keep Favourites, page bookmarks and imported PDFs independently visible in the same screen. Preserve the existing document records and removal journal. Use a single PDF header with an actions menu and floating page and zoom controls.
+
+### Resources follow-up and sheet polish · 27 December 2026
+
+**Participant report.** Opening the software keyboard clipped the Resources search fields and raised the dock. The Exam type menu opened away from its chip. Pinch zoom jumped, bitmap pages could not select text, deleted imports could reappear, and the Planner restore notice could return after a tab change. The owner asked for a longer neutral header fade, trailing Done actions in three Profile and Settings sheets, and a clearer Quick Tour lens.
+
+**Source review.** The official [EIE year-three scheme](https://msrit.edu/storage/syllabus/eie/be-in-electronics-instrumentation-engineering-year-3-2024-scheme-and-syllabus.pdf) matches the bundled index hash. Its semester tables support the EIE year-three Core, Electives and Labs metadata. Course indexes with no verified classification retain a General section. The Android PDF text layer is available on API 35 and newer or where the S SDK extension is at least 13. [Android PDF renderer](https://developer.android.com/reference/android/graphics/pdf/PdfRendererPreV)
+
+**Decision.** Derive the academic year from the selected semester and retain legacy year-only context in the same catalogue volume. Saved remains independent of branch and semester. Journal pending removals before hiding rows, then unstar or delete the app-owned imported copy after the Undo window. Preserve imported metadata, bookmarks and position during Undo. Keep offline reading on older Android versions with a read-only local PDF handoff for text selection if a compatible reader is installed.
+
+**Decision.** Keep Academics mounted for all three segmented choices and use the same timing for the selection and content slide. The neutral header fade extends to 108 dp while the existing 52 dp action row remains. Clear the Planner restore notice when its tab or page changes. Use matching sheet action typography and trailing Done for Marks calculator, Lab batch and Local backup & restore.
+
+### Dock glass and Credits & GPA colour follow-up · 27 December 2026
+
+**Participant report.** The dock appeared opaque after the redesign. The editorial Credits & GPA layout was approved with the earlier blue finish requested.
+
+**Source review.** Padding the scroll viewport above the dock kept the recorded page layer clear beneath the lens. The theme tint, blur, refraction and movable selection were still available in the dock renderer.
+
+**Decision.** Put the dock clearance back in the scrolling content so the lens can sample the page while the last row can clear the dock. Apply the original tinted surface, gradient, highlight, rim and dark-mode glow to the current Credits & GPA layout.
+
+**Emulator observation.** The baseline dock sample stayed fixed while the synthetic Marks page moved. After the change, the dock sampled moving content in both themes and the last card opened from above the dock. The calculator entry stayed the same measured size in the captured layout and opened in both themes.
+
+### Resources-first navigation and header surfaces · 27 December 2026
+
+**Participant direction.** Use three Resources destinations with a shared academic context. Keep the top bar neutral over coloured content, use the same icon tint during Sync, and emphasize the Credits & GPA entry with typography and spacing.
+
+**Source review.** Branch choices and department URLs come from the [MSRIT department directory](https://msrit.edu/departments). The existing syllabus catalogue supplies mapped PDFs and selected page indexes for EIE, ECE and CSE. Other department rows link to their official pages when an in-app PDF is unavailable. The question paper archive supplies its own department keys and exam metadata.
+
+**Decision.** Use the profile branch and semester when available. Persist missing context selections per account and keep deliberate overrides for a complete profile in the current session. Store only public listings in the archive cache. Keep PDF files, document keys and bookmark records from the previous Library. Version 1 paper metadata remains readable, and new file imports can omit exam metadata. Upgrade legacy bookmark-only syllabus entries in place so the bookmarks remain reachable from Saved. Remove a downloaded archive copy independently of its star and page bookmarks.
+
+**Decision.** A fixed theme surface covers the shared title and action region when collapsed and fades below the header. The large and compact titles take turns as the heading during scroll. The screen viewport ends above the bottom dock, and Planner form pages share the grouped sheet.
+
+**Emulator observation.** Synthetic light and dark header frames retained the theme surface over coloured content. At 160% font scale, the final Academics segment labels and dock labels fit, and the branch selection mark remained visible. The cached paper flow and the version 1 PDF fixture reopened offline with the saved page and bookmark. Full device coverage and live downloads remain open.
+
+### Grouped sheets and capture preferences · 27 December 2026
+
+**Participant report.** The user could not reproduce the earlier Planner Archive return timeout by hand. Its automated reproduction remains unresolved.
+
+**Decision.** Planner and the three Settings tools share a grouped sheet. The restore flow asks for confirmation after file selection, before the existing restore callback. Profile and Settings allow screenshots at the user's request. Login, portal and backup passphrase windows keep their capture protection. The Academics header reserves a noninteractive Sync slot on Resources so switching sections preserves the same dimensions.
+
+### Feathered Gaussian headers · 27 December 2026
+
+**Decision.** Use a 22 dp Gaussian backdrop on hardware-accelerated Android 12+ with a 65% light or dark tint. Mask the backdrop from 36 dp to 62 dp, keeping the title, action hit areas and 52 dp row unchanged. Android 11 and software rendering use a masked surface. Bottom navigation retains its existing lens.
+
+**Device observation.** Compared the Galaxy A52s frames with the earlier glass and uniform Gaussian variants. Chart and task labels no longer compete with the collapsed title, and the content blends into the bottom edge. The secure Profile screen was tested by interaction only.
+
+### Resources and Home · 27 December 2026
+
+**Physical follow-up.** The Galaxy A52s saved a synthetic PDF through Android DocumentsUI and returned identical bytes. Expanded and pinned header actions worked in both themes. Visual inspection of 18 synthetic Home, Academics and Planner frames showed the blur and centred collapsed titles, with some underlying text still legible through the Academics and Planner bars, especially in light mode. Consider a stronger backdrop for title contrast. Profile retained its secure window. Static samples cannot establish animation frame pacing.
+
+**Device observation.** On a Galaxy A52s running Android 14, the debug app could retrieve the public EIE syllabus and a public question paper without student credentials. Indexed syllabus search worked on API 34. The saved paper reopened from local storage and the app detected a duplicate. Keep live archive checks opt-in because remote listings and download links can change. These observations do not establish future link availability or search coverage for unindexed PDFs.
+
+### Specialized portal CRNN OCR · 26 December 2026
+
+**Local evaluation data.** The user-supplied 112-image local crop dataset stays private outside the repository; no real CAPTCHA images, labels or identifiers are committed. Offline experiments ran in a separate local workspace. Synthetic training and evaluation images came from a local generator covering the observed 31-character alphabet and, to exercise the full output alphabet, all 36 alphanumerics with varied fonts, noise, lines, rotations and contrast.
+
+**Model and preprocessing.** A compact `SecurityCodeCRNN` (about 1.04M parameters: CNN + BiLSTM + CTC) predicts 37 classes (CTC blank followed by `A-Z0-9`) from fixed input `[1, 1, 64, 224]`. The app feeds the existing tight center crop (4.5% horizontal, 12% vertical margins), Lanczos-3 resized to height 64 preserving aspect ratio, ITU-R BT.601 grayscale in `[0, 1]`, then right-padded with white (`1.0`) or truncated to width 224. The INT8 ONNX export is bundled at `app/src/main/assets/ocr/portal_crnn_int8.onnx` (`1,066,035` bytes; SHA-256 `f83a18ff19ba7f9b67aadb8e0aee8379210bd869266b45057a1a1e0ac6737b2f`). The former DdddOCR assets (`common_old.onnx`, `common_int8.onnx`) and their `DdddOCR.txt` license were removed when the app moved to the CRNN-only pipeline, so the only bundled OCR weight is this `1,066,035`-byte file.
+
+**Offline results.** Five-fold out-of-fold fine-tuning on the private 112 crops reached `111/112` exact with one substitution error and zero abstentions; the final model trained on all crops plus synthetic data scored `112/112` in sample. The INT8 ONNX export matched the FP32 export on those 112 crops (`112/112`) with `99.952%` argmax agreement and maximum logit difference `0.2928`; CPU latency in the Python ORT baseline was about `4.8 ms/image` with two threads. On held-out synthetic all-character tests the final INT8 model scored `199/200` on a mixed 31/36-character set and `198/200` on a full-36 set. These are offline crop results, not Android or live-portal accuracy.
+
+**Deployed decision policy.** The app uses the tight-crop CRNN alone, removing the previous full-frame/dual-view four-run consensus and both below-described DdddOCR verifier models. It accepts a valid 5-character `[A-Za-z0-9]{5}` CRNN reading at confidence `>= 0.98`; if the primary crop is invalid or below that threshold, it may retry at most once on the contrast-normalized crop and keeps the higher-confidence valid reading, otherwise abstains for manual entry. A wrong CAPTCHA submission only fails the sign-in attempt and falls back to manual entry, so the extra `26 MB` of DdddOCR assets and the false abstentions they caused were not worth keeping for a small reduction in wrong accepted readings. On the 112-crop out-of-fold predictions this CRNN-only policy produced `109` exact, `1` wrong and `2` abstained; re-running with the final model (trained on all 112 crops, so in-sample) returned `111` exact, `0` wrong and `1` abstention. The `0.98` threshold is provisional from a small out-of-fold confidence distribution and still needs validation on more real crops. Saving later native samples as `160×56` JPEG matched the portal bytes and became the preferred format over the earlier Safari screenshot crops.
+
+**Fresh local real-sample check · 27 December 2026.** On 14 fresh real portal full-frame PNGs supplied locally (no duplicate hashes against the 112 training crops; labels kept in memory only), the then-deployed CRNN + DdddOCR policy accepted all 14 and scored `12` exact, `2` wrong, `0` abstained. The CRNN-only policy would have accepted the same 14 with the same `12` exact / `2` wrong result because both wrong readings exceeded `0.98`; the DdddOCR verifier did not reject them. FP32 and INT8 models agreed on all 14, so quantization was not the cause. Both errors were single-character substitutions with CRNN confidence `0.9898` and `0.9916`, and both bundled DdddOCR crop models also agreed with the wrong reading, so the former agreement policy could not reject them. One error involved a character outside the 31-character set observed in training; the user later reported that portal CAPTCHAs do not use `0/1/I/O/Q` (so that filename label may have been a transcription error). The other error involved the observed alphabet. Assuming the filenames are the true labels, this small fresh set does not support treating the out-of-fold estimate as live accuracy. Before live auto-submit is relied on, collect more fresh samples and retrain or evaluate independently seeded checkpoints; the `0.98` threshold was insufficient for these cases.
+
+**Native portal-size check · 27 December 2026.** On `100` manually saved native `160×56` JPEG portal images supplied locally (direct browser image saves, unique hashes, no duplicate hashes against the 112 training crops, all distinct 5-character labels, same 31-character alphabet as the training set, labels kept in memory only), the offline Python ORT replica scored the deployed CRNN-only policy `100` exact / `0` wrong / `0` abstained, with primary confidence minimum `0.9805`, median `0.9934` and maximum `0.9999`; every reading cleared `0.98`, so no contrast retry was needed. The user reports that portal CAPTCHAs do not use `0/1/I/O/Q`, so the observed 31-character set is treated as the effective alphabet; the model still keeps 37 output classes because synthetic pretraining exercises the full `A-Z0-9` set. The former hybrid policy scored `99` exact / `0` wrong / `1` abstained before it was removed. These are native bytes matching the size the app receives, unlike the `322×114` Safari screenshot captures used for the 112-crop training set; this remains a local, user-labelled sample rather than a live-portal outcome.
+
+**Second native portal-size check · 27 December 2026.** On another `100` fresh native `160×56` JPEG images (unique hashes, no overlap with the first native batch or the 112 training crops, distinct 5-character labels, same 31-character effective alphabet, labels kept in memory only), the original evaluation reported `2` CRNN errors, one of which was traced to a filename transcription error that the user corrected after inspecting the two flagged files. On the corrected labels the deployed CRNN-only policy scored `99` exact / `1` wrong / `0` abstained; the remaining error is a single-character substitution with confidence `0.9935`, on an image the user reports has an ambiguous first-character pair. Primary confidence minimum was `0.9842`, so no contrast retry was needed. FP32 also scored `99` exact with `100/100` INT8–FP32 prediction agreement, so quantization was not the cause. The former hybrid policy scored `98` exact / `0` wrong / `2` abstained: its DdddOCR verifier rejected the single wrong CRNN reading but also caused false abstentions. Across both native batches (`200` images), the deployed CRNN-only policy scored `199` exact / `1` wrong / `0` abstained; the former hybrid scored `197` exact / `0` wrong / `3` abstained. A confidence threshold of `0.995` would have rejected the wrong native result but also abstained on 52/100 of the second batch, so the `0.98` threshold does not cleanly separate this error, and the compact local model remains preferable to the two extra `26 MB` verifier assets given that a wrong CAPTCHA submission just falls back to manual entry.
+
+**Native-format retraining check · 27 December 2026.** Five-fold fine-tuning from the bundled checkpoint mixed native real crops, native-size augmentation and synthetic `160×56` JPEG images saved with the portal's JPEG quality (`80`, 4:2:0) then cropped through the same center-crop path. Out-of-fold on the corrected 200 native images it scored `199/200` exact with the same single remaining error as the existing model (`199/200`), and a fixed `300`-sample native-format synthetic check scored `300/300` for both old and fine-tuned folds. Confidence did not improve clearly: minimum correct confidence `0.9705` for the fine-tuned folds vs `0.9799` for the existing model, median `0.9949` vs `0.9939`, and the remaining wrong reading's confidence `0.9834` vs `0.9931`. Because the retrain did not clearly beat the current model, the bundled `portal_crnn_int8.onnx` was left unchanged; the fold checkpoints remain local experiment artifacts only. Separately, the deployment policy was later simplified to CRNN-only as recorded above.
+
+**Privacy and integration.** Recognition remains local and in-memory: one OCR attempt per sync session, no retry loop, no logging or persistence of images or guesses, explicit `System.loadLibrary("onnxruntime")`, ONNX telemetry initializer removed from the manifest and `setTelemetry(false)` retained. Offline API 37 ARM64 `Pixel_6` emulator instrumentation verified the bundled ONNX Runtime path on synthetic PNG/JPEG/faint fixtures; live `parents.msrit.edu` and physical-device checks remain unverified. The packaged OCR assets now total only the `1,066,035`-byte CRNN model after removing both DdddOCR models and their license.
+
+## Resources phases 3 and 4 · 26 December 2026
+
+**Public source review.** [MSRIT Central Library](https://www.msritlibrary.org/) links to the [question paper archive](https://msrit-question-papers.vercel.app/). Public listings group papers by subject and may list several semester numbers, historical codes and exam labels. The library links to Google Drive. The listing is HTML and its structure or availability can change.
+
+**Decision.** Use on-demand department and study-year requests with a shared first-year listing. Apply search and filters locally. Keep course rosters and portal data off these requests. Show original references when reviewing metadata. Restrict PDF downloads to the two observed HTTPS Drive hosts with bounded redirects and a 50 MiB limit. Keep browser links and local PDF import available for missing listings, unsupported programmes and Drive confirmation pages. Use the same reader for saved papers and syllabuses. A changed syllabus clears stale page references after successful replacement and keeps its favourite.
+
+**Host observations.** The parser returned 243 second-year EIE and 160 shared first-year listings. Compiled JVM network code returned 371 third-year CSE and 184 fourth-year ECE papers. A sample EIE Drive download matched the library link byte for byte. No Android runtime or student portal was used for these checks.
+
+## Dashboard surfaces and scroll titles · 26 December 2026
+
+**Design decision.** Use the requested light and dark neutral roles across Compose, launch windows, dialogs and widgets. Disable Material tonal elevation. Keep accent colours, illustration colours, search highlighting and glass effects. Printed academic reports use the light palette.
+
+**Source review.** The main tabs share a vertical scroll container. Measure each title and its original actions separately so the optional semester banner can scroll away first. Move the same actions into the compact header and sample a separate page layer with the existing navigation glass. Home retains the greeting at rest and uses “Home” when collapsed. Existing pull-to-refresh eligibility, Week and Resources action visibility, nested pages and guided-tour behavior are unchanged by design. No runtime observation was requested.
+
+## Resources phase 2 · course links and reader
+
+**Public PDF review, 26 December 2026.** Eleven distinct URLs in the three BE catalogues yielded ten unique files. The first-year copies are identical. Extracted 277 course headings using PDFKit, checking codes against pypdf text. PDF positions can differ from printed numbers. ECE third year has two different subjects under ECE642 on PDF pages 65 and 67.
+
+**Decision.** Match whole course codes within the study year, preserve scheme digits and offer a choice for ambiguous matches. Verify the downloaded SHA-256 against the index before jumping. In assets/syllabus, courses.txt groups PDF positions, codes and titles under document ID and digest. Each .idx maps lowercase ASCII alphanumeric words to one-based page numbers, sorted and deduplicated. Regenerate and review both when changing a PDF. Multiple words intersect on a page. No query or roster goes to the website. [Android PDF search](https://developer.android.com/reference/android/graphics/pdf/PdfRenderer.Page#searchText(java.lang.String)) adds on-page highlighting and unindexed document search on API 35+. Older devices use the bundled search index for known editions. Saving a separate copy uses the system document picker. Sharing grants read access to the chosen document.
+
+## Resources phase 1 · 26 December 2026
+
+**Public source review.** The MSRIT [EIE](https://msrit.edu/departments/electronics-instrumentation-engineering), [CSE](https://msrit.edu/departments/computer-science-engineering) and [ECE](https://msrit.edu/departments/electronics-communication-engineering) BE tables list one PDF per study year. EIE uses batch labels, CSE shows 2026–2027 and ECE repeats 2026. ECE first year currently points to the EIE first-year file. No expiry schedule is established.
+
+**Decision.** Bundle those twelve references and request public PDFs only on user action. A failed PDF read allows one lookup on the department page and one attempt at a changed official syllabus path with the same year column and edition. Layout changes and new editions may need a catalogue update. Stage downloads privately, check the first page with Android's PDF renderer and atomically replace only on success. Store documents independently of accounts, portal imports and backups. Course indexing and question papers remain future work.
+
+**Background sync decision.** Keep sign-in and manual verification foreground-only. A private data sync service promotes the existing process during account verification, reads and saving. The activity retains the private browser session. Cancel targets the current attempt through its existing cancellation path and is unavailable during commit. No new requests, credentials, persisted portal sessions or automatic restarts. Task removal, process death and Android restrictions can interrupt a sync. Notification visibility requires system permission. The updater keeps its separate resumable transfer and verification path.
+
+**Emulator observation.** A synthetic delayed read completed after Home. A second read cancelled via the notification after Home left the pending account uncommitted. Physical device power management and live portal behavior remain unverified.
+
+**Sync reliability decision · local changes.** The participant could not distinguish access denial from rate limiting. Neither cause is confirmed. Use manual redirect handling without following redirects. Keep access, rate, verification and redirect stops fatal. After verified course reads, stop further optional traffic on a connection failure or individual timeout and preserve completed sections. Apply the same five-minute wait to failed live attempts separately from successful import times. Overlap local cache checks with verification. For a matching account, explicit term and roster, reuse complete current timetable coverage for one hour and event coverage and exam history for six hours. Missing timing evidence bypasses the timetable shortcut. Cache misses use the normal request path.
+
+**Mac session check · 26 December 2026.** Playwright launched installed Chrome in a fresh context. The participant reported a third-party app restriction directing them to Chrome or Safari. The test was stopped before dashboard detection. No six-hour interval started. The cause of the restriction and session lifetime remain unknown. Use a manual browser session for a baseline.
+
+**Participant report · portal access.** A 1.0.29 read also stopped at Timetable 10/10. The user reported being flagged when opening the portal afterward. The exact warning and cause are unknown. Source review shows at most one timetable landing request and two distinct adjacent weeks per semester read. Missing data does not trigger an indefinite retry. Redirects and network failures stop the read. A new manual sync can repeat earlier requests because the cooldown tracks successful saves.
+
+**Participant report · late sync failure.** Repeated REDIRECT_OR_NETWORK at READING 10/10 on 1.0.29 over two to three days, followed by success on 1.0.30. Source review confirms the network failure policy is unchanged. Exam History runs after course reads when linked and its stage falls back to READING in error details. This is a possible explanation only. No failing request was captured.
+
+## 1.0.30 (60) · Background updates
+
+**Source review.** The former download lived in the activity ViewModel and removed unfinished files. Android documents the [data sync foreground service type](https://developer.android.com/develop/background-work/services/fgs/service-types) and [notification permission](https://developer.android.com/develop/ui/views/notifications/notification-permission). An app can run a foreground service when notifications are denied. The notification drawer may hide progress.
+
+**Decision.** Start a private data sync service on user request. Retain a bounded partial APK in private cache keyed by release version, size and SHA-256. Reissue the original GitHub request with a range after interruption. Append only on an exact partial response, restart on full response, and reject inconsistent ranges. Four delayed retries cover temporary I/O failures. Pause and process recovery retain release metadata for resumption. Cache eviction can require restarting. Force-stop and platform limits can interrupt work.
+
+Before promotion into the FileProvider directory, verify the entire file size and digest, then require the installed package name, increasing version code, matching release name and identical nonempty signer set. Only the user can launch installation. Keep the rolling automatic check interval unchanged.
+
+## Attendance reliability · local development
+
+**Participant report.** A semester read stopped at ATT_DUPLICATE. The supplied portal view shows both identical and mixed-status units sharing a time range. Published section counts include repeated rows. The user confirmed that the portal only publishes Present and Absent. Only these full labels are accepted, ignoring whitespace and case. No student records or images are included here.
+
+**Hypothesis.** A combined class may represent multiple periods. The view does not establish how many periods a duration represents or whether faculty made an error.
+
+**Decision.** Keep each published row. Compare section badges when present, isolate recognized malformed components and keep account, roster, semester, size and network failures terminal. Previous rows may disappear only in a scoped full-roster import with nonempty badge-verified detail and a compatible dashboard percentage, including rounded and truncated integers. Preserve the previous history on unexplained loss. Do not invent attendance statuses or weights.
+
+**Timing.** Keep existing clock corrections. For other reversed unmarked intervals, require a unique 50, 55 or 110 minute pattern across three other dates with the same weekday and start. Two dates suffice with a matching timetable entry. Conflicting ends or explicit clock markers prevent inference. Retain the date and status even when the time is unresolved. No new network requests, retries or delay changes.
+
 ## 1.0.29 (59)
 
 **Participant report.** A manual refresh on 1.0.28 exposed portal pages during sync. Phone logs showed a separate SurfaceView in the refresh activity. The logs did not capture what was on screen.

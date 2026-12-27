@@ -1,8 +1,8 @@
 <resources>
-    <color name="todo_widget_surface">#FFFFFF</color>
-    <color name="todo_widget_border">#E4E4E7</color>
-    <color name="todo_widget_text">#27272A</color>
-    <color name="todo_widget_muted">#71717B</color>
+    <color name="todo_widget_surface">@color/app_surface</color>
+    <color name="todo_widget_border">@color/app_card_border</color>
+    <color name="todo_widget_text">@color/app_text_primary</color>
+    <color name="todo_widget_muted">@color/app_text_secondary</color>
     <color name="todo_widget_accent">#1B4ED8</color>
     <color name="todo_widget_overdue">#DC2626</color>
     <color name="todo_widget_success">#15803D</color>

@@ -6,10 +6,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,8 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,32 +24,24 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
-import kotlinx.coroutines.flow.first
-import androidx.compose.material3.SheetValue
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -228,50 +216,11 @@ internal fun SemesterSwitcherSheet(
     onSwitchSemester: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MsritianTheme.colors
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.semester_history_sheet_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                    modifier = Modifier.semantics { heading() },
-                )
-                TertiaryButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.portal_entry_close))
-                }
-            }
-            Text(
-                text = stringResource(R.string.semester_history_sheet_subtitle),
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
-            GroupedListCard {
-                SemesterHistoryListRows(
-                    semesterHistory = semesterHistory,
-                    busy = busy,
-                    onSwitchSemester = { id ->
-                        onSwitchSemester(id)
-                        onDismiss()
-                    },
-                )
+    GroupedSheet(stringResource(R.string.semester_history_sheet_title), dismiss = onDismiss) {
+        SheetGroup(footer = stringResource(R.string.semester_history_sheet_subtitle)) {
+            SemesterHistoryListRows(semesterHistory, busy) { id ->
+                onSwitchSemester(id)
+                onDismiss()
             }
         }
     }
@@ -291,7 +240,6 @@ internal fun Phase12ToolsSection(
     var showBackupSheet by rememberSaveable { mutableStateOf(false) }
     var showPdfSheet by rememberSaveable { mutableStateOf(false) }
 
-    SectionHeader(stringResource(R.string.profile_tools_title))
     GroupedListCard {
         GroupedRow(
             title = stringResource(R.string.profile_widget_row_title),
@@ -300,13 +248,6 @@ internal fun Phase12ToolsSection(
             enabled = !busy,
             role = Role.Button,
             modifier = Modifier.tourEntry(QuickTourStep.WIDGET).testTag("profile_widget_row"),
-            trailing = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
         )
         HairlineDivider(startIndent = 16.dp)
         GroupedRow(
@@ -316,13 +257,6 @@ internal fun Phase12ToolsSection(
             enabled = !busy,
             role = Role.Button,
             modifier = Modifier.testTag("profile_backup_row"),
-            trailing = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
         )
         HairlineDivider(startIndent = 16.dp)
         val activeProfile = state.profile
@@ -341,13 +275,6 @@ internal fun Phase12ToolsSection(
             enabled = !busy && activeProfile != null,
             role = if (activeProfile != null) Role.Button else null,
             modifier = Modifier.tourEntry(QuickTourStep.PDF).testTag("profile_pdf_row"),
-            trailing = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                )
-            },
         )
     }
 
@@ -430,55 +357,41 @@ private fun HomeWidgetConfigSheet(
     val todoPinUnsupportedMsg = stringResource(R.string.todo_widget_sheet_pin_unsupported)
     val pinRequestedMsg = stringResource(R.string.widget_sheet_pin_requested)
 
-    SettingsToolSheet(QuickTourStep.WIDGET, onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.widget_sheet_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                    modifier = Modifier.semantics { heading() },
-                )
-                TertiaryButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.portal_entry_close))
-                }
+    GroupedSheet(
+        title = stringResource(R.string.profile_widget_row_title),
+        dismiss = onDismiss,
+        action = stringResource(R.string.widget_sheet_pin_action),
+        actionEnabled = !busy,
+        actionTag = "widget_pin_button",
+        onAction = {
+            val requested = HomeWidgetManager.canRequestPin(context) && when (selectedKind) {
+                HomeWidgetPreviewKind.TIMETABLE -> HomeWidgetManager.requestPinWidget(context)
+                HomeWidgetPreviewKind.TODO -> HomeWidgetManager.requestPinTodoWidget(context)
             }
-
-            SegmentedControl(
-                items = HomeWidgetPreviewKind.entries,
-                selected = selectedKind,
-                onSelect = {
-                    selectedKind = it
-                    pinFeedback = null
-                },
-                label = { kind ->
-                    when (kind) {
-                        HomeWidgetPreviewKind.TIMETABLE -> timetableTabLabel
-                        HomeWidgetPreviewKind.TODO -> todoTabLabel
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.tourAnchor(QuickTourStep.WIDGET).testTag("widget_kind_selector"),
-                role = Role.Tab,
-            )
-
-            Text(
-                text = stringResource(R.string.widget_sheet_preview_label),
-                style = MsritianTheme.typography.captionMedium,
-                color = colors.muted,
-            )
+            pinFeedback = when {
+                requested -> pinRequestedMsg
+                selectedKind == HomeWidgetPreviewKind.TODO -> todoPinUnsupportedMsg
+                else -> pinUnsupportedMsg
+            }
+        },
+        tour = QuickTourStep.WIDGET,
+    ) {
+        SheetGroup(modifier = Modifier.tourAnchor(QuickTourStep.WIDGET).testTag("widget_kind_selector")) {
+            HomeWidgetPreviewKind.entries.forEachIndexed { index, kind ->
+                if (index > 0) SheetDivider()
+                val chosen = selectedKind == kind
+                SheetRow(
+                    if (kind == HomeWidgetPreviewKind.TIMETABLE) timetableTabLabel else todoTabLabel,
+                    modifier = Modifier.semantics { selected = chosen },
+                    enabled = !busy,
+                    onClick = { selectedKind = kind; pinFeedback = null },
+                    trailing = { if (chosen) Text("✓", color = colors.accent, style = MsritianTheme.typography.headline) },
+                )
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.widget_sheet_preview_label), Modifier.padding(start = 12.dp),
+                style = MsritianTheme.typography.captionMedium, color = colors.textSecondary)
             key(selectedKind) {
                 androidx.compose.ui.viewinterop.AndroidView(
                     modifier = Modifier.fillMaxWidth().height(204.dp).testTag("widget_preview_card"),
@@ -492,30 +405,8 @@ private fun HomeWidgetConfigSheet(
                 )
             }
 
-            pinFeedback?.let { msg ->
-                NoticeBanner(tone = NoticeTone.INFO) { Text(msg) }
-            }
-
-            PrimaryButton(
-                onClick = {
-                    val requested = HomeWidgetManager.canRequestPin(context) && when (selectedKind) {
-                        HomeWidgetPreviewKind.TIMETABLE -> HomeWidgetManager.requestPinWidget(context)
-                        HomeWidgetPreviewKind.TODO -> HomeWidgetManager.requestPinTodoWidget(context)
-                    }
-                    pinFeedback = when {
-                        requested -> pinRequestedMsg
-                        selectedKind == HomeWidgetPreviewKind.TODO -> todoPinUnsupportedMsg
-                        else -> pinUnsupportedMsg
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("widget_pin_button"),
-            ) {
-                Text(stringResource(R.string.widget_sheet_pin_action))
-            }
         }
+        pinFeedback?.let { NoticeBanner(tone = NoticeTone.INFO) { Text(it) } }
     }
 }
 
@@ -577,16 +468,18 @@ private fun BackupRestoreSheet(
         }
     }
 
+    var pendingRestore by remember { mutableStateOf<Uri?>(null) }
     val openBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+    ) { uri -> pendingRestore = uri }
+
+    fun restore(uri: Uri) {
         val passChars = restorePass.toCharArray()
         restorePass = ""
         if (passChars.isEmpty()) {
             statusTone = NoticeTone.ERROR
             statusText = "Enter the backup passphrase before selecting a file."
-            return@rememberLauncherForActivityResult
+            return
         }
         working = true
         statusText = null
@@ -603,145 +496,87 @@ private fun BackupRestoreSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!working) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
-        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
+    GroupedSheet(
+        title = stringResource(R.string.backup_sheet_title),
+        dismiss = { if (!working) onDismiss() },
+        closeEnabled = !working,
+        secure = true,
+        trailingDismiss = true,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.backup_sheet_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                    modifier = Modifier.semantics { heading() },
-                )
-                TertiaryButton(onClick = onDismiss, enabled = !working) {
-                    Text(stringResource(R.string.portal_entry_close))
-                }
-            }
-
-            NoticeBanner(tone = NoticeTone.INFO, announcePolitely = false) {
-                Text(stringResource(R.string.backup_sheet_privacy_body), style = MsritianTheme.typography.caption)
-            }
-
-            statusText?.let { msg ->
-                NoticeBanner(tone = statusTone ?: NoticeTone.INFO) {
-                    Text(msg)
-                }
-            }
-
-            GroupedCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.backup_export_section),
-                    style = MsritianTheme.typography.headline,
-                    color = colors.text,
-                )
-                AppTextField(
-                    value = exportPass,
-                    onValueChange = { exportPass = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
-                    enabled = !busy && !working && hasSyncedSemesters,
-                    label = { Text(stringResource(R.string.backup_passphrase_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Next,
-                    ),
-                    modifier = Modifier.testTag("backup_export_passphrase"),
-                )
-                AppTextField(
-                    value = exportConfirm,
-                    onValueChange = { exportConfirm = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
-                    enabled = !busy && !working && hasSyncedSemesters,
-                    label = { Text(stringResource(R.string.backup_passphrase_confirm_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                    modifier = Modifier.testTag("backup_export_confirm"),
-                )
-                PrimaryButton(
-                    onClick = {
-                        val p = exportPass.toCharArray()
-                        val c = exportConfirm.toCharArray()
-                        val err = runCatching { LocalBackupEngine.validateNewPassphrase(p, c) }.exceptionOrNull()
-                        p.fill('\u0000')
-                        c.fill('\u0000')
-                        if (err != null) {
-                            statusTone = NoticeTone.ERROR
-                            statusText = err.message
-                        } else {
-                            statusText = null
-                            val dateStamp = LocalDate.now(PortalSyncEnvironment.clock()).toString()
-                            createBackupLauncher.launch("msritian-backup-$dateStamp.msritian")
-                        }
-                    },
-                    enabled = !busy && !working && hasSyncedSemesters,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("backup_export_button"),
-                ) {
-                    Text(
-                        if (working) stringResource(R.string.backup_working)
-                        else stringResource(R.string.backup_export_action),
-                    )
-                }
-            }
-
-            GroupedCard(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = stringResource(R.string.backup_restore_section),
-                    style = MsritianTheme.typography.headline,
-                    color = colors.text,
-                )
-                AppTextField(
-                    value = restorePass,
-                    onValueChange = { restorePass = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
-                    enabled = !busy && !working,
-                    label = { Text(stringResource(R.string.backup_restore_passphrase_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                    modifier = Modifier.testTag("backup_restore_passphrase"),
-                )
-                SecondaryButton(
-                    onClick = {
-                        if (restorePass.isEmpty()) {
-                            statusTone = NoticeTone.ERROR
-                            statusText = "Enter the backup passphrase first."
-                        } else {
-                            statusText = null
-                            openBackupLauncher.launch(arrayOf("*/*"))
-                        }
-                    },
-                    enabled = !busy && !working,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("backup_restore_button"),
-                ) {
-                    Text(stringResource(R.string.backup_restore_action))
-                }
-            }
+        val canExport = !busy && !working && hasSyncedSemesters
+        val password = KeyboardOptions(
+            keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done,
+        )
+        statusText?.let { NoticeBanner(tone = statusTone ?: NoticeTone.INFO) { Text(it) } }
+        SheetGroup(footer = stringResource(R.string.backup_export_note)) {
+            SheetField(
+                exportPass, { exportPass = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
+                stringResource(R.string.backup_passphrase_label), Modifier.testTag("backup_export_passphrase"),
+                enabled = canExport, keyboardOptions = password.copy(imeAction = ImeAction.Next),
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            SheetDivider()
+            SheetField(
+                exportConfirm, { exportConfirm = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
+                stringResource(R.string.backup_passphrase_confirm_label), Modifier.testTag("backup_export_confirm"),
+                enabled = canExport, keyboardOptions = password, visualTransformation = PasswordVisualTransformation(),
+            )
+            SheetDivider()
+            SheetRow(
+                stringResource(if (working) R.string.backup_working else R.string.backup_export_action),
+                modifier = Modifier.testTag("backup_export_button"), enabled = canExport, action = true,
+                onClick = {
+                    val p = exportPass.toCharArray()
+                    val c = exportConfirm.toCharArray()
+                    val err = runCatching { LocalBackupEngine.validateNewPassphrase(p, c) }.exceptionOrNull()
+                    p.fill('\u0000')
+                    c.fill('\u0000')
+                    if (err != null) {
+                        statusTone = NoticeTone.ERROR
+                        statusText = err.message
+                    } else {
+                        statusText = null
+                        val dateStamp = LocalDate.now(PortalSyncEnvironment.clock()).toString()
+                        createBackupLauncher.launch("msritian-backup-$dateStamp.msritian")
+                    }
+                },
+            )
+        }
+        SheetGroup(footer = stringResource(R.string.backup_restore_note)) {
+            SheetField(
+                restorePass, { restorePass = it.take(LocalBackupEngine.MAX_PASSPHRASE_LENGTH) },
+                stringResource(R.string.backup_restore_passphrase_label), Modifier.testTag("backup_restore_passphrase"),
+                enabled = !busy && !working, keyboardOptions = password, visualTransformation = PasswordVisualTransformation(),
+            )
+            SheetDivider()
+            SheetRow(
+                stringResource(R.string.backup_restore_action),
+                modifier = Modifier.testTag("backup_restore_button"), enabled = !busy && !working,
+                destructive = true,
+                onClick = {
+                    if (restorePass.isEmpty()) {
+                        statusTone = NoticeTone.ERROR
+                        statusText = "Enter the backup passphrase first."
+                    } else {
+                        statusText = null
+                        openBackupLauncher.launch(arrayOf("*/*"))
+                    }
+                },
+            )
+        }
+        pendingRestore?.let { uri ->
+            AppAlertDialog(
+                onDismissRequest = { pendingRestore = null },
+                properties = androidx.compose.ui.window.DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                title = { Text("Restore this backup?") },
+                text = { Text("This can overwrite matching academic records on this device. Local plans and class changes are kept.") },
+                confirmButton = {
+                    TextButton(enabled = !busy && !working, onClick = { pendingRestore = null; restore(uri) }) {
+                        Text("Restore", color = colors.error)
+                    }
+                },
+                dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+            )
         }
     }
 }
@@ -795,134 +630,62 @@ private fun PdfExportSheet(
         }
     }
 
-    SettingsToolSheet(QuickTourStep.PDF, { if (!working) onDismiss() }) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                InfoLabel(stringResource(R.string.pdf_sheet_title), stringResource(R.string.pdf_sheet_body),
-                    Modifier.weight(1f))
-                TertiaryButton(onClick = onDismiss, enabled = !working) {
-                    Text(stringResource(R.string.portal_entry_close))
-                }
-            }
-
+    GroupedSheet(
+        title = stringResource(R.string.pdf_sheet_title),
+        dismiss = { if (!working) onDismiss() },
+        closeEnabled = !working,
+        action = stringResource(R.string.pdf_save_action),
+        actionEnabled = !busy && !working,
+        actionTag = "pdf_save_button",
+        onAction = { createPdfLauncher.launch("MSRITian-Semester-${targetProfile.semester}.pdf") },
+        tour = QuickTourStep.PDF,
+    ) {
+        val enabled = !busy && !working
+        SheetGroup(footer = stringResource(R.string.pdf_sheet_body) + " " + stringResource(R.string.pdf_include_usn_hint)) {
+            val label = stringResource(R.string.pdf_semester_label)
             if (availableSemesters.size > 1) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.pdf_semester_label),
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        availableSemesters.forEach { prof ->
-                            val selected = prof.id == targetProfile.id
-                            FilterChip(
-                                selected = selected,
-                                enabled = !busy && !working,
-                                onClick = {
-                                    selectedProfileId = prof.id
-                                    savedUri = null
-                                    statusText = null
-                                },
-                                modifier = Modifier.heightIn(min = MsritianButtonDefaults.MinTouchHeight),
-                                shape = MsritianTheme.shapes.small,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = colors.surface,
-                                    labelColor = colors.text,
-                                    selectedContainerColor = colors.accentContainer,
-                                    selectedLabelColor = colors.onAccentContainer,
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = !busy && !working,
-                                    selected = selected,
-                                    borderColor = colors.input,
-                                    selectedBorderColor = colors.accent,
-                                ),
-                                label = { Text("Sem ${prof.semester}") },
-                            )
-                        }
-                    }
-                }
-            }
-
-            GroupedCard(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                        .clip(MsritianTheme.shapes.small)
-                        .toggleable(
-                            interactionSource = null,
-                            indication = null,
-                            value = includeUsn,
-                            enabled = !busy && !working,
-                            role = Role.Switch,
-                            onValueChange = {
-                                includeUsn = it
-                                savedUri = null
-                                statusText = null
-                            },
-                        )
-                        .tourAnchor(QuickTourStep.PDF).testTag("pdf_include_usn_switch")
-                        .padding(vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                SheetMenu(label, targetProfile.semester.toString(), enabled,
+                    availableSemesters.map { "Semester ${it.semester}" },
+                    availableSemesters.indexOfFirst { it.id == targetProfile.id },
                 ) {
-                    InfoLabel(stringResource(R.string.pdf_include_usn_label),
-                        stringResource(R.string.pdf_include_usn_hint), Modifier.weight(1f))
+                    selectedProfileId = availableSemesters[it].id
+                    savedUri = null
+                    statusText = null
+                }
+            } else SheetRow(label, value = targetProfile.semester.toString())
+            SheetDivider()
+            SheetRow(
+                stringResource(R.string.pdf_include_usn_label),
+                modifier = Modifier.toggleable(
+                    value = includeUsn, enabled = enabled, role = Role.Switch,
+                    onValueChange = {
+                        includeUsn = it
+                        savedUri = null
+                        statusText = null
+                    },
+                ).tourAnchor(QuickTourStep.PDF).testTag("pdf_include_usn_switch"),
+                enabled = enabled,
+                trailing = {
                     Switch(
-                        checked = includeUsn,
-                        onCheckedChange = null,
-                        enabled = !busy && !working,
+                        checked = includeUsn, onCheckedChange = null, enabled = enabled,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = colors.onAccent,
-                            checkedTrackColor = colors.accent,
-                            uncheckedThumbColor = colors.muted,
-                            uncheckedTrackColor = colors.controls,
-                            uncheckedBorderColor = colors.input,
+                            checkedThumbColor = colors.onAccent, checkedTrackColor = colors.accent,
+                            uncheckedThumbColor = colors.muted, uncheckedTrackColor = colors.controls,
+                            uncheckedBorderColor = colors.textSecondary,
+                            disabledUncheckedBorderColor = colors.textSecondary.copy(alpha = .55f),
                         ),
                     )
-                }
-            }
-
-            statusText?.let { msg ->
-                NoticeBanner(tone = statusTone ?: NoticeTone.INFO) {
-                    Text(msg)
-                }
-            }
-
-            PrimaryButton(
-                onClick = {
-                    createPdfLauncher.launch("MSRITian-Semester-${targetProfile.semester}.pdf")
                 },
-                enabled = !busy && !working,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pdf_save_button"),
-            ) {
-                Text(
-                    if (working) stringResource(R.string.pdf_working)
-                    else stringResource(R.string.pdf_save_action),
-                )
-            }
-
-            savedUri?.let { uri ->
-                val noViewerText = stringResource(R.string.pdf_no_viewer)
-                SecondaryButton(
+            )
+        }
+        if (working) Text(stringResource(R.string.pdf_working), color = colors.textSecondary)
+        statusText?.let { NoticeBanner(tone = statusTone ?: NoticeTone.INFO) { Text(it) } }
+        savedUri?.let { uri ->
+            val noViewerText = stringResource(R.string.pdf_no_viewer)
+            SheetGroup {
+                SheetRow(
+                    stringResource(R.string.pdf_open_saved_action),
+                    modifier = Modifier.testTag("pdf_open_saved_button"), enabled = !working, action = true,
                     onClick = {
                         val viewIntent = Intent(Intent.ACTION_VIEW)
                             .setDataAndType(uri, "application/pdf")
@@ -933,39 +696,8 @@ private fun PdfExportSheet(
                             Toast.makeText(context, noViewerText, Toast.LENGTH_SHORT).show()
                         }
                     },
-                    enabled = !working,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("pdf_open_saved_button"),
-                ) {
-                    Text(stringResource(R.string.pdf_open_saved_action))
-                }
+                )
             }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SettingsToolSheet(step: QuickTourStep, onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    val stage = LocalTour.current?.takeIf { it.step == step }
-    val guide = LocalSheetGuide.current
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheet,
-        containerColor = MsritianTheme.colors.background,
-        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
-    ) {
-        content()
-        if (stage != null) {
-            LaunchedEffect(stage, sheet) {
-                snapshotFlow { sheet.currentValue == SheetValue.Expanded && stage.bounds != null }.first { it }
-                withFrameNanos { }
-                stage.hideSheet = { sheet.hide() }
-                stage.settled = true
-            }
-            guide()
         }
     }
 }

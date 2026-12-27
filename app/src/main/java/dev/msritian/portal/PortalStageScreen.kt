@@ -176,7 +176,7 @@ internal fun PortalStageScreen(
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = c.surface,
-            border = BorderStroke(1.dp, c.outlineVariant),
+            border = dev.msritian.ui.MsritianTheme.colors.cardStroke,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 24.dp),
@@ -201,7 +201,7 @@ internal fun PortalStageScreen(
                     modifier = Modifier.size(116.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val trackColor = c.outlineVariant
+                    val trackColor = dev.msritian.ui.MsritianTheme.colors.control
                     val activeColor = c.primary
                     val shimmerColor = c.primary.copy(alpha = 0.25f)
                     Canvas(Modifier.fillMaxSize().padding(6.dp)) {
@@ -319,7 +319,7 @@ internal fun PortalStageScreen(
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = c.surface,
-            border = BorderStroke(1.dp, c.outlineVariant),
+            border = dev.msritian.ui.MsritianTheme.colors.cardStroke,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),

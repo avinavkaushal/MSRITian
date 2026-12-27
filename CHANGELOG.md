@@ -1,5 +1,18 @@
 # Changes
 
+## 1.0.40 · Planner, PDF reader and Resources
+
+- Planner uses new To-do, Week and Archive illustrations. An empty To-do list shows a sample row and swipe hints, then gives the row to your first task.
+- The PDF reader has floating controls, document search, page thumbnails, contents and bookmarks. Its More menu offers Fit page, Go to page and optional page dimming.
+- Resources includes more syllabus editions and branches, question papers and Saved documents. Syllabus coverage varies by branch and study year.
+- Profile, Settings and the Home calendar have updated layouts. The marks calculator supports assessments graded out of 50 when the component maxima establish that scheme.
+
+## Unreleased · Improved local CAPTCHA recognition
+
+- Local sign-in CAPTCHA recognition now uses a compact on-device CRNN model on the tight CAPTCHA crop. Low-confidence or invalid readings fall back to manual entry instead of guessing.
+- Removed the two older DdddOCR verifier models (~26 MB), cutting packaged assets and simplifying recognition to one local model.
+- No changes to sync, credentials, offline records, or network behavior. CAPTCHA images and guesses remain local and are never logged or stored.
+
 ## 1.0.29 · Portal visibility during sync
 
 - Fixed a bug that could show portal pages during an in-app sync. You can still swipe back and navigate while sync runs.

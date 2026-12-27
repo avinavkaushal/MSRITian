@@ -1,6 +1,5 @@
 package dev.msritian.ui
 
-import android.app.DatePickerDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,18 +24,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -487,7 +481,7 @@ internal fun SmartTimetableOverrideSheet(
         )
     }
     var coursePickerExpanded by rememberSaveable(requestKey) {
-        mutableStateOf(isAddingExtra && sortedCourses.size <= 6)
+        mutableStateOf(false)
     }
     var targetDateIso by rememberSaveable(requestKey) {
         mutableStateOf(
@@ -509,6 +503,7 @@ internal fun SmartTimetableOverrideSheet(
     var savingLocal by remember { mutableStateOf(false) }
     var formError by rememberSaveable(requestKey) { mutableStateOf<String?>(null) }
     var activeTimePickerTarget by remember { mutableStateOf<String?>(null) }
+    var pickingDate by rememberSaveable(requestKey) { mutableStateOf(false) }
 
     val selectedCourse = sortedCourses.firstOrNull { it.id == selectedCourseId } ?: scheduled?.course
     val targetDate = remember(targetDateIso, today) { parseSlotDateOrNull(targetDateIso) ?: today }
@@ -518,69 +513,143 @@ internal fun SmartTimetableOverrideSheet(
     val holidaysOnTarget = remember(targetDate, smartIndex) { smartIndex.holidaysByDate[targetDate].orEmpty() }
     val disabled = busy || savingLocal
 
-    activeTimePickerTarget?.let { target ->
-        val isStart = target == "start"
-        val initialMinutes = if (isStart) {
-            parsedStart ?: 540
-        } else {
-            (parsedEnd?.takeIf { it < 1440 } ?: ((parsedStart ?: 540) + 55).coerceAtMost(1435))
-        }
-        val pickerState = rememberTimePickerState(
-            initialHour = (initialMinutes / 60).coerceIn(0, 23),
-            initialMinute = (initialMinutes % 60).coerceIn(0, 59),
-            is24Hour = true,
-        )
-        AlertDialog(
-            onDismissRequest = { activeTimePickerTarget = null },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            title = {
-                Text(
-                    if (isStart) stringResource(R.string.timetable_start_label)
-                    else stringResource(R.string.timetable_end_label),
-                )
-            },
-            text = {
-                TimePicker(
-                    state = pickerState,
-                    colors = TimePickerDefaults.colors(
-                        clockDialColor = colors.highlight,
-                        clockDialSelectedContentColor = colors.onAccent,
-                        clockDialUnselectedContentColor = colors.text,
-                        selectorColor = colors.accent,
-                        containerColor = colors.surface,
-                        timeSelectorSelectedContainerColor = colors.accentContainer,
-                        timeSelectorUnselectedContainerColor = colors.controls,
-                        timeSelectorSelectedContentColor = colors.onAccentContainer,
-                        timeSelectorUnselectedContentColor = colors.text,
-                    ),
-                )
-            },
-            confirmButton = {
-                TertiaryButton(
-                    onClick = {
-                        val minutes = pickerState.hour * 60 + pickerState.minute
-                        if (isStart) startInput = formatTimeMinute(minutes)
-                        else endInput = formatTimeMinute(minutes)
-                        formError = null
-                        activeTimePickerTarget = null
-                    },
-                ) {
-                    Text(stringResource(R.string.onboarding_dob_picker_confirm), color = colors.accent)
-                }
-            },
-            dismissButton = {
-                TertiaryButton(onClick = { activeTimePickerTarget = null }) {
-                    Text(stringResource(R.string.onboarding_cancel), color = colors.muted)
-                }
-            },
-        )
+    if (pickingDate) DashboardDateDialog(targetDate, { pickingDate = false }) {
+        targetDateIso = it.toString()
+        formError = null
+        pickingDate = false
     }
 
-    ModalBottomSheet(
+    activeTimePickerTarget?.let { target ->
+        val isStart = target == "start"
+        val initial = if (isStart) parsedStart ?: 540 else parsedEnd ?: ((parsedStart ?: 540) + 55).coerceAtMost(1440)
+        ClassTimeSheet(initial, isStart, dismiss = { activeTimePickerTarget = null }) { minutes ->
+            if (isStart) startInput = formatTimeMinute(minutes) else endInput = formatTimeMinute(minutes)
+            formError = null
+            activeTimePickerTarget = null
+        }
+        return
+    }
+
+    val submit: () -> Unit = {
+        val kind = if (isAddingExtra || isEditingExtra) {
+            SmartOverrideKind.EXTRA
+        } else {
+            SmartOverrideKind.RESCHEDULED
+        }
+        val ovrId = when {
+            isEditingExtra && existingOverride != null -> existingOverride.id
+            isAddingExtra -> "extra-${UUID.randomUUID()}"
+            else -> entryOverrideId(profileId, requireNotNull(originalEntry).id, sourceDate.toString())
+        }
+        val built = validateAndBuildSmartOverride(
+            profileId = profileId,
+            kind = kind,
+            overrideId = ovrId,
+            sourceEntry = if (kind == SmartOverrideKind.EXTRA) null else originalEntry,
+            course = selectedCourse,
+            sourceDate = sourceDate,
+            targetDate = targetDate,
+            startMinute = parsedStart,
+            endMinute = parsedEnd,
+            rawRoom = roomInput,
+            index = smartIndex,
+            nowMillis = PortalSyncEnvironment.clock().millis(),
+            locale = locale,
+        )
+        built.onSuccess { override ->
+            savingLocal = true
+            scope.launch {
+                SmartTimetableStore.saveOverride(context, override)
+                savingLocal = false
+                onDismiss()
+            }
+        }.onFailure { err ->
+            formError = err.message ?: "Check the class details and try again."
+        }
+    }
+    if (isAddingExtra || isEditingExtra) {
+        var removingExtra by remember { mutableStateOf(false) }
+        val pickDate: () -> Unit = { pickingDate = true }
+        GroupedSheet(
+            title = "Extra class", dismiss = { if (!disabled) onDismiss() },
+            closeLabel = "Cancel", closeEnabled = !disabled,
+            action = "Save", actionEnabled = !disabled && selectedCourse != null,
+            actionTag = "smart_override_save_button", onAction = submit,
+            page = if (coursePickerExpanded) SheetPage("Course", { coursePickerExpanded = false }) {
+                CourseSheetOptions(sortedCourses, selectedCourseId, allowNone = false,
+                    optionTagPrefix = "smart_extra_course_") {
+                    selectedCourseId = requireNotNull(it).id
+                    coursePickerExpanded = false
+                    formError = null
+                }
+            } else null,
+        ) {
+            val durations = listOf(55, 110)
+            SheetGroup {
+                SheetRow("Course", value = selectedCourse?.name ?: "No courses", maxLines = 2,
+                    enabled = !disabled && sortedCourses.isNotEmpty(),
+                    onClick = { coursePickerExpanded = true },
+                    modifier = Modifier.testTag("smart_extra_course_picker"),
+                )
+                SheetDivider()
+                SheetRow("Date", value = formatSmartDateLabel(targetDate, today, locale),
+                    enabled = !disabled, onClick = pickDate, modifier = Modifier.testTag("smart_override_date_button"))
+                SheetDivider()
+                SheetRow("Start", value = startInput, enabled = !disabled,
+                    onClick = { activeTimePickerTarget = "start" }, modifier = Modifier.testTag("smart_override_start_field"))
+                SheetDivider()
+                SheetRow("End", value = endInput, enabled = !disabled,
+                    onClick = { activeTimePickerTarget = "end" }, modifier = Modifier.testTag("smart_override_end_field"))
+                SegmentedControl(
+                    items = durations, selected = (parsedEnd ?: 0) - (parsedStart ?: 0),
+                    onSelect = { duration ->
+                        endInput = formatTimeMinute(((parsedStart ?: 540) + duration).coerceAtMost(1440))
+                        formError = null
+                    }, label = { if (it == 55) "55 min" else "1h 50m" },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    enabled = !disabled && parsedStart != null, role = Role.RadioButton,
+                )
+            }
+            SheetGroup(footer = "Applies only to this date.") {
+                SheetField(roomInput, {
+                    roomInput = it.filterNot(Char::isISOControl).take(MAX_TIMETABLE_ROOM_LENGTH)
+                    formError = null
+                }, "Room (optional)", enabled = !disabled, modifier = Modifier.testTag("smart_override_room_field"),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Done))
+            }
+            if (holidaysOnTarget.isNotEmpty()) NoticeBanner(tone = NoticeTone.WARNING) {
+                Text(stringResource(R.string.smart_override_holiday_warning, holidaysOnTarget.joinToString(", ") { it.title }))
+            }
+            formError?.let { NoticeBanner(tone = NoticeTone.ERROR, modifier = Modifier.testTag("smart_override_error_banner")) { Text(it) } }
+            if (existingOverride != null) SheetGroup {
+                SheetRow(stringResource(R.string.smart_override_remove_extra),
+                    modifier = Modifier.testTag("smart_override_restore"), enabled = !disabled,
+                    destructive = true, onClick = { removingExtra = true })
+            }
+        }
+        if (removingExtra && existingOverride != null) AppAlertDialog(
+            onDismissRequest = { removingExtra = false },
+            title = { Text("Remove extra class?") },
+            text = { Text(selectedCourse?.name.orEmpty()) },
+            confirmButton = {
+                TertiaryButton(onClick = {
+                    removingExtra = false
+                    savingLocal = true
+                    scope.launch {
+                        SmartTimetableStore.removeOverride(context, profileId, existingOverride.id)
+                        savingLocal = false
+                        onDismiss()
+                    }
+                }) { Text("Remove", color = colors.error) }
+            },
+            dismissButton = { TertiaryButton(onClick = { removingExtra = false }) { Text("Cancel") } },
+        )
+        return
+    }
+
+    AppBottomSheet(
         onDismissRequest = { if (!disabled) onDismiss() },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
     ) {
         Column(
             modifier = Modifier
@@ -591,10 +660,7 @@ internal fun SmartTimetableOverrideSheet(
                 .padding(bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Title(
-                if (isAddingExtra) stringResource(R.string.smart_override_extra_sheet_title)
-                else stringResource(R.string.smart_override_sheet_title),
-            )
+            Title(stringResource(R.string.smart_override_sheet_title))
 
             if (scheduled != null) {
                 GroupedCard(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -721,96 +787,6 @@ internal fun SmartTimetableOverrideSheet(
                         }
                     }
                 }
-            } else if (isEditingExtra && existingOverride != null) {
-                SecondaryButton(
-                    onClick = {
-                        savingLocal = true
-                        scope.launch {
-                            SmartTimetableStore.removeOverride(context, profileId, existingOverride.id)
-                            savingLocal = false
-                            onDismiss()
-                        }
-                    },
-                    enabled = !disabled,
-                    colors = MsritianButtonDefaults.secondaryDestructiveColors(),
-                    border = MsritianButtonDefaults.destructiveBorder(!disabled),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("smart_override_restore"),
-                ) {
-                    Text(stringResource(R.string.smart_override_remove_extra))
-                }
-            }
-
-            if (isAddingExtra || isEditingExtra) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.timetable_course_label),
-                            style = MsritianTheme.typography.captionMedium,
-                            color = colors.muted,
-                        )
-                        if (sortedCourses.size > 6) {
-                            TertiaryButton(
-                                onClick = { coursePickerExpanded = !coursePickerExpanded },
-                                enabled = !disabled,
-                            ) {
-                                Text(if (coursePickerExpanded) "Done" else "Change")
-                            }
-                        }
-                    }
-                    if (!coursePickerExpanded && selectedCourse != null) {
-                        GroupedCard(
-                            onClick = { if (!disabled) coursePickerExpanded = true },
-                            border = BorderStroke(1.dp, colors.accent),
-                        ) {
-                            Text(
-                                text = "${selectedCourse.code} · ${selectedCourse.name}",
-                                style = MsritianTheme.typography.headline,
-                                color = colors.text,
-                            )
-                        }
-                    } else {
-                        GroupedListCard {
-                            sortedCourses.forEachIndexed { index, course ->
-                                if (index > 0) HairlineDivider(startIndent = 16.dp)
-                                val chosen = course.id == selectedCourseId
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                                        .clickable(enabled = !disabled, role = Role.RadioButton) {
-                                            selectedCourseId = course.id
-                                            if (sortedCourses.size > 6) coursePickerExpanded = false
-                                            formError = null
-                                        }
-                                        .testTag("smart_extra_course_${course.code}")
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${course.code} · ${course.name}",
-                                        style = MsritianTheme.typography.headline,
-                                        color = if (chosen) colors.accent else colors.text,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (chosen) {
-                                        Text(
-                                            text = "Selected",
-                                            style = MsritianTheme.typography.captionMedium,
-                                            color = colors.accent,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -820,18 +796,7 @@ internal fun SmartTimetableOverrideSheet(
                     color = colors.muted,
                 )
                 SecondaryButton(
-                    onClick = {
-                        DatePickerDialog(
-                            context,
-                            { _, y, m, d ->
-                                targetDateIso = LocalDate.of(y, m + 1, d).toString()
-                                formError = null
-                            },
-                            targetDate.year,
-                            targetDate.monthValue - 1,
-                            targetDate.dayOfMonth,
-                        ).show()
-                    },
+                    onClick = { pickingDate = true },
                     enabled = !disabled,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -931,7 +896,7 @@ internal fun SmartTimetableOverrideSheet(
                             modifier = Modifier.heightIn(min = MsritianButtonDefaults.MinTouchHeight),
                             shape = MsritianTheme.shapes.small,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.controls,
+                                containerColor = MsritianTheme.colors.control,
                                 labelColor = colors.text,
                                 selectedContainerColor = colors.accentContainer,
                                 selectedLabelColor = colors.onAccentContainer,
@@ -996,43 +961,7 @@ internal fun SmartTimetableOverrideSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 PrimaryButton(
-                    onClick = {
-                        val kind = if (isAddingExtra || isEditingExtra) {
-                            SmartOverrideKind.EXTRA
-                        } else {
-                            SmartOverrideKind.RESCHEDULED
-                        }
-                        val ovrId = when {
-                            isEditingExtra && existingOverride != null -> existingOverride.id
-                            isAddingExtra -> "extra-${UUID.randomUUID()}"
-                            else -> entryOverrideId(profileId, requireNotNull(originalEntry).id, sourceDate.toString())
-                        }
-                        val built = validateAndBuildSmartOverride(
-                            profileId = profileId,
-                            kind = kind,
-                            overrideId = ovrId,
-                            sourceEntry = if (kind == SmartOverrideKind.EXTRA) null else originalEntry,
-                            course = selectedCourse,
-                            sourceDate = sourceDate,
-                            targetDate = targetDate,
-                            startMinute = parsedStart,
-                            endMinute = parsedEnd,
-                            rawRoom = roomInput,
-                            index = smartIndex,
-                            nowMillis = PortalSyncEnvironment.clock().millis(),
-                            locale = locale,
-                        )
-                        built.onSuccess { override ->
-                            savingLocal = true
-                            scope.launch {
-                                SmartTimetableStore.saveOverride(context, override)
-                                savingLocal = false
-                                onDismiss()
-                            }
-                        }.onFailure { err ->
-                            formError = err.message ?: "Check the class details and try again."
-                        }
-                    },
+                    onClick = submit,
                     enabled = !disabled && selectedCourse != null,
                     modifier = Modifier
                         .fillMaxWidth()

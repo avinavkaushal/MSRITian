@@ -1,0 +1,4 @@
+@eie2|0dda0367217eeeda316fb1e8dc3424b54ca2b8f1b6d4c88474cd70e210d37ad5
+1|SYN301|Synthetic circuits|CORE|3
+2|SYN302|Synthetic signals|CORE|3
+3|SYN303|Synthetic sensors|CORE|3

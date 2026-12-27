@@ -52,7 +52,7 @@ internal object PortalSyncEnvironment {
         testTargetFactory?.invoke() ?: PortalBridgePolicy.LivePortalTarget
 
     fun securityCodeRecognizer(context: Context): SecurityCodeRecognizer =
-        testRecognizer ?: DdddSecurityCodeRecognizer.shared(context)
+        testRecognizer ?: PortalSecurityCodeRecognizer.shared(context)
 
     fun clock(): Clock = testClock ?: Clock.systemDefaultZone()
 

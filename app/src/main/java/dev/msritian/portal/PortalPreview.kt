@@ -83,6 +83,7 @@ data class PortalPreview(
     val timetable: PortalTimetableImport = PortalTimetableImport(),
     val events: PortalEventsImport = PortalEventsImport(),
     val examHistory: ExamHistory? = null,
+    val warning: String? = null,
 ) {
     fun batch(
         semester: Int,
@@ -213,6 +214,7 @@ internal fun parsePreview(
         timetable = timetable,
         events = events,
         examHistory = parseExamHistory(obj, time),
+        warning = optionalWarning(obj.optJSONObject("warning")),
     )
 }
 
@@ -359,16 +361,30 @@ private fun parseRow(
     val code = obj.getString("code")
     val id = courseKey("preview", code)
     fun label(s: String) = s.also { require(it.none { c -> c.isISOControl() || Character.getType(c) == 16 }) }
+    val issue = obj.nullableText("attendanceIssue")
+    val marksStale = obj.optBoolean("marksStale", false)
+    val counts = obj.optJSONArray("counts")
+    val inferred = obj.optJSONArray("inferred")?.let { indices ->
+        require(indices.length() <= 400)
+        List(indices.length()) { indices.getInt(it) }.toSet()
+    }.orEmpty()
+    require(preserveFutureSlots || (issue == null && !marksStale))
     val slots = obj.getJSONArray("slots").let { list ->
-        require(list.length() in 1..400)
+        require(list.length() in 0..400 && inferred.all { it in 0 until list.length() })
+        if (issue != null) require(list.length() == 0 && counts == null)
+        else require(list.length() > 0 || counts != null)
         List(list.length()) { i ->
             val a = list.getJSONArray(i)
             require(a.length() == 4 && a.get(3) is Boolean)
-            AttendanceSlot(id, a.getString(0), a.getInt(1), a.getInt(2), a.getBoolean(3))
+            AttendanceSlot(id, a.getString(0), a.getInt(1), a.getInt(2), a.getBoolean(3), inferredTime = i in inferred)
         }
     }
+    val present = slots.count { it.present }
+    counts?.let {
+        require(it.length() == 2 && it.get(0) == present && it.get(1) == slots.size - present)
+    }
     val marks = obj.getJSONArray("marks").let { list ->
-        require(list.length() in 1..30)
+        require(if (marksStale) list.length() == 0 else list.length() in 1..30)
         List(list.length()) { i ->
             val a = list.getJSONArray(i)
             val name = label(a.getString(0))
@@ -380,26 +396,30 @@ private fun parseRow(
     }
     val final = obj.getJSONArray("final")
     require(final.length() == 2 && (final.value(0) == null || final.value(1) != null))
+    if (marksStale) require(final.isNull(0) && final.isNull(1))
     val course = Course(
         id, "preview", code, label(obj.getString("name")), CourseType.OTHER,
-        slots.count { it.present }, slots.count { !it.present }, slots.size, obj.getDouble("percent"),
+        present.takeIf { issue == null }, (slots.size - present).takeIf { issue == null },
+        slots.size.takeIf { issue == null }, obj.getDouble("percent"),
+        attendanceIssue = issue, marksStale = marksStale, countsVerified = counts != null,
         equalWeight = false, finalCie = final.value(0), maxCie = final.value(1),
     )
-    val row = CourseSnapshot(course, marks, slots)
+    val row = CourseSnapshot(course, marks, dev.msritian.data.numberAttendance(slots))
     // Validate the entire source before optionally separating out future-dated sessions.
     // Never turn scheduled attendance into an absence or infer an equal weight.
     guarded("Course $position · invalid attendance or marks") {
         validateCourse("preview", row, today, allowFutureSlots = true)
     }
-    if (preserveFutureSlots) return row
+    if (preserveFutureSlots || slots.isEmpty()) return row
     val latest = slots.maxOf { LocalDate.parse(it.date) }
     if (latest <= today) return row
-    val (future, completed) = slots.partition { LocalDate.parse(it.date) > today }
+    val (future, completed) = row.slots.partition { LocalDate.parse(it.date) > today }
     excludedDates[code] = future.map { it.date }.sorted()
     return row.copy(
         course = course.copy(
             present = completed.takeIf { it.isNotEmpty() }?.count { it.present },
             absent = completed.takeIf { it.isNotEmpty() }?.count { !it.present },
+            countsVerified = false,
             conducted = completed.size.takeIf { it > 0 },
         ),
         slots = completed,
