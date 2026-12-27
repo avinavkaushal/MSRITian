@@ -1,12 +1,16 @@
 package dev.msritian.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +31,9 @@ internal fun AppUpdateDialog(model: UpdateModel) {
     val state = model.state
     if (state == UpdateState.Idle) return
     val context = LocalContext.current
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        (model.state as? UpdateState.Available)?.let { model.download(it.release) }
+    }
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val allowed = remember(state, lifecycle) {
         state is UpdateState.Ready && context.packageManager.canRequestPackageInstalls()
@@ -39,8 +46,8 @@ internal fun AppUpdateDialog(model: UpdateModel) {
         is UpdateState.Ready -> "Update verified"
         else -> "Checking for updates…"
     }
-    AlertDialog(
-        onDismissRequest = model::dismiss,
+    AppAlertDialog(
+        onDismissRequest = { if (state !is UpdateState.Downloading) model.dismiss() },
         title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -55,21 +62,29 @@ internal fun AppUpdateDialog(model: UpdateModel) {
                             style = MaterialTheme.typography.bodySmall)
                     }
                     is UpdateState.Downloading -> {
-                        LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth())
-                        Text("${state.percent}%")
+                        LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth(), trackColor = MsritianTheme.colors.control)
+                        Text("${state.percent}% · You can switch apps. After pausing, resume from Profile → Settings → About → Check for updates.")
+                        if (!context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
+                            Text("Notifications are off. Return here to check progress.")
+                        }
                     }
                     is UpdateState.Current -> Text("MSRITian v${state.version} is installed. No newer stable release is available.")
                     is UpdateState.Failure -> Text(state.message)
                     is UpdateState.Ready -> Text(if (allowed)
                         "MSRITian v${state.version} is ready. Confirm the update in Android to keep your saved data."
                         else "To install v${state.version}, allow installs from MSRITian in Android settings. Then come back and tap Install.")
-                    else -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else -> LinearProgressIndicator(Modifier.fillMaxWidth(), trackColor = MsritianTheme.colors.control)
                 }
             }
         },
         confirmButton = {
             when (state) {
-                is UpdateState.Available -> PrimaryButton(onClick = { model.download(state.release) }) { Text("Update now") }
+                is UpdateState.Available -> PrimaryButton(onClick = {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    else model.download(state.release)
+                }) { Text(if (state.resume) "Resume update" else "Update now") }
                 is UpdateState.Ready -> PrimaryButton(onClick = {
                     try {
                         if (allowed) {
@@ -98,6 +113,7 @@ internal fun AppUpdateDialog(model: UpdateModel) {
                     Text(when (state) {
                         is UpdateState.Available, is UpdateState.Ready -> "Later"
                         is UpdateState.Failure -> "Close"
+                        is UpdateState.Downloading -> "Pause"
                         else -> "Cancel"
                     })
                 }

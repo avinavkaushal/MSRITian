@@ -14,7 +14,7 @@
     <string name="semester_history_sheet_title">Switch semester</string>
     <string name="semester_history_sheet_subtitle">Saved semesters stay isolated to your current account and work offline.</string>
 
-    <string name="profile_tools_title">Widget, backup &amp; export</string>
+    <string name="profile_tools_title">Data</string>
     <string name="profile_widget_row_title">Home widget</string>
     <string name="profile_widget_state_visible">Timetable &amp; to-do widgets</string>
     <string name="profile_backup_row_title">Local backup &amp; restore</string>
@@ -22,16 +22,14 @@
     <string name="profile_pdf_row_title">Export PDF report</string>
     <string name="profile_pdf_row_subtitle">Attendance &amp; CIE summary for Semester %1$d</string>
 
-    <string name="widget_sheet_title">Home screen widget</string>
     <string name="widget_sheet_preview_label">Widget preview</string>
-    <string name="widget_sheet_pin_action">Add widget to home screen</string>
+    <string name="widget_sheet_pin_action">Add</string>
     <string name="widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian timetable.</string>
     <string name="widget_sheet_pin_requested">Widget request sent to your launcher.</string>
 
     <string name="backup_sheet_title">Local backup &amp; restore</string>
-    <string name="backup_sheet_privacy_body">Your passphrase protects semester records, marks, attendance, plans, dated class changes, credits, GPA scenarios, targets and exam history. Login details, sessions, change history, reminders and device settings are excluded. Restore keeps local plans and class changes and fills missing GPA values. If interrupted, restore the same file again.</string>
-    <string name="backup_export_section">Create encrypted backup</string>
-    <string name="backup_restore_section">Restore from backup file</string>
+    <string name="backup_export_note">Your passphrase protects semester records, marks, attendance, plans, dated class changes, credits, GPA scenarios, targets and exam history. Login details, sessions, change history, reminders and device settings are excluded.</string>
+    <string name="backup_restore_note">Restore keeps local plans and class changes and fills missing GPA values. If interrupted, restore the same file again.</string>
     <string name="backup_passphrase_label">Backup passphrase (min 8 chars)</string>
     <string name="backup_passphrase_confirm_label">Confirm passphrase</string>
     <string name="backup_export_action">Save encrypted backup…</string>
@@ -44,7 +42,7 @@
     <string name="pdf_semester_label">Semester</string>
     <string name="pdf_include_usn_label">Include USN on PDF</string>
     <string name="pdf_include_usn_hint">DOB and login details are never included.</string>
-    <string name="pdf_save_action">Save PDF…</string>
+    <string name="pdf_save_action">Save</string>
     <string name="pdf_open_saved_action">Open saved PDF</string>
     <string name="pdf_no_viewer">No PDF viewer app is installed.</string>
     <string name="pdf_working">Generating PDF…</string>

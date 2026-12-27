@@ -24,7 +24,8 @@
   const LIVE_INTER_COURSE_DELAY_MS = 400;
 
   class ReadFailure {
-    constructor(code, stage) {
+    constructor(code, stage, detail = null) {
+      this.detail = detail;
       this.code = code;
       this.stage = stage;
     }
@@ -563,7 +564,7 @@
       const response = await fetch(url.href, {
         method: "GET",
         credentials: "same-origin",
-        redirect: "error",
+        redirect: "manual",
         cache: "no-store",
         signal: fetchController.signal,
       });
@@ -577,7 +578,7 @@
       if (run.timedOut || fetchTimedOut || err?.name === "AbortError" || err?.name === "TimeoutError") {
         throw new ReadFailure("TIMEOUT", stage);
       }
-      throw new ReadFailure("REDIRECT_OR_NETWORK", stage);
+      throw new ReadFailure("REDIRECT_OR_NETWORK", stage, "NETWORK");
     } finally {
       run.inFlight--;
       clearTimeout(timer);
@@ -591,8 +592,19 @@
       return parse(detailTables);
     } catch (error) {
       const reason = error?.message;
+      // Recover only recognized detail layouts. Transport, auth, redirects,
+      // unexpected pages and size limits still abort the entire read.
+      if (run.mode === "semester" && stage === "Attendance" &&
+          /^ATT_(COLUMNS|INDEX|STATUS|DATE|COUNTS|DUPLICATE|EMPTY)$/.test(reason)) {
+        return { slots: [], attendanceIssue: reason };
+      }
+      if (run.mode === "semester" && stage === "CIE" && reason === "layout" &&
+          detailTables.some(t => Array.from(t.rows[0]?.cells ?? []).some((c, i, cells) =>
+            /\bcie\b/i.test(c.textContent.trim()) && /att/i.test(cells[i + 1]?.textContent ?? "")))) {
+        return { marks: [], final: [null, null], marksStale: true };
+      }
       const known = stage === "Attendance" &&
-        /^ATT_(COLUMNS|INDEX|STATUS|DATE|TIME|TIME_ORDER|DUPLICATE|HEADER|NO_TABLE|EMPTY|LIMIT)$/.test(reason);
+        /^ATT_(COLUMNS|INDEX|STATUS|DATE|TIME|TIME_ORDER|COUNTS|DUPLICATE|HEADER|NO_TABLE|EMPTY|LIMIT)$/.test(reason);
       throw new ReadFailure(known ? reason : "INCOMPLETE_DATA", stage);
     }
   }
@@ -619,11 +631,11 @@
         }
       })())
     ) {
-      throw new ReadFailure("REDIRECT_OR_NETWORK", stage);
+      throw new ReadFailure("REDIRECT_OR_NETWORK", stage, "REDIRECT");
     }
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        throw new ReadFailure("ACCESS_DENIED", stage);
+        throw new ReadFailure("ACCESS_DENIED", stage, "HTTP_" + response.status);
       }
       if (response.status === 429) {
         throw new ReadFailure("RATE_LIMITED", stage);
@@ -646,7 +658,7 @@
     }
     const doc = new DOMParser().parseFromString(html, "text/html");
     if (doc.querySelector("meta[http-equiv='refresh' i]")) {
-      throw new ReadFailure("REDIRECT_OR_NETWORK", stage);
+      throw new ReadFailure("REDIRECT_OR_NETWORK", stage, "REDIRECT");
     }
     const blockedState = inspectBlockState(doc);
     if (blockedState !== null) {
@@ -829,6 +841,7 @@
   }
 
   async function fetchScheduleDocSafely(url, stageName, run, alreadyPaced = false) {
+    if (run.offline) return { ok: false, doc: null };
     if (!alreadyPaced) await paceScheduleFetch(stageName, run);
     try {
       const doc = await fetchDetailDoc(url, stageName, run);
@@ -837,10 +850,15 @@
       }
       return { ok: true, doc };
     } catch (err) {
-      if (
-        err instanceof ReadFailure &&
-        (err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA")
-      ) {
+      if (!(err instanceof ReadFailure) || run.cancelled || run.timedOut) throw err;
+      const transport = err.detail === "NETWORK" || err.code === "TIMEOUT";
+      if (transport || err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA") {
+        if (transport) {
+          // End optional traffic, including a pending peer. Keep completed reads.
+          run.offline = true;
+          run.controller.abort();
+        }
+        run.warning ??= { stage: stageName, code: err.detail ?? err.code };
         return { ok: false, doc: null };
       }
       throw err;
@@ -930,19 +948,20 @@
       weekUrls.push(weekUrl);
     }
 
+    const weekStage = url => url === weekLinks.nextUrl ? "Timetable next week" : "Timetable previous week";
     let pairedWeeks = null;
-    if (run.pairTimetableWeeks && !weekLinks.ambiguous && weekUrls.length === 2) {
+    if (!run.offline && run.pairTimetableWeeks && !weekLinks.ambiguous && weekUrls.length === 2) {
       await paceScheduleFetch("Timetable", run);
       pairedWeeks = await awaitReadPair(
         run,
-        fetchScheduleDocSafely(weekUrls[0], "Timetable", run, true),
-        fetchScheduleDocSafely(weekUrls[1], "Timetable", run, true),
+        fetchScheduleDocSafely(weekUrls[0], weekStage(weekUrls[0]), run, true),
+        fetchScheduleDocSafely(weekUrls[1], weekStage(weekUrls[1]), run, true),
       );
     }
 
     // Parse in the original order and merge through the same validation path.
     for (const [index, weekUrl] of weekUrls.entries()) {
-      const weekFetch = pairedWeeks === null ? await fetchScheduleDocSafely(weekUrl, "Timetable", run) : pairedWeeks[index];
+      const weekFetch = pairedWeeks === null ? await fetchScheduleDocSafely(weekUrl, weekStage(weekUrl), run) : pairedWeeks[index];
       if (!weekFetch.ok) {
         hadPartialFailure = true;
         continue;
@@ -1000,6 +1019,7 @@
     const run = {
       readId: readId ?? null,
       mode,
+      cache: {},
       paired: mode === "semester" && pairCourseReads,
       pairScheduleReads: mode === "semester" && pairCourseReads && pairScheduleReads,
       pairTimetableWeeks: mode === "semester" && pairCourseReads && pairScheduleReads && pairTimetableWeeks,
@@ -1093,8 +1113,8 @@
         };
 
         progress("Attendance");
-        const attendance = fetchParsedDetail(attUrl, "Attendance", run, CourseParser.attendance);
-        let slots;
+        const attendance = fetchParsedDetail(attUrl, "Attendance", run, CourseParser.attendanceDetail);
+        let attendanceResult;
         let parsedMarks;
         if (run.paired) {
           // The next course and the optional schedule reads wait for both
@@ -1106,9 +1126,9 @@
             return result;
           });
           const marks = fetchParsedDetail(marksUrl, "CIE", run, CourseParser.marks);
-          [slots, parsedMarks] = await awaitReadPair(run, attendanceWithProgress, marks);
+          [attendanceResult, parsedMarks] = await awaitReadPair(run, attendanceWithProgress, marks);
         } else {
-          slots = await attendance;
+          attendanceResult = await attendance;
           if (!active || run.cancelled || currentRun !== run) return;
           progress("CIE");
           parsedMarks = await fetchParsedDetail(marksUrl, "CIE", run, CourseParser.marks);
@@ -1119,9 +1139,8 @@
           code: course.code,
           name: course.name,
           percent: course.percent,
-          slots,
-          marks: parsedMarks.marks,
-          final: parsedMarks.final,
+          ...attendanceResult,
+          ...parsedMarks,
         });
       }
 
@@ -1162,7 +1181,13 @@
       if (mode === "semester") {
         const inlineTimetable = CourseParser.timetable(document, uniqueCourseCodes);
         const inlineEvents = CourseParser.events(document, uniqueCourseCodes);
-        const { timetableUrls, eventsUrls, examUrls } = discoverScheduleLinks();
+        const cache = run.cache;
+        const links = discoverScheduleLinks();
+        // Timing repairs may need fresh timetable evidence.
+        const timetableUrls = cache.timetable === true && !records.some(r => r.unresolved?.length)
+          ? [] : links.timetableUrls;
+        const eventsUrls = cache.events === true ? [] : links.eventsUrls;
+        const examUrls = cache.history === true ? [] : links.examUrls;
 
         // Pair only two unambiguous landing pages that the ordinary reader
         // would actually fetch. The linked timetable weeks still wait.
@@ -1263,6 +1288,10 @@
         }
       }
 
+      for (const record of records) {
+        CourseParser.resolveTimes(record, semesterConflict ? [] : timetable.entries ?? []);
+        if (!record.counts) delete record.counts;
+      }
       const payload = {
         courses: records,
         expected: resolvedCourses.length,
@@ -1273,6 +1302,7 @@
               branch: effectiveBranch,
               section: effectiveSection,
               semesterConflict,
+              ...(run.warning ? { warning: run.warning } : {}),
               ...(conflictMessage ? { conflictMessage } : {}),
               timetable,
               events,
@@ -1305,6 +1335,7 @@
         inIncognitoContext: true,
         isTopWindow: true,
         stage: errStage,
+        ...(err?.detail ? { detail: err.detail } : {}),
         code,
       });
     } finally {
@@ -1316,6 +1347,12 @@
   port.onMessage.addListener(msg => {
     if (!msg || typeof msg !== "object") return;
     const readId = typeof msg.readId === "number" && Number.isFinite(msg.readId) ? msg.readId : null;
+    if (msg.type === "sectionCache") {
+      if (readId !== null && currentRun?.mode === "semester" && currentRun.readId === readId) {
+        currentRun.cache = msg.cache ?? {};
+      }
+      return;
+    }
     if (msg.type === "cancelRead") {
       cancelCurrentRun(readId);
       return;

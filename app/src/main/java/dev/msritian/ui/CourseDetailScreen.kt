@@ -97,6 +97,7 @@ private val GOAL_PRESETS = listOf(75.0, 85.0, 90.0)
 internal fun CourseDetailScreen(
     snapshot: CourseSnapshot,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
+    syllabusSemester: Int? = null,
     onBack: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -120,6 +121,7 @@ internal fun CourseDetailScreen(
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.course_detail_back), color = colors.accent)
         }
+        syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
     // Course header
@@ -149,6 +151,11 @@ internal fun CourseDetailScreen(
             }
         }
         Title(course.name)
+        course.attendanceIssue?.let { reason ->
+            val explanation = if (course.conducted == null) "History unavailable." else "Showing previous history."
+            Text("Portal percentage updated. $explanation Predictions paused. ($reason)",
+                style = MsritianTheme.typography.caption, color = colors.muted)
+        }
         course.sourceDate?.let { date ->
             Text(
                 text = "Source date $date",
@@ -186,6 +193,8 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
         else -> "Meets ${number(course.threshold)}% target"
     }
     val provenanceLabel = when {
+        course.attendanceIssue != null -> "Reported by portal · history incomplete"
+        course.conducted == 0 && !partition.hasAdvanceEntries -> "No classes conducted yet"
         course.reportedPercent != null && partition.hasAdvanceEntries && eligibility == AttendanceEligibilityReason.COMPATIBLE ->
             "Reported by portal · ${partition.advanceCount} in advance excluded"
         course.reportedPercent != null && partition.hasAdvanceEntries && eligibility == AttendanceEligibilityReason.ZERO_CONDUCTED ->
@@ -820,12 +829,16 @@ private fun SessionSlotRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
-                text = "${formatTimeMinute(slot.startMinute)} – ${formatTimeMinute(slot.endMinute)}",
+                text = if (slot.startMinute < 0) "Time unavailable" else "${formatTimeMinute(slot.startMinute)} – ${formatTimeMinute(slot.endMinute)}",
                 style = MsritianTheme.typography.numericBody,
                 color = colors.text,
             )
             Text(
-                text = if (isAdvance) "$durationMin min · Recorded in advance" else "$durationMin min",
+                text = listOfNotNull(
+                    if (slot.startMinute < 0) "Date only" else "$durationMin min",
+                    if (slot.inferredTime) "Estimated time" else null,
+                    if (isAdvance) "Recorded in advance" else null,
+                ).joinToString(" · "),
                 style = MsritianTheme.typography.caption.tabularFigures(),
                 color = if (isAdvance) colors.onAccentContainer else colors.muted,
             )
@@ -972,7 +985,9 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 val missingNote = when (baseline.eligibility) {
                     AttendanceEligibilityReason.CONTRADICTORY_COUNTS ->
                         "Stored counts conflict · enter starting counts"
-                    else -> if (course.conducted != null && course.conducted > 0) {
+                    else -> if (course.attendanceIssue != null) {
+                        "History incomplete. Enter starting counts for a manual estimate."
+                    } else if (course.conducted != null && course.conducted > 0) {
                         "Attended count missing (conducted: ${course.conducted}) — enter starting counts"
                     } else {
                         "Counts unavailable · enter starting counts"
@@ -1015,7 +1030,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                             .testTag("goal_preset_${preset.toInt()}"),
                         shape = MsritianTheme.shapes.small,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.surface,
+                            containerColor = colors.control,
                             labelColor = colors.text,
                             selectedContainerColor = colors.accentContainer,
                             selectedLabelColor = colors.onAccentContainer,

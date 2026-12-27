@@ -1,17 +1,7 @@
 package dev.msritian.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
 
@@ -42,7 +33,6 @@ internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modif
             colors.accent.copy(alpha = 0.55f),
         ),
     )
-
     GroupedCard(
         onClick = onClick,
         modifier = modifier
@@ -60,17 +50,14 @@ internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modif
         contentPadding = PaddingValues(0.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 96.dp)
+            modifier = Modifier.fillMaxWidth()
                 .drawWithCache {
-                    // A static translucent wash and directional highlight approximate frosted glass.
                     val tint = Brush.linearGradient(
                         listOf(colors.accent.copy(alpha = 0.20f), colors.surface.copy(alpha = 0.42f)),
                     )
                     val highlight = Brush.radialGradient(
                         colors = listOf(
-                            (if (colors.isDark) colors.accent else Color.White).copy(alpha = 0.30f),
+                            (if (colors.isDark) colors.accent else GlassWhite).copy(alpha = 0.30f),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * 0.18f, 0f),
@@ -81,51 +68,20 @@ internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modif
                         drawRect(highlight)
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 22.dp)
+                .heightIn(min = 56.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(colors.accent, MsritianTheme.shapes.button),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_graduation_cap),
-                    contentDescription = null,
-                    tint = colors.onAccent,
-                    modifier = Modifier.size(28.dp),
-                )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.phase11_card_title),
+                    style = MsritianTheme.typography.title2, fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary)
+                Text(stringResource(R.string.credits_gpa_entry_subtitle),
+                    style = MsritianTheme.typography.bodySecondary, color = colors.onAccentContainer)
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.phase11_card_title),
-                    style = MsritianTheme.typography.title2,
-                    color = colors.text,
-                )
-                Text(
-                    text = stringResource(R.string.credits_gpa_entry_subtitle),
-                    style = MsritianTheme.typography.bodySecondary,
-                    color = colors.onAccentContainer,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .background(colors.accent.copy(alpha = 0.16f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_chevron),
-                    contentDescription = null,
-                    tint = colors.onAccentContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(16.dp),
+                tint = colors.onAccentContainer)
         }
     }
 }

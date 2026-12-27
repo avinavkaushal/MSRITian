@@ -1,10 +1,19 @@
 package dev.msritian.ui
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -19,15 +28,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
@@ -48,6 +61,7 @@ import java.time.LocalDate
 internal enum class AcademicsSection(val label: String) {
     COURSES("Attendance"),
     MARKS("Marks"),
+    RESOURCES("Resources"),
 }
 
 internal enum class CoursesFilter(val label: String) {
@@ -124,6 +138,7 @@ private fun formatCourseInsightText(
     eligibility: AttendanceEligibilityReason,
     advanceCount: Int,
 ): String {
+    if (course.attendanceIssue != null) return if (course.conducted == null) "History unavailable" else "Previous history"
     val insight = when (eligibility) {
         AttendanceEligibilityReason.COMPATIBLE -> countTargetInsight(course, estimate = false)
         AttendanceEligibilityReason.REPORTED_COUNT_MISMATCH,
@@ -198,22 +213,24 @@ internal fun AcademicsOverviewScreen(
     onSyncClick: () -> Unit,
     sectionAnchor: Modifier = Modifier,
     gpaAnchor: Modifier = Modifier,
+    resources: @Composable (Boolean) -> Unit,
 ) {
-    val colors = MsritianTheme.colors
-    val active = state.profile
-
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(8.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Title(stringResource(R.string.academics_title))
-        SyncSemesterButton(
-            busy = busy,
-            onClick = onSyncClick,
-            modifier = Modifier.testTag("academics_sync_button"),
-        )
+        androidx.compose.foundation.layout.Box(Modifier.largeHeaderTitle()) { Title(stringResource(R.string.academics_title)) }
+        HeaderActions {
+            if (section == AcademicsSection.RESOURCES) {
+                Spacer(Modifier.size(MsritianButtonDefaults.MinTouchHeight))
+            } else SyncSemesterButton(
+                busy = busy,
+                onClick = onSyncClick,
+                modifier = Modifier.testTag("academics_sync_button"),
+            )
+        }
     }
 
     if (error != null) {
@@ -221,6 +238,62 @@ internal fun AcademicsOverviewScreen(
             Text(error)
         }
     }
+    SegmentedControl(
+        items = AcademicsSection.entries,
+        selected = section,
+        onSelect = onSectionChange,
+        label = { it.label },
+        modifier = sectionAnchor.testTag("academics_section_control"),
+        fitLabels = true,
+    )
+
+    SlidingSections(section, "Academics section") { page ->
+        if (page == AcademicsSection.RESOURCES) resources(page == section)
+        else AcademicRecords(state, page, filter, homeAttendanceTarget, today, onFilterChange, onPredict, onSelectCourse, gpaAnchor)
+    }
+}
+
+@Composable
+internal fun <T : Enum<T>> SlidingSections(target: T, label: String, content: @Composable (T) -> Unit) {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    AnimatedContent(
+        targetState = target,
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+        transitionSpec = {
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                val direction = if ((targetState.ordinal > initialState.ordinal) != rtl) 1 else -1
+                (slideInHorizontally(tween(SegmentedSelectionMillis)) { it * direction } togetherWith
+                    slideOutHorizontally(tween(SegmentedSelectionMillis)) { -it * direction }).using(null)
+            } else {
+                (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            }
+        },
+        label = label,
+    ) { page ->
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .then(if (page == target) Modifier else Modifier.clearAndSetSemantics { }),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            content(page)
+        }
+    }
+}
+
+@Composable
+private fun AcademicRecords(
+    state: DashboardState,
+    section: AcademicsSection,
+    filter: CoursesFilter,
+    homeAttendanceTarget: Int,
+    today: LocalDate,
+    onFilterChange: (CoursesFilter) -> Unit,
+    onPredict: () -> Unit,
+    onSelectCourse: (String) -> Unit,
+    gpaAnchor: Modifier,
+) {
+    val colors = MsritianTheme.colors
+    val active = state.profile
     if (active == null) {
         GroupedCard {
             Text(
@@ -243,14 +316,6 @@ internal fun AcademicsOverviewScreen(
         return
     }
 
-    SegmentedControl(
-        items = AcademicsSection.entries,
-        selected = section,
-        onSelect = onSectionChange,
-        label = { it.label },
-        modifier = sectionAnchor.testTag("academics_section_control"),
-    )
-
     val partitions = remember(state.courses, today) {
         state.courses.map { it.partitionAttendance(today) }
     }
@@ -260,6 +325,7 @@ internal fun AcademicsOverviewScreen(
     )
 
     when (section) {
+        AcademicsSection.RESOURCES -> Unit
         AcademicsSection.COURSES -> CoursesSection(
             courses = state.courses,
             partitions = partitions,
@@ -331,7 +397,7 @@ private fun CoursesSection(
                     .testTag("courses_filter_${item.name.lowercase()}"),
                 shape = MsritianTheme.shapes.small,
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.surface,
+                    containerColor = colors.control,
                     labelColor = colors.text,
                     selectedContainerColor = colors.accentContainer,
                     selectedLabelColor = colors.onAccentContainer,

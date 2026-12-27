@@ -70,7 +70,7 @@ Open **Profile → Preferences**. The **Attendance target** defaults to 85% and 
 
 **Already on v1.0.24 or later?** Install future [production updates](https://github.com/avinavkaushal/MSRITian/releases/latest) over the existing app to keep your data. Do not uninstall for routine updates.
 
-The release build checks GitHub for a newer stable version when you open the dashboard, once every 24 hours after a successful check. You can also tap **Profile → Check for updates** at any time. An offline check leaves your saved records available and can retry on a later open.
+The release build checks GitHub for a newer stable version when you open the dashboard, once every 24 hours after a successful check. You can also tap **Profile → Settings → About → Check for updates** at any time. An offline check leaves your saved records available and can retry on a later open.
 
 Choose **Later** to wait a day or **Update now** to download the APK. After verification, allow installs from MSRITian if Android asks, return to the app and tap **Install**. Confirm the update without uninstalling the app to keep your data.
 
@@ -127,3 +127,14 @@ Use synthetic data in tests and bug reports. Keep student identifiers, screensho
 | Development | [Conventions](AGENTS.md) · [Testing](TESTING.md) · [Design system](DESIGN_SYSTEM.md) |
 | Implementation | [Architecture](ARCHITECTURE.md) · [Data schema](DATA_SCHEMA.md) · [Portal feasibility](FEASIBILITY.md) |
 | Project history and plans | [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) |
+
+## Syllabus catalogue maintenance
+
+`tools/update_syllabus.py` reads public MSRIT department listings and their published PDFs; it does not use student portal credentials. Install Python 3 and Poppler (`pdftotext` on PATH, or pass `--pdftotext /path/to/pdftotext`). Keep source snapshots and audit output outside this repository. Review a dry run before applying changes:
+
+```sh
+python3 tools/update_syllabus.py --cache-dir /tmp/msritian-syllabus-cache --dry-run --report /tmp/syllabus-audit.txt
+python3 tools/update_syllabus.py --cache-dir /tmp/msritian-syllabus-cache --offline --apply --report /tmp/syllabus-applied.txt
+```
+
+The updater retains prior catalogue keys/digests and existing index identities, generates course page and word-to-page indexes, and reports unavailable/ambiguous listings and Unclassified courses. A category is only displayed when supported by the scheme. Review the audit, particularly changed edition/semester mappings and course classifications, before releasing. Cached previous PDF downloads and favourites are not replaced by the updater. Run `python3 -m unittest discover -s tools -p 'test_*.py'` and the app's offline checks before building.

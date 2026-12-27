@@ -30,7 +30,7 @@ internal data class ModelPrediction(
 
 /**
  * Pure preprocessing, geometry validation, Lanczos-3 resizing, grayscale conversion, and
- * greedy CTC decoding matching DdddOCR's model contract.
+ * greedy CTC decoding for the bundled portal CRNN model.
  */
 internal object SecurityCodeImageProcessor {
     const val MAX_IMAGE_BYTES = 256 * 1024
@@ -40,7 +40,8 @@ internal object SecurityCodeImageProcessor {
     const val MIN_ASPECT_RATIO = 0.5
     const val MAX_ASPECT_RATIO = 32.0
     const val TARGET_HEIGHT = 64
-    const val MIN_CROP_CONFIDENCE = 0.90
+    const val CRNN_INPUT_WIDTH = 224
+    const val CRNN_INPUT_PADDING = 1.0f
     const val CROP_X_FRACTION = 0.045
     const val CROP_Y_FRACTION = 0.12
     const val CONTRAST_LOW_QUANTILE = 0.01
@@ -250,10 +251,11 @@ internal object SecurityCodeImageProcessor {
         (width.toDouble() * (TARGET_HEIGHT.toDouble() / height.toDouble())).toInt().coerceAtLeast(1)
 
     /**
-     * Resizes an opaque RGB pixel buffer to (targetWidth x 64) using separable Lanczos-3 resampling
-     * and converts to ITU-R BT.601 grayscale normalized to [0f, 1f], matching DdddOCR preprocessing.
+     * Resizes an opaque RGB pixel buffer to height 64 with aspect-preserving width using
+     * separable Lanczos-3 resampling and ITU-R BT.601 grayscale, then right-pads with white
+     * (`1.0f`) or truncates to a fixed 224-column tensor for the specialized CRNN model.
      */
-    fun toModelInputTensor(buffer: RgbPixelBuffer): Pair<FloatBuffer, LongArray> {
+    fun toCrnnInputTensor(buffer: RgbPixelBuffer): Pair<FloatBuffer, LongArray> {
         val targetWidth = targetWidthFor(buffer.width, buffer.height)
         val gray = resizeLanczos3ToGrayscaleFloat(
             pixels = buffer.pixels,
@@ -262,7 +264,23 @@ internal object SecurityCodeImageProcessor {
             dstWidth = targetWidth,
             dstHeight = TARGET_HEIGHT,
         )
-        return FloatBuffer.wrap(gray) to longArrayOf(1L, 1L, TARGET_HEIGHT.toLong(), targetWidth.toLong())
+        val fixed = FloatArray(TARGET_HEIGHT * CRNN_INPUT_WIDTH) { CRNN_INPUT_PADDING }
+        val keep = min(targetWidth, CRNN_INPUT_WIDTH)
+        for (row in 0 until TARGET_HEIGHT) {
+            System.arraycopy(
+                gray,
+                row * targetWidth,
+                fixed,
+                row * CRNN_INPUT_WIDTH,
+                keep,
+            )
+        }
+        return FloatBuffer.wrap(fixed) to longArrayOf(
+            1L,
+            1L,
+            TARGET_HEIGHT.toLong(),
+            CRNN_INPUT_WIDTH.toLong(),
+        )
     }
 
     internal fun resizeLanczos3ToGrayscaleFloat(
@@ -361,15 +379,13 @@ internal object SecurityCodeImageProcessor {
         return (sin(piX) / piX) * (sin(piX3) / piX3)
     }
 
-    /**
-     * Computes softmax confidence and greedy CTC output over logits shaped `(seqLen, numClasses)`.
-     */
-    fun decodeLogits(
+    /** Greedy CTC decoding for the bundled 37-class portal CRNN model. */
+    fun decodeCrnnLogits(
         logits: FloatBuffer,
         outputShape: LongArray,
-        charset: CharArray,
     ): ModelPrediction? {
-        if (charset.size != DdddOcrCharsets.CHARSET_SIZE) return null
+        val charset = PortalCrnnCharset.TABLE
+        if (charset.size < 2 || charset[PortalCrnnCharset.BLANK_INDEX] != '\u0000') return null
         val (seqLen, numClasses) = resolveOutputDims(outputShape) ?: return null
         if (seqLen <= 0 || numClasses != charset.size) return null
         if (logits.remaining() < seqLen * numClasses) return null
@@ -401,9 +417,9 @@ internal object SecurityCodeImageProcessor {
             confidenceSum += 1.0 / sumExp
 
             if (argmaxIdx != prevIdx) {
-                if (argmaxIdx != DdddOcrCharsets.BLANK_INDEX) {
+                if (argmaxIdx != PortalCrnnCharset.BLANK_INDEX) {
                     val ch = charset[argmaxIdx]
-                    if (ch == DdddOcrCharsets.NON_ALNUM_CHAR) {
+                    if (ch == PortalCrnnCharset.NON_ALNUM_CHAR) {
                         hasUnexpectedChar = true
                     } else {
                         sb.append(ch)
@@ -430,11 +446,5 @@ internal object SecurityCodeImageProcessor {
         }
         2 -> shape[0].toInt() to shape[1].toInt()
         else -> null
-    }
-
-    fun isHighConfidence(prediction: ModelPrediction?, expectedCode: String): Boolean {
-        if (prediction == null || prediction.code != expectedCode) return false
-        val conf = prediction.confidence
-        return conf.isFinite() && conf in MIN_CROP_CONFIDENCE..1.0
     }
 }

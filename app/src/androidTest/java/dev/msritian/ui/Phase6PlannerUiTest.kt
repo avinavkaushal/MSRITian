@@ -291,6 +291,75 @@ class Phase6PlannerUiTest {
     }
 
     @Test
+    fun emptyPlannerGuideYieldsToFirstTaskAndReturnsAfterCompletionOrDeletion() {
+        val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
+        PortalSyncEnvironment.configureTestEnvironment(dbName, clock) { error("Offline Planner fixture") }
+        resetEnv()
+        val account = PortalAccountStore(app).configure("1MS24ZZ201", LocalDate.of(2003, 7, 15))
+        val profile = Profile("portal-${account.id}-4", "Sample Student", 4)
+        val course = Course(courseKey(profile.id, "GEN101"), profile.id, "GEN101", "Sample", CourseType.THEORY)
+        val repo = DashboardModel.sharedRepository(app)
+        runBlocking { repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))), clock.millis()) }
+
+        fun bounds(label: String): Rect {
+            val node = awaitNode(label) { it.text?.toString() == label }
+            return Rect().also(node::getBoundsInScreen)
+        }
+        fun addTask(title: String) {
+            click("Add To-do")
+            awaitLabel("New item")
+            setEditableField(0, title)
+            click("Save")
+            awaitLabel("Complete $title")
+            assertNoLabel("Your first to-do")
+            assertNoLabel("Your agenda is clear")
+        }
+        val activity = launchMain()
+        try {
+            awaitLabel(app.expectedHomeGreeting())
+            click("Planner")
+            val agendaTitle = bounds("Your agenda is clear")
+            val guide = awaitNode("example card") { it.text?.toString() == "Your first to-do" }
+            assertTrue(generateSequence(guide) { it.parent }.none { it.isClickable || it.isCheckable })
+            val left = bounds("swipe left to edit")
+            val right = bounds("swipe right to finish")
+            assertTrue("Swipe hints overlap", left.right <= right.left)
+            assertFalse("Add hint overlaps its button", Rect.intersects(bounds("start here"), actionBounds("Add To-do")))
+
+            click("Week")
+            assertEquals(agendaTitle.top, bounds("Nothing scheduled this week").top)
+            click("To-do")
+            click("Archive")
+            runner.uiAutomation.waitForIdle(350, 5000)
+            assertEquals(agendaTitle.top, bounds("No archived items").top)
+            click("Back")
+            assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
+
+            addTask("First task")
+            click("Complete First task")
+            awaitLabel("Your first to-do")
+            click("Archive")
+            awaitLabel("Unarchive First task")
+            click("Back")
+
+            addTask("Delete this task")
+            click("Delete this task")
+            click("Delete item")
+            awaitLabel("Delete this item?")
+            click("Delete")
+            awaitLabel("Your first to-do")
+            awaitLabel("Your agenda is clear")
+            assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
+            assertEquals(listOf("First task"), runBlocking { repo.plans(profile.id).first().map { it.title } })
+        } finally {
+            runner.runOnMainSync { if (!activity.isFinishing) activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
     fun pendingRowsCommitWhenLeavingPlannerAndStoppingActivity() {
         val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
         PortalSyncEnvironment.configureTestEnvironment(dbName, clock) { error("Offline fixture") }
@@ -321,7 +390,7 @@ class Phase6PlannerUiTest {
         }
         val activity = launchMain()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Planner")
             val checks = titles.map { action("Complete $it") }
             val home = action("Home")
@@ -329,7 +398,7 @@ class Phase6PlannerUiTest {
             checks.first().performAction(AccessibilityNodeInfo.ACTION_CLICK)
             checks.drop(1).forEach(::tap)
             tap(home)
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Planner")
             click("Archive")
             awaitCompletion(true)
@@ -340,11 +409,11 @@ class Phase6PlannerUiTest {
             val leave = action("Home")
             restore.forEach(::tap)
             tap(leave)
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Planner")
             awaitCompletion(false)
             assertEquals(titles.size, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
-            awaitLabel("Moved back to To-do")
+            assertNoLabel("Moved back to To-do")
             titles.forEach { awaitLabel("Complete $it") }
 
             runner.uiAutomation.waitForIdle(500, 5000)
@@ -404,7 +473,7 @@ class Phase6PlannerUiTest {
                 }
             }
 
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Planner")
             awaitLabel(app.getString(R.string.planner_title))
 
@@ -413,7 +482,7 @@ class Phase6PlannerUiTest {
             awaitLabel("New item")
             awaitLabel(app.getString(R.string.planner_editor_untimed_note))
             setEditableField(0, "Read notes")
-            click("Save item")
+            click("Save")
             awaitLabel("To-do")
             runner.uiAutomation.waitForIdle(350, 5000)
 
@@ -635,7 +704,7 @@ class Phase6PlannerUiTest {
 
             // 2. Warm onNewIntent tap from Home for completed item opens Planner Done tab.
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             runner.runOnMainSync {
                 runner.callActivityOnNewIntent(activity,
                     Intent(app, MainActivity::class.java).apply {
@@ -649,7 +718,7 @@ class Phase6PlannerUiTest {
 
             // 3. Deleted item notification tap settles cleanly on Planner without errors.
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             runner.runOnMainSync {
                 runner.callActivityOnNewIntent(activity,
                     Intent(app, MainActivity::class.java).apply {
@@ -664,7 +733,7 @@ class Phase6PlannerUiTest {
 
             // 4. Foreign account notification tap is ignored and never exposes Foreign Secret Exam.
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             runner.runOnMainSync {
                 runner.callActivityOnNewIntent(activity,
                     Intent(app, MainActivity::class.java).apply {
@@ -674,7 +743,7 @@ class Phase6PlannerUiTest {
                     },
                 )
             }
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             assertNoLabel("Foreign Secret Exam")
 
             // 5. Signed-out cold launch from leftover notification stays on onboarding.

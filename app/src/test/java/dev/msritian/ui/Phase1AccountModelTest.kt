@@ -75,6 +75,14 @@ class Phase1AccountModelTest {
     }
 
     @Test
+    fun profileDisplayFormatsImportedNamesAndPreservesMixedCase() {
+        val locale = java.util.Locale.ENGLISH
+        assertEquals("Mira Example", formatProfileName("MIRA EXAMPLE", locale))
+        assertEquals("J. Anne-Marie D’Souza", formatProfileName("J. ANNE-MARIE D’SOUZA", locale))
+        assertEquals("Eli McDonald", formatProfileName("eli McDonald", locale))
+    }
+
+    @Test
     fun effectiveLastSyncUsesRecordedOrFallbackCourseTimestamp() {
         val olderCourse = CourseSnapshot(
             Course("c1", "portal-$accountA-4", "CS301", "Systems", CourseType.THEORY, savedAt = 1_000L),

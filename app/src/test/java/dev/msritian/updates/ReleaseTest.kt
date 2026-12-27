@@ -51,4 +51,36 @@ class ReleaseTest {
             }
         }
     }
+    @Test fun resumeRequiresExactRangeOrFullRestart() {
+        assertTrue(resumeResponse(206, 1, 3, "bytes 1-2/3"))
+        assertFalse(resumeResponse(200, 1, 3, null))
+        for (range in listOf(null, "bytes 0-2/3", "bytes 1-2/4", "bytes 1-1/3")) {
+            assertThrows(InvalidUpdate::class.java) { resumeResponse(206, 1, 3, range) }
+        }
+        assertNotEquals(sample.partialName(), sample.copy(size = 4).partialName())
+        assertNotEquals(sample.partialName(), sample.copy(digest = "sha256:" + "0".repeat(64)).partialName())
+    }
+
+    @Test fun interruptedDownloadVerifiesSavedPrefixAndRejectsCorruption() {
+        val file = java.io.File.createTempFile("synthetic", ".apk")
+        fun save(data: String, offset: Long) = runBlocking {
+            saveResponse(file, data.byteInputStream(), sample, offset) {}
+        }
+        fun verify() = runBlocking { file.inputStream().use { copyVerified(it, DiscardBytes, sample) {} } }
+        try {
+            assertThrows(java.io.EOFException::class.java) { save("a", 0) }
+            assertEquals("a", file.readText())
+            save("bc", 1)
+            verify()
+            file.writeText("x")
+            save("bc", 1)
+            assertThrows(InvalidUpdate::class.java) { verify() }
+            save("abc", 0)
+            verify()
+            assertThrows(InvalidUpdate::class.java) { save("bc", 1) }
+            assertThrows(InvalidUpdate::class.java) { save("abcd", 0) }
+        } finally {
+            file.delete()
+        }
+    }
 }

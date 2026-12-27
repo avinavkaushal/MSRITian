@@ -1,7 +1,7 @@
 <resources>
-    <color name="widget_surface">#111111</color>
-    <color name="widget_border">#232323</color>
-    <color name="widget_text">#F5F5F5</color>
-    <color name="widget_muted">#9A9AA2</color>
+    <color name="widget_surface">@color/app_surface</color>
+    <color name="widget_border">@color/app_card_border</color>
+    <color name="widget_text">@color/app_text_primary</color>
+    <color name="widget_muted">@color/app_text_secondary</color>
     <color name="widget_accent">#5B8CFF</color>
 </resources>

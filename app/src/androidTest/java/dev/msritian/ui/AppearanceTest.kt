@@ -11,8 +11,8 @@ class AppearanceTest {
         for (dark in listOf(false, true)) {
             val palette = if (dark) msritianDarkColors() else msritianLightColors()
             val scheme = msritianMaterialColorScheme(dark)
-            assertEquals(if (dark) Color.Black else Color(0xFFFCFCFC), scheme.background)
-            assertEquals(if (dark) Color(0xFF111111) else Color.White, scheme.surface)
+            assertEquals(if (dark) Color.Black else Color(0xFFF2F2F7), scheme.background)
+            assertEquals(if (dark) Color(0xFF1C1C1E) else Color.White, scheme.surface)
             assertEquals(if (dark) Color(0xFF346BF1) else Color(0xFF1B4ED8), scheme.primary)
             assertEquals(palette.action, scheme.primary)
             assertEquals(palette.text, scheme.onSurface)

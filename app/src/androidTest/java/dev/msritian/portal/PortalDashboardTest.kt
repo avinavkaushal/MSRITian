@@ -1,5 +1,7 @@
 package dev.msritian.portal
 
+import dev.msritian.ui.expectedHomeGreeting
+
 import android.app.Application
 import android.content.Intent
 import android.graphics.Rect
@@ -30,6 +32,7 @@ import dev.msritian.geckocourse.PrivateCoursePolicy
 import dev.msritian.geckocourse.PrivateCoursePolicy.SyntheticFixture
 import dev.msritian.geckocourse.SyntheticFixtureServer
 import dev.msritian.ui.DashboardModel
+import dev.msritian.ui.ForegroundSyncWindow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -88,7 +91,13 @@ class PortalDashboardTest {
             assertTrue("Expected GeckoView to request the synthetic frame", blockedFrameSeen)
             val paths = fixture.requestedPaths
             assertEquals(1, paths.count { it == "/cs301-marks" })
-            assertTrue(paths.indexOf("/cs301-attendance") in 0 until paths.indexOf("/cs301-marks"))
+            // The first course's paired requests may reach the server in either order.
+            assertEquals(1, paths.count { it == "/cs301-attendance" })
+            val next = paths.indexOfFirst { it.startsWith("/csl302-") }
+            if (next >= 0) {
+                assertTrue(paths.indexOf("/cs301-attendance") < next)
+                assertTrue(paths.indexOf("/cs301-marks") < next)
+            }
         }
 
         fun assertStoppedAtSecondCourse() {
@@ -292,9 +301,9 @@ class PortalDashboardTest {
         runBlocking { DashboardModel.sharedRepository(app).applyBatch(AcademicBatch(profile, rows)) }
         val activity = launch()
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Mira")
-            assertEquals(1, countVisibleLabels("Welcome back"))
+            assertEquals(1, countVisibleLabels(app.expectedHomeGreeting()))
             assertNoLabel("Mira Example")
             click("Academics")
             awaitLabel("Attendance by subject")
@@ -381,6 +390,54 @@ class PortalDashboardTest {
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase("test-onboarding.db")
             runBlocking { prefs.edit { it.clear() } }
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun homeKeepsSyncRunning() = backgroundRead(false)
+    @Test fun notificationCancelsAfterHome() = backgroundRead(true)
+
+    private fun backgroundRead(cancel: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            runner.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        PortalSyncEnvironment.configureTestEnvironment(database) {
+            FixtureTarget(SyntheticFixtureServer(runner.context.assets, SyntheticFixture.SEMESTER_CANCEL) {})
+        }
+        val store = PortalAccountStore(app)
+        store.forget()
+        store.stage("1MS24ZZ000", LocalDate.of(2000, 1, 1))
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        fun notice() = manager.activeNotifications.firstOrNull { it.notification.channelId == "academic_sync" }?.notification
+        val activity = runner.startActivitySync(Intent(app, PortalSyncActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as PortalSyncActivity
+        try {
+            eventually { (notice()?.extras?.getInt(android.app.Notification.EXTRA_PROGRESS) ?: 0) > 0 }
+            val action = notice()!!.actions.single()
+            assertEquals("Cancel", action.title.toString())
+            runner.uiAutomation.executeShellCommand("input keyevent HOME").let {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() }
+            }
+            eventually { !activity.hasWindowFocus() }
+            if (cancel) {
+                action.actionIntent.send()
+                eventually {
+                    var cancelled = false
+                    runner.runOnMainSync { cancelled = activity.currentSyncStageForTest() == SyncStage.CANCELLED }
+                    cancelled
+                }
+                assertNull(store.current())
+            } else {
+                eventually { store.current() != null }
+            }
+            eventually { notice() == null }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.forget()
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(database)
             PortalSyncEnvironment.clearTestEnvironment()
         }
     }
@@ -541,7 +598,7 @@ class PortalDashboardTest {
         }
         var home = launch()
         try {
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Sync semester")
             assertNoLabel("A fictional profile")
             assertNoLabel("Legacy Portal")
@@ -602,7 +659,10 @@ class PortalDashboardTest {
             advanceSyncWindow()
             pullToRefresh()
             eventually { target !== original && target.closed }
-            awaitLabel("Welcome back")
+            // Floating refresh preserves the current tab.
+            awaitLabel(app.getString(R.string.academics_segment_courses))
+            click("Home")
+            awaitLabel(app.expectedHomeGreeting())
             target.assertFrameBlocked()
             assertEquals(saved, runBlocking { repo.courses(profile.id).first() })
 
@@ -626,16 +686,17 @@ class PortalDashboardTest {
             click("Fictional Systems")
             awaitLabel("Components")
             awaitLabel("Pending")
-            click("Done")
+            click(app.getString(R.string.academics_segment_marks))
             awaitLabel("Final CIE by subject")
 
             click(app.getString(R.string.academics_segment_courses))
             awaitLabel("Attendance by subject")
 
-            clickByContentDescriptionPrefix("Fictional Systems Lab")
+            click("Fictional Systems Lab")
             awaitLabel("Fictional Systems Lab")
             assertNoLabel("75% & 85% benchmarks")
             awaitLabel(app.getString(R.string.course_detail_calendar_title))
+            if (LocalDate.now() != LocalDate.of(2026, 5, 11)) click(app.getString(R.string.course_detail_calendar_latest))
             awaitLabelContaining(
                 DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
                     .format(LocalDate.of(2026, 5, 1)),
@@ -660,14 +721,34 @@ class PortalDashboardTest {
             awaitLabel("Mira Example")
 
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
 
             fixture = SyntheticFixture.SEMESTER_CANCEL
             advanceSyncWindow()
-            click("Sync semester")
-            click(app.getString(R.string.portal_sync_cancel_read))
-            click(app.getString(R.string.portal_sync_return_dashboard))
-            awaitLabel("Welcome back")
+            val monitor = runner.addMonitor(PortalRefreshActivity::class.java.name, null, false)
+            try {
+                click("Sync semester")
+                val refresh = runner.waitForMonitorWithTimeout(monitor, 10_000) as PortalRefreshActivity
+                var hidden = false
+                eventually {
+                    var reading = false
+                    runner.runOnMainSync {
+                        reading = refresh.currentSyncStageForTest() == SyncStage.READING
+                        hidden = refresh.window.decorView.alpha == 0f
+                    }
+                    reading
+                }
+                if (hidden) {
+                    tapBounds(dashboardBounds(home as MainActivity, app.getString(R.string.cancel_floating_sync)))
+                } else {
+                    click(app.getString(R.string.portal_sync_cancel_read))
+                    click(app.getString(R.string.portal_sync_return_dashboard))
+                }
+            } finally {
+                runner.removeMonitor(monitor)
+            }
+            eventually { target.closed }
+            awaitLabel(app.expectedHomeGreeting())
             assertEquals(saved, runBlocking { repo.courses(profile.id).first() })
 
             for ((scenario, message) in listOf(
@@ -689,19 +770,26 @@ class PortalDashboardTest {
                 } else {
                     click("Return to dashboard")
                 }
-                awaitLabel("Welcome back")
+                awaitLabel(app.expectedHomeGreeting())
                 assertEquals(saved, runBlocking { repo.courses(profile.id).first() })
             }
 
             val futureCs301 = LocalDate.now().plusDays(3).toString()
             val futureCsl302 = LocalDate.now().plusDays(4).toString()
             fixture = SyntheticFixture.SEMESTER_FUTURE
+            // Advancing the app clock again would expire the browser's wall-clock payload.
+            runBlocking {
+                PortalSyncEnvironment.preferences(app).edit { prefs ->
+                    val key = dev.msritian.ui.lastPortalSyncKey(account.id)
+                    prefs[key] = PortalSyncEnvironment.clock().millis() - 300_000
+                }
+            }
             click("Sync semester")
             eventually {
                 runBlocking { repo.courses(profile.id).first() }
                     .any { c -> c.course.code == "CSL302" && c.slots.any { it.date == futureCsl302 } }
             }
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             assertNoLabel("Review semester")
             assertNoLabel("Discard")
             assertNoLabel("Save without these entries")
@@ -711,16 +799,18 @@ class PortalDashboardTest {
             val futureCsl302Snapshot = savedWithFuture.single { it.course.code == "CSL302" }
             assertTrue(futureCs301Snapshot.slots.any { it.date == futureCs301 && it.present })
             assertTrue(futureCsl302Snapshot.slots.any { it.date == futureCsl302 && it.present })
+            click("Academics")
             awaitLabelContaining("in advance")
 
-            clickByContentDescriptionPrefix("Fictional Systems Lab")
+            click("Fictional Systems Lab")
             awaitLabel("Fictional Systems Lab")
+            click(app.getString(R.string.course_detail_calendar_latest))
             awaitLabelContaining("Recorded in advance")
             awaitLabelContaining("Portal recorded total")
             click(app.getString(R.string.course_detail_back))
             awaitLabel("Attendance by subject")
             click("Home")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
 
             // Offline reopen preserves all persisted future records on the current day
             runner.runOnMainSync { home.finish() }
@@ -728,8 +818,9 @@ class PortalDashboardTest {
             DashboardModel.closeSharedDatabase()
             allowSyncSession = false
             home = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Mira")
+            click("Academics")
             awaitLabelContaining("in advance")
             assertEquals(savedWithFuture, runBlocking { DashboardModel.sharedRepository(app).courses(profile.id).first() })
 
@@ -745,8 +836,15 @@ class PortalDashboardTest {
                     ZoneId.systemDefault(),
                 ),
             )
+            // Simulate an earlier offline attempt in this window. A fresh window would
+            // intentionally request a foreground sync before we can inspect cached rows.
+            val clock = PortalSyncEnvironment.clock()
+            runBlocking {
+                assertTrue(ForegroundSyncWindow.claim(PortalSyncEnvironment.preferences(app), account.id,
+                    ForegroundSyncWindow.current(clock), clock, savedWithFuture.maxOf { it.course.savedAt }))
+            }
             home = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             val reopenedAfterRollover = runBlocking { DashboardModel.sharedRepository(app).courses(profile.id).first() }
             assertEquals(savedWithFuture, reopenedAfterRollover)
             assertEquals(0, reopenedAfterRollover.sumOf { it.partitionAttendance(rolledDate).advanceCount })
@@ -906,10 +1004,14 @@ class PortalDashboardTest {
             """.trimIndent()
             val csl302Att = """
                 <!doctype html><html><body>
+                <h3>Present <span>CLASSES 2</span></h3>
                 <table>
                   <tr><th>#</th><th>Date</th><th>Time</th><th>Status</th></tr>
                   <tr><td>1</td><td>$dayFuturePresent</td><td>14:00 - 16:00</td><td>Present</td></tr>
+                  <tr><td>2</td><td>$dayFuturePresent</td><td>14:00 - 16:00</td><td>Present</td></tr>
                 </table>
+                <h3>Absent List <span>CLASSES 0</span></h3>
+                <table><tr><th>#</th><th>Date</th><th>Time</th><th>Status</th></tr></table>
                 </body></html>
             """.trimIndent()
             val csl302Marks = """
@@ -956,7 +1058,7 @@ class PortalDashboardTest {
         val repo = DashboardModel.sharedRepository(app)
         var home = launch()
         try {
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
 
             // 1. Uncertain identity (no USN) fails closed before course fetches
             customRoutes = twoCourseRoutes(
@@ -973,7 +1075,7 @@ class PortalDashboardTest {
                 requireNotNull(activeCustomTarget).requestedPaths.none { it.contains("attendance") || it.contains("marks") },
             )
             click(app.getString(R.string.portal_sync_return_dashboard))
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
 
             // 2. Mismatched USN fails closed before course fetches
             customRoutes = twoCourseRoutes(
@@ -990,7 +1092,7 @@ class PortalDashboardTest {
                 requireNotNull(activeCustomTarget).requestedPaths.none { it.contains("attendance") || it.contains("marks") },
             )
             click(app.getString(R.string.portal_sync_return_dashboard))
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
 
             // 3. Conflicting/ambiguous semester with no saved same-account roster match fails closed
             customRoutes = twoCourseRoutes(
@@ -1004,7 +1106,7 @@ class PortalDashboardTest {
             click("Sync semester")
             awaitLabel(app.getString(R.string.portal_fail_semester_conflict))
             click(app.getString(R.string.portal_sync_return_dashboard))
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             assertTrue(runBlocking { repo.profiles.first() }.none { it.id.startsWith("portal-${account.id}-") })
 
             // 4. Missing labels require a choice. Cancellation writes nothing.
@@ -1020,7 +1122,7 @@ class PortalDashboardTest {
             click("Sync semester")
             awaitLabel("Confirm your semester")
             click("Cancel without saving")
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             assertTrue(runBlocking { repo.profiles.first() }.none { it.id.startsWith("portal-${account.id}-") })
             click("Sync semester")
             awaitLabel("Confirm your semester")
@@ -1030,10 +1132,13 @@ class PortalDashboardTest {
             eventually {
                 runBlocking { repo.courses(profileId).first() }.size == 2
             }
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             assertNoLabel("Mira")
             assertEquals("MSRIT", runBlocking { repo.profiles.first().single().name })
             val firstSaved = runBlocking { repo.courses(profileId).first() }
+            val lab = firstSaved.single { it.course.code == "CSL302" }
+            assertTrue(lab.course.countsVerified)
+            assertEquals(setOf(0, 1), lab.slots.map { it.occurrence }.toSet())
             val cs301First = firstSaved.single { it.course.code == "CS301" }
             assertEquals(2, cs301First.course.present)
             assertEquals(1, cs301First.course.absent)
@@ -1056,13 +1161,14 @@ class PortalDashboardTest {
             )
             advanceSyncWindow()
             click("Sync semester")
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Mira")
             assertNoLabel("MIRA EXAMPLE")
             assertEquals("MIRA EXAMPLE", runBlocking { repo.profiles.first().single().name })
             assertEquals(firstSaved, runBlocking { repo.courses(profileId).first() })
             click("Profile")
-            awaitLabel("MIRA EXAMPLE")
+            awaitLabel("Mira Example")
+            assertNoLabel("MIRA EXAMPLE")
             click("Home")
             awaitLabel("Mira")
 
@@ -1083,7 +1189,7 @@ class PortalDashboardTest {
                     ?.slots?.singleOrNull { it.date == futSecond.toString() }
                     ?.present == true
             }
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Mira")
             val updatedSaved = runBlocking { repo.courses(profileId).first() }
 
@@ -1103,7 +1209,7 @@ class PortalDashboardTest {
                 click("Sync semester")
                 awaitLabel(app.getString(R.string.portal_fail_unexpected_payload))
                 click(app.getString(R.string.portal_sync_return_dashboard))
-                awaitLabel("Welcome back")
+                awaitLabel(app.expectedHomeGreeting())
                 assertEquals(updatedSaved, runBlocking { repo.courses(profileId).first() })
             }
         } finally {
@@ -1139,9 +1245,9 @@ class PortalDashboardTest {
             val semesterLabel = "Semester ${primaryProfile.semester}"
             assertEquals("portal-${primaryAccount.id}-${primaryProfile.semester}", primaryProfile.id)
             assertEquals("MSRIT", primaryProfile.name)
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             assertNoLabel(semesterLabel)
-            assertEquals(1, countVisibleLabels("Welcome back"))
+            assertEquals(1, countVisibleLabels(app.expectedHomeGreeting()))
             assertNoLabel("MSRIT")
 
             click("Profile")
@@ -1197,7 +1303,7 @@ class PortalDashboardTest {
             runner.waitForIdleSync()
             allowSyncSession = false
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel("Overall attendance")
             click("Academics")
             awaitLabel("Fictional Systems")
@@ -1209,7 +1315,7 @@ class PortalDashboardTest {
 
             store.configure("1MS24ZZ001", LocalDate.of(2001, 2, 2))
             activity = launch()
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             awaitLabel(app.getString(R.string.home_no_synced_semester))
             assertNoLabel(semesterLabel)
             assertNoLabel("CSL302 · Fictional Systems Lab")
@@ -1650,7 +1756,7 @@ class PortalDashboardTest {
         val repo = DashboardModel.sharedRepository(app)
         var activity = launch()
         try {
-            awaitLabel(app.getString(R.string.home_empty_title))
+            awaitLabel(app.expectedHomeGreeting())
             click("Sync semester")
             val profileId = "portal-${account.id}-3"
             eventually {
@@ -1659,7 +1765,7 @@ class PortalDashboardTest {
                         repo.plans(profileId).first().any { it.title == "Orientation" }
                 }
             }
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             assertNoLabel("Semester 3") // Home never displays Semester N banner
             val results = requireNotNull(dev.msritian.credits.CreditsGpaStore.getAccountState(app, profileId).examHistory)
             assertEquals(7.65, results.overall)
@@ -1731,8 +1837,7 @@ class PortalDashboardTest {
 
             // Profile shows Branch CS & Section B
             click("Profile")
-            awaitLabel("CS · Semester 3")
-            awaitLabel("Section B")
+            awaitLabel("CS · Semester 3 · Section B")
 
             // Conflicting sync (Timetable SEM 04 vs Events 3rd SEMESTER) fails closed with conflict screen and preserves data
             includeConflictHeader = true
@@ -1741,7 +1846,7 @@ class PortalDashboardTest {
             click("Sync semester")
             awaitLabel(app.getString(R.string.portal_fail_semester_conflict))
             click(app.getString(R.string.portal_sync_return_dashboard))
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
 
             // Reopen completely offline
             runner.runOnMainSync { activity.finish() }
@@ -1749,10 +1854,9 @@ class PortalDashboardTest {
             DashboardModel.closeSharedDatabase()
             allowSyncSession = false
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Profile")
-            awaitLabel("CS · Semester 3")
-            awaitLabel("Section B")
+            awaitLabel("CS · Semester 3 · Section B")
             click("Planner")
             click("Week")
             awaitLabel("Orientation")

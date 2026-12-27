@@ -1,0 +1,535 @@
+package dev.msritian.ui
+
+import android.animation.ValueAnimator
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Point
+import android.os.Build
+import android.text.format.Formatter
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.content.edit
+import androidx.core.view.WindowCompat
+import dev.msritian.resources.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import kotlin.math.roundToInt
+
+private const val MaxPageDisplayHeightPx = 16_000f
+
+private data class SelectionRequest(val page: Int, val from: Point, val to: Point)
+private data class Document(val count: Int, val index: CourseIndex?)
+private data class ReaderSource(
+    val file: File,
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val syllabus: Syllabus? = null,
+    val examSession: String? = null,
+)
+
+@Composable
+internal fun SyllabusReader(file: File, item: Syllabus, start: Int?, resumePage: Boolean = false, close: () -> Unit) {
+    PdfReader(
+        ReaderSource(file, item.key, item.title, "Year ${item.year} · ${item.label}", item),
+        start,
+        close,
+        resumePage,
+    )
+}
+
+@Composable
+internal fun ResourceReader(
+    file: File, key: String, title: String, subtitle: String, start: Int?, examSession: String? = null, close: () -> Unit,
+) {
+    PdfReader(ReaderSource(file, key, title, subtitle, examSession = examSession), start, close)
+}
+
+@Composable
+private fun PdfReader(source: ReaderSource, start: Int?, close: () -> Unit, resumePage: Boolean = false) = key(source.file, source.key) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("syllabus", 0) }
+    var dimmed by remember { mutableStateOf(prefs.getBoolean("dim_pages", false)) }
+    val document by produceState<Document?>(null) {
+        value = withContext(Dispatchers.IO) {
+            pdfResult {
+                val index = source.syllabus?.let { item ->
+                    context.assets.courseIndexes()[item.indexId]?.takeIf { it.verifies(source.file) }
+                }
+                Document(source.file.readPdf { it.pageCount }, index)
+            } ?: Document(0, null)
+        }
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = LocalView.current
+        val dark = MsritianTheme.colors.isDark
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = true
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+        }
+        Surface(Modifier.fillMaxSize(), color = MsritianTheme.colors.surfaceElevated) {
+            Box {
+            val doc = document
+            if (doc == null || doc.count < 1) {
+                Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.Center) {
+                    if (doc == null) CircularProgressIndicator()
+                    else Text(
+                        if (source.syllabus != null) "Couldn’t read this PDF. Try refreshing it."
+                        else "Couldn’t read this PDF.",
+                        Modifier.padding(horizontal = 16.dp),
+                    )
+                    TextButton(onClick = close, modifier = Modifier.align(Alignment.TopStart)) { Text("Close") }
+                }
+            } else {
+                val initial = when {
+                    start == null -> prefs.getInt(source.key, 0)
+                    source.syllabus != null && doc.index == null && !resumePage -> 0
+                    else -> start - 1
+                }
+                ReaderBody(source, doc, initial.coerceIn(0, doc.count - 1), close, dimmed, {
+                    dimmed = !dimmed
+                    prefs.edit { putBoolean("dim_pages", dimmed) }
+                }) { page ->
+                    prefs.edit { putInt(source.key, page) }
+                }
+            }
+            Spacer(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.safeDrawing)
+                .background(msritianLightColors().surface))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close: () -> Unit,
+    dimmed: Boolean, toggleDim: () -> Unit, save: (Int) -> Unit,
+) {
+    val list = rememberLazyListState(initial)
+    val current by remember(list) { derivedStateOf { visiblePdfPageIndex(list.layoutInfo, list.firstVisibleItemIndex) + 1 } }
+    val lastPage by rememberUpdatedState(current)
+    val horizontal = rememberScrollState()
+    val context = LocalContext.current
+    val nativeSelection = remember { supportsPdfTextSelection() }
+    var selectionRequest by remember { mutableStateOf<SelectionRequest?>(null) }
+    var selection by remember { mutableStateOf<PdfSelectionResult?>(null) }
+    var selectionMessage by remember { mutableStateOf<String?>(null) }
+    fun clearSelection() {
+        selectionRequest = null
+        selection = null
+        selectionMessage = null
+    }
+    LaunchedEffect(selectionRequest) {
+        val request = selectionRequest ?: return@LaunchedEffect
+        if (!nativeSelection) {
+            selectionMessage = "Text selection is unavailable on this Android version."
+            return@LaunchedEffect
+        }
+        selection = withContext(Dispatchers.IO) {
+            renderLock.withLock {
+                pdfResult { source.file.selectPdfText(request.page, request.from, request.to) }
+            }
+        }
+        selectionMessage = when (selection) {
+            is PdfSelectionResult.Text -> null
+            PdfSelectionResult.NoText -> "No selectable text on this page."
+            PdfSelectionResult.MissedText -> "Press and hold a word to select it."
+            null -> "Couldn’t select text on this page."
+        }
+    }
+
+    val focus = LocalFocusManager.current
+    var navigating by rememberSaveable { mutableStateOf(false) }
+    var jump by rememberSaveable { mutableStateOf(false) }
+    var info by rememberSaveable { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    var searchUnavailable by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var showControls by rememberSaveable { mutableStateOf(true) }
+    var highlight by remember { mutableStateOf("") }
+    val index = doc.index
+    LaunchedEffect(query, search) {
+        if (search && query.isNotBlank()) delay(320)
+        highlight = if (search) query.trim() else ""
+    }
+    fun endSearch() {
+        search = false
+        query = ""
+        highlight = ""
+        focus.clearFocus()
+    }
+    fun toggleControls() {
+        when {
+            selectionRequest != null -> clearSelection()
+            !search -> showControls = !showControls
+        }
+    }
+
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var pendingPan by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(horizontal) {
+        snapshotFlow { pendingPan to horizontal.maxValue }.collectLatest { (target, max) ->
+            // The scroll range is recomputed after the zoomed column is measured.
+            if (target != null && target - 1 <= max) {
+                horizontal.scrollTo(target.coerceAtMost(max))
+                if (pendingPan == target) pendingPan = null
+            }
+        }
+    }
+    fun go(number: Int) {
+        if (number !in 1..doc.count) return
+        clearSelection()
+        pendingPan = 0
+        list.requestScrollToItem(number - 1)
+    }
+    fun fit() {
+        zoom = 1f
+        pendingPan = 0
+        clearSelection()
+        list.requestScrollToItem(current - 1)
+    }
+    DisposableEffect(list) { onDispose { save(lastPage - 1) } }
+    BackHandler(enabled = search || selectionRequest != null || !showControls) {
+        when {
+            selectionRequest != null -> clearSelection()
+            search -> endSearch()
+            else -> showControls = true
+        }
+    }
+    val library = rememberResourceLibrary()
+    val record = library.rememberReaderDocument(source.key, source.title, source.subtitle, current, doc.count, source.examSession)
+    val favourite = record?.favourite == true
+    val bookmarks = record?.bookmarks.orEmpty()
+    val bookmarked = current in bookmarks
+    val courses = remember(index, doc.count) { index?.pages.orEmpty().filter { it.number in 1..doc.count } }
+    if (navigating) ReaderNavigation(source.file, current, doc.count, courses, bookmarks, { navigating = false }) {
+        navigating = false
+        endSearch()
+        go(it)
+    }
+    if (jump) PageJump(doc.count, { jump = false }) { jump = false; go(it) }
+    val exportName = remember(source) { if (source.syllabus == null) pdfExportName(source.title) else source.file.name }
+    val exports = rememberPdfExportActions(source.file, exportName)
+    val openWith = rememberOpenPdfWith(source.file)
+    if (info) AppAlertDialog(
+        onDismissRequest = { info = false },
+        title = { Text("Document info") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(source.title)
+                if (source.subtitle.isNotBlank()) Text(source.subtitle)
+                Text(exportName)
+                Text("${doc.count} pages · ${Formatter.formatFileSize(context, source.file.length())}")
+                if (source.syllabus != null && courses.isEmpty()) Text("Course index unavailable for this edition.")
+            }
+        },
+        confirmButton = { TextButton(onClick = { info = false }) { Text("Done") } },
+    )
+    if (searchUnavailable) AppAlertDialog(
+        onDismissRequest = { searchUnavailable = false },
+        title = { Text("Search PDF") },
+        text = { Text("Search this PDF in another reader on this Android version.") },
+        confirmButton = { TextButton(onClick = { searchUnavailable = false; openWith() }) { Text("Open with") } },
+        dismissButton = { TextButton(onClick = { searchUnavailable = false }) { Text("Cancel") } },
+    )
+
+    val uriHandler = LocalUriHandler.current
+    val density = LocalDensity.current
+    val scrollIntent = remember(density) { ReaderScrollIntent(with(density) { 10.dp.toPx() }) }
+    var scrollingDocument by remember { mutableStateOf(false) }
+    val scrollObserver = remember(scrollIntent) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
+                    scrollingDocument = scrollIntent.scrollBy(consumed.y)
+                }
+                return Offset.Zero
+            }
+        }
+    }
+    LaunchedEffect(list, scrollIntent) {
+        snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling) {
+                scrollIntent.settled()
+                scrollingDocument = false
+            }
+        }
+    }
+    val keepChromeVisible = touchExploration() || search || selectionRequest != null ||
+        menu || navigating || jump || info || searchUnavailable
+    val chromeVisible = readerChromeVisible(showControls, scrollingDocument && list.isScrollInProgress, keepChromeVisible)
+    val animateChrome = ValueAnimator.areAnimatorsEnabled()
+    val chromeEnter = if (animateChrome) fadeIn(tween(180)) else EnterTransition.None
+    val chromeExit = if (animateChrome) fadeOut(tween(110)) else ExitTransition.None
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var chromeHeight by remember { mutableIntStateOf(0) }
+    var actionsHeight by remember { mutableIntStateOf(0) }
+    val topClearance = maxOf(60.dp, with(density) { chromeHeight.toDp() })
+    val imeShown = WindowInsets.ime.getBottom(density) > 0
+    val bottomClearance = if (imeShown) 8.dp
+    else maxOf(bottomInset + 64.dp, with(density) { actionsHeight.toDp() })
+    val backdrop = rememberGraphicsLayer()
+    Box(Modifier.fillMaxSize().imePadding()) {
+        Box(
+            Modifier.matchParentSize().drawWithContent {
+                backdrop.record { this@drawWithContent.drawContent() }
+                drawLayer(backdrop)
+            }.background(MsritianTheme.colors.background)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+        ) {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val width = maxWidth * zoom
+                    val viewportWidth = constraints.maxWidth
+                    val minAspectRatio = maxOf(.2f, with(density) { width.toPx() } / MaxPageDisplayHeightPx)
+                    val lastPageHeight = with(density) {
+                        (constraints.maxHeight - topClearance.roundToPx() - bottomClearance.roundToPx())
+                            .coerceAtLeast(0).toDp()
+                    }
+                    val resolution = if (zoom <= 1.3f) 1.3f else if (zoom <= 2f) 2f else 3f
+                    val pixels = (viewportWidth * resolution).roundToInt().coerceIn(1, MaxBitmapWidth)
+                    val onTap by rememberUpdatedState(::toggleControls)
+                    val onTransform by rememberUpdatedState<(Float, Int) -> Unit> { scale, pan ->
+                        clearSelection()
+                        zoom = scale
+                        pendingPan = pan
+                    }
+                    Box(
+                        Modifier.fillMaxSize().clipToBounds().testTag("pdf_viewport")
+                            .nestedScroll(scrollObserver)
+                            .semantics {
+                                stateDescription = "Zoom ${(zoom * 100).roundToInt()}%"
+                                customActions = listOf(
+                                    CustomAccessibilityAction(if (showControls) "Hide reader controls" else "Show reader controls") {
+                                        endSearch()
+                                        clearSelection()
+                                        showControls = !showControls
+                                        true
+                                    },
+                                    CustomAccessibilityAction("Fit page") { fit(); true },
+                                )
+                            }
+                            .pdfGestures(
+                                list, horizontal, viewportWidth, { zoom }, { pendingPan },
+                                onTap = { onTap() },
+                                transform = { scale, pan -> onTransform(scale, pan) },
+                            ),
+                    ) {
+                        LazyColumn(
+                            Modifier.fillMaxHeight().horizontalScroll(horizontal).width(width),
+                            state = list,
+                            contentPadding = PaddingValues(top = topClearance, bottom = bottomClearance),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            items(doc.count) { page ->
+                                Box(if (page == doc.count - 1) Modifier.heightIn(min = lastPageHeight) else Modifier) {
+                                    val chosen = (selection as? PdfSelectionResult.Text).takeIf { selectionRequest?.page == page }
+                                    PdfPage(source.file, page, pixels, highlight, minAspectRatio, chosen, dimmed, follow = { link ->
+                                        when (link) {
+                                            is PdfLink.Page -> go(link.number)
+                                            is PdfLink.Web -> runCatching { uriHandler.openUri(link.uri.toString()) }
+                                                .onFailure { Toast.makeText(context, "Couldn’t open link", Toast.LENGTH_SHORT).show() }
+                                        }
+                                    }) { from, to ->
+                                        if (selectionRequest?.page != page || from == to) clearSelection()
+                                        selectionRequest = SelectionRequest(page, from, to)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter), enter = chromeEnter, exit = chromeExit) {
+            Box(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+                ) {
+                    Box(Modifier.onSizeChanged { chromeHeight = it.height }) {
+                        if (search) ReaderSearch(backdrop, source.file, index, query, { query = it }, current, ::endSearch, ::go)
+                        else ReaderToolbar(
+                            backdrop, source.title, dimmed, menu, { menu = it }, close,
+                            navigation = { endSearch(); navigating = true },
+                            fit = ::fit,
+                            jump = { endSearch(); jump = true },
+                            dim = toggleDim,
+                            info = { info = true },
+                            openWith = openWith,
+                        )
+                    }
+                }
+            }
+        }
+        val selectionText = (selection as? PdfSelectionResult.Text)?.value
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (selectionText != null || selectionMessage != null) {
+                Surface(
+                    Modifier.padding(horizontal = 8.dp), shape = RoundedCornerShape(16.dp),
+                    color = MsritianTheme.colors.surfaceElevated,
+                ) {
+                    FlowRow(
+                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            selectionMessage ?: "Text selected",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        if (selectionText != null) TextButton(onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("PDF text", selectionText))
+                            clearSelection()
+                        }) { Text("Copy") }
+                        if (!nativeSelection) TextButton(onClick = openWith) { Text("Open with") }
+                        TextButton(onClick = ::clearSelection) { Text("Dismiss") }
+                    }
+                }
+            }
+            AnimatedVisibility(chromeVisible && !imeShown, enter = chromeEnter, exit = chromeExit) {
+                Box(Modifier.fillMaxWidth().onSizeChanged { actionsHeight = it.height }) {
+                    Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
+                        ReaderControls(
+                            backdrop, current, doc.count, bookmarked, favourite,
+                            pages = { endSearch(); navigating = true },
+                            bookmark = { library.setBookmark(source.key, current, !bookmarked) },
+                            toggleFavourite = { library.setFavourite(source.key, !favourite) },
+                            exports = exports,
+                            search = {
+                                if (search) endSearch()
+                                else if (index != null || Build.VERSION.SDK_INT >= 35) { clearSelection(); search = true }
+                                else searchUnavailable = true
+                            },
+                        )
+                    }
+                }
+            }
+            if ((!chromeVisible || imeShown) && (selectionText != null || selectionMessage != null)) {
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderSearch(
+    backdrop: GraphicsLayer,
+    file: File,
+    index: CourseIndex?,
+    query: String,
+    update: (String) -> Unit,
+    current: Int,
+    dismiss: () -> Unit,
+    go: (Int) -> Unit,
+) {
+    val assets = LocalContext.current.assets
+    var hits by remember { mutableStateOf<List<Int>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        hits = null
+        failed = false
+        if (query.isBlank()) return@LaunchedEffect
+        delay(300)
+        val pages = withContext(Dispatchers.IO) {
+            val job = coroutineContext.job
+            pdfResult {
+                if (index != null) assets.open("syllabus/${index.id}.idx").bufferedReader().useLines { searchPages(it, query) }
+                else if (Build.VERSION.SDK_INT >= 35) file.readPdf { pdf ->
+                    val term = query.trim()
+                    var searched = 0
+                    val matches = buildList {
+                        for (page in 0 until pdf.pageCount) {
+                            job.ensureActive()
+                            val match = pdfResult { pdf.openPage(page).use { it.searchText(term).isNotEmpty() } } ?: continue
+                            searched++
+                            if (match) add(page + 1)
+                        }
+                    }
+                    check(searched > 0)
+                    matches
+                } else emptyList()
+            }
+        }
+        hits = pages
+        failed = pages == null
+        pages?.firstOrNull()?.let(go)
+    }
+    val results = hits
+    val count = when {
+        query.isBlank() -> ""
+        failed -> "!"
+        results == null -> "…"
+        results.isEmpty() -> "0"
+        else -> "${(results.indexOf(current) + 1).coerceAtLeast(1)}/${results.size}"
+    }
+    ReaderSearchCapsule(backdrop, query, update, count,
+        matchDescription = when {
+            failed -> "Couldn’t search this PDF"
+            results == null -> "Searching…"
+            results.isEmpty() -> "No matching pages"
+            current in results -> "${results.indexOf(current) + 1} of ${results.size} matching pages"
+            else -> "${results.size} matching pages"
+        }, hasMatches = !results.isNullOrEmpty(),
+        previous = { results?.let { pages -> (pages.lastOrNull { it < current } ?: pages.lastOrNull())?.let(go) } },
+        next = { results?.let { pages -> (pages.firstOrNull { it > current } ?: pages.firstOrNull())?.let(go) } },
+        dismiss = dismiss,
+    )
+}
+
+internal fun visiblePdfPageIndex(layout: LazyListLayoutInfo, fallback: Int): Int = layout.visibleItemsInfo
+    .maxByOrNull { item ->
+        visiblePdfPageHeight(item.offset, item.size, layout.viewportStartOffset, layout.viewportEndOffset)
+    }?.index ?: fallback
+
+internal fun visiblePdfPageHeight(offset: Int, size: Int, start: Int, end: Int): Int =
+    (minOf(offset + size, end) - maxOf(offset, start)).coerceAtLeast(0)
+

@@ -74,3 +74,41 @@ internal suspend fun copyVerified(
     val digest = hash.digest().joinToString("") { "%02x".format(it) }
     if (total != release.size || release.digest != "sha256:$digest") throw InvalidUpdate()
 }
+
+internal fun Release.partialName() = "partial-$version-$size-${digest.removePrefix("sha256:")}.apk"
+
+internal fun resumeResponse(code: Int, offset: Long, size: Long, range: String?): Boolean {
+    if (code == 200) return false
+    if (code != 206 || offset !in 1 until size || range != "bytes $offset-${size - 1}/$size") {
+        throw InvalidUpdate()
+    }
+    return true
+}
+
+internal object DiscardBytes : OutputStream() {
+    override fun write(b: Int) = Unit
+    override fun write(b: ByteArray, off: Int, len: Int) = Unit
+}
+
+internal suspend fun saveResponse(
+    part: java.io.File, input: InputStream, release: Release, offset: Long, progress: (Int) -> Unit,
+) {
+    if (offset != 0L && part.length() != offset) throw InvalidUpdate()
+    java.io.FileOutputStream(part, offset > 0).use { output ->
+        val buffer = ByteArray(64 * 1024)
+        var total = offset
+        var last = -1
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = input.read(buffer)
+            if (n < 0) break
+            total += n
+            if (total > release.size) throw InvalidUpdate()
+            output.write(buffer, 0, n)
+            val percent = (100 * total / release.size).toInt()
+            if (percent != last) progress(percent)
+            last = percent
+        }
+        if (total < release.size) throw java.io.EOFException()
+    }
+}

@@ -49,6 +49,61 @@ class AppUpdateTest {
         assertFalse(matchesUpdate(installed, archive, release))
     }
 
+    @Test fun serviceRejectsUntrustedCompletedFileAfterRecreation() {
+        val runner = InstrumentationRegistry.getInstrumentation()
+        val activity = runner.startActivitySync(Intent(app, dev.msritian.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val release = sample.copy(version = "99.0.0", size = 3)
+        val root = File(app.cacheDir, "updates").apply { mkdirs() }
+        val part = File(root, release.partialName())
+        val verified = File(root, "verified/MSRITian-v99.0.0.apk")
+        try {
+            part.writeText("abc")
+            runner.runOnMainSync { Transfer.start(app, release) }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+            while (Transfer.state.value is UpdateState.Downloading &&
+                android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(50)
+            assertTrue(Transfer.state.value is UpdateState.Failure)
+            assertFalse(verified.exists())
+            assertFalse(part.exists())
+        } finally {
+            runner.runOnMainSync { Transfer.dismiss(app); activity.finish() }
+            part.delete()
+        }
+    }
+
+    @Test fun offlineNotificationPauseRetainsPartialDownload() {
+        org.junit.Assume.assumeTrue(android.provider.Settings.Global.getInt(app.contentResolver,
+            android.provider.Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
+        val runner = InstrumentationRegistry.getInstrumentation()
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            runner.uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        val activity = runner.startActivitySync(Intent(app, dev.msritian.MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val release = sample.copy(version = "99.0.0")
+        val part = File(File(app.cacheDir, "updates").apply { mkdirs() }, release.partialName())
+        val manager = app.getSystemService(android.app.NotificationManager::class.java)
+        fun notice() = manager.activeNotifications.firstOrNull { it.notification.channelId == "app_downloads" }
+        try {
+            part.writeText("abc")
+            runner.runOnMainSync { Transfer.start(app, release) }
+            val deadline = android.os.SystemClock.elapsedRealtime() + 15_000
+            while (notice() == null && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(50)
+            val pause = requireNotNull(notice()).notification.actions.single()
+            assertEquals("Pause", pause.title.toString())
+            pause.actionIntent.send()
+            while (notice() != null && android.os.SystemClock.elapsedRealtime() < deadline) android.os.SystemClock.sleep(50)
+            assertNull(notice())
+            assertNull(Transfer.state.value)
+            assertEquals(release.digest, Transfer.pending(app)?.digest)
+            assertEquals("abc", part.readText())
+        } finally {
+            runner.runOnMainSync { Transfer.dismiss(app); activity.finish() }
+            part.delete()
+        }
+    }
+
     @Test fun installerCanOnlyReadVerifiedDirectory() {
         val dir = File(app.cacheDir, "updates/verified").apply { mkdirs() }
         val file = File(dir, "sample.apk")

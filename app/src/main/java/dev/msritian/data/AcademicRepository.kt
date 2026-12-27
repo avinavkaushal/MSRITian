@@ -369,7 +369,7 @@ class AcademicRepository(
                     eventsImport = eventsImport,
                 )
             }
-            effective to commitEvent
+            commitEvent.committedBatch to commitEvent
         }
         notifyPortalImportCommitted(commitEvent)
         return effective
@@ -639,30 +639,25 @@ class AcademicRepository(
         val trackedCourseIds = (existingCodes.map { courseKey(batch.profile.id, it) } +
             batch.courses.map { it.course.id }).distinct()
         val beforeById = readCourseSnapshots(trackedCourseIds)
-        for (row in batch.courses) {
+        val scoped = allowFutureSlots && requireCompleteRoster
+        val reconciled = batch.copy(courses = batch.courses.map { row ->
             val before = beforeById[row.course.id]
-            if (before != null) {
-                val complete = before.course.name == row.course.name &&
-                    (before.course.finalCie == null || row.course.finalCie != null) &&
-                    before.assessments.all { old -> row.assessments.any {
-                        it.key == old.key && (old.marks == null || it.marks != null)
-                    } } && before.slots.all { old -> row.slots.any {
-                        it.date == old.date && it.startMinute == old.startMinute && it.endMinute == old.endMinute
-                    } }
-                require(complete) { "A previous record is missing. No courses changed." }
-                if (before.course.copy(savedAt = 0) == row.course &&
-                    before.slots.toSet() == row.slots.toSet() && before.assessments.toSet() == row.assessments.toSet())
-                    continue
-                require(readAt >= before.course.savedAt) { "A newer course is already saved." }
+            if (before == null) row else {
+                val result = reconcilePortalCourse(before, row, scoped)
+                if (before.course.copy(savedAt = 0) != result.course ||
+                    before.slots.toSet() != result.slots.toSet() ||
+                    before.assessments.toSet() != result.assessments.toSet()
+                ) require(readAt >= before.course.savedAt) { "A newer course is already saved." }
+                result
             }
-        }
+        })
         // A later dashboard may omit its name, branch, or section label. Preserve previously
         // verified values only for this exact account and semester.
         val previous = dao.findProfile(batch.profile.id)
         val effective = if (previous == null) {
-            batch
+            reconciled
         } else {
-            batch.copy(
+            reconciled.copy(
                 profile = batch.profile.copy(
                     name = if (batch.profile.name == "MSRIT") previous.name else batch.profile.name,
                     branch = batch.profile.branch ?: previous.branch,
@@ -677,7 +672,7 @@ class AcademicRepository(
         val changedCourseIds = buildSet {
             for (snapshot in effective.courses) {
                 val id = snapshot.course.id
-                if (upsertCourseLocked(snapshot, beforeById[id])) add(id)
+                if (upsertCourseLocked(snapshot, beforeById[id], replaceAttendance = true)) add(id)
             }
         }
         val changedCourses = readCourseSnapshots(changedCourseIds.toList())
@@ -747,27 +742,80 @@ class AcademicRepository(
         }
     }
 
-    private suspend fun upsertCourseLocked(snapshot: CourseSnapshot, previous: CourseSnapshot?): Boolean {
+    private suspend fun upsertCourseLocked(snapshot: CourseSnapshot, previous: CourseSnapshot?, replaceAttendance: Boolean = false): Boolean {
         val course = snapshot.course
         val newMarks = snapshot.assessments.filter { item ->
             previous?.assessments?.firstOrNull { it.key == item.key } != item
         }
-        val newSlots = snapshot.slots.filter { item ->
-            previous?.slots?.firstOrNull {
-                it.date == item.date && it.startMinute == item.startMinute && it.endMinute == item.endMinute
-            } != item
-        }
+        val old = previous?.slots.orEmpty().associateByTo(hashMapOf()) { it.identity() }
+        val newSlots = snapshot.slots.filter { old.remove(it.identity()) != it }
+        val removeOld = replaceAttendance && old.isNotEmpty()
         if (previous?.course?.copy(savedAt = 0) == course.copy(savedAt = 0) &&
-            newMarks.isEmpty() && newSlots.isEmpty()
+            newMarks.isEmpty() && newSlots.isEmpty() && !removeOld
         ) {
             return false
         }
         dao.upsertCourse(course.copy(savedAt = clock.millis()))
         if (newMarks.isNotEmpty()) dao.upsertAssessments(newMarks)
-        if (newSlots.isNotEmpty()) dao.upsertSlots(newSlots)
+        if (removeOld) {
+            dao.clearAttendance(course.id)
+            if (snapshot.slots.isNotEmpty()) dao.upsertSlots(snapshot.slots)
+        } else if (newSlots.isNotEmpty()) dao.upsertSlots(newSlots)
         return true
     }
 }
+
+// Only verified account/semester imports may retain a component from a previous read.
+internal fun reconcilePortalCourse(before: CourseSnapshot, row: CourseSnapshot, scoped: Boolean): CourseSnapshot {
+    val old = before.course
+    val fresh = row.course
+    require(old.id == fresh.id && old.name == fresh.name) { "A previous record is missing. No courses changed." }
+    val keys = row.slots.mapTo(hashSetOf()) { it.identity() }
+    val missing = before.slots.any { it.identity() !in keys }
+    // Never erase history on a transient zero or a summary that contradicts the new rows.
+    val canReplace = scoped && fresh.countsVerified && row.slots.isNotEmpty() &&
+        fresh.reportedPercent?.let { percent ->
+            val calculated = 100.0 * row.slots.count { it.present } / row.slots.size
+            kotlin.math.abs(percent - calculated) < COUNT_PERCENT_TOLERANCE ||
+                percent == kotlin.math.floor(calculated) || percent == kotlin.math.round(calculated)
+        } == true
+    val keepAttendance = fresh.attendanceIssue != null || (missing && !canReplace)
+    val keepMarks = fresh.marksStale || (old.finalCie != null && fresh.finalCie == null) ||
+        before.assessments.any { prev -> row.assessments.none {
+            it.key == prev.key && (prev.marks == null || it.marks != null)
+        } }
+    require(scoped || (!keepAttendance && !keepMarks)) { "A previous record is missing. No courses changed." }
+    var course = fresh
+    if (keepAttendance) course = course.copy(
+        present = old.present, absent = old.absent, conducted = old.conducted,
+        attendanceIssue = fresh.attendanceIssue ?: "ATT_INCOMPLETE", countsVerified = false,
+    )
+    if (keepMarks) course = course.copy(finalCie = old.finalCie, maxCie = old.maxCie, marksStale = true)
+    return CourseSnapshot(course, if (keepMarks) before.assessments else row.assessments,
+        if (keepAttendance) before.slots else row.slots)
+}
+
+// Rank equal intervals by status so row order cannot create phantom changes.
+internal fun numberAttendance(slots: List<AttendanceSlot>): List<AttendanceSlot> {
+    val seen = HashMap<SlotIdentity, Int>()
+    val numbered = slots.toMutableList()
+    for (present in listOf(true, false)) {
+        slots.forEachIndexed { index, slot ->
+            if (slot.present == present) {
+                val key = slot.identity()
+                val occurrence = seen[key] ?: 0
+                seen[key] = occurrence + 1
+                if (occurrence > 0) numbered[index] = slot.copy(occurrence = occurrence)
+            }
+        }
+    }
+    return numbered
+}
+
+internal val attendanceIssues = setOf(
+    "ATT_COLUMNS", "ATT_INDEX", "ATT_DATE", "ATT_STATUS", "ATT_TIME", "ATT_TIME_ORDER",
+    "ATT_DUPLICATE", "ATT_COUNTS", "ATT_EMPTY", "ATT_INCOMPLETE",
+)
 
 internal fun validateCourse(
     profileId: String,
@@ -809,12 +857,19 @@ internal fun validateCourse(
         validateScore(it.average, it.maximum)
     }
 
-    require(snapshot.slots.distinctBy { Triple(it.date, it.startMinute, it.endMinute) }.size == snapshot.slots.size) {
+    require(course.attendanceIssue == null || course.attendanceIssue in attendanceIssues)
+    if (course.countsVerified) {
+        require(course.attendanceIssue == null && course.conducted == snapshot.slots.size &&
+            course.present == snapshot.slots.count { it.present } && course.absent == snapshot.slots.count { !it.present })
+    }
+    require(snapshot.slots.distinctBy { it.identity() }.size == snapshot.slots.size) {
         "The same class slot appears more than once."
     }
     snapshot.slots.forEach {
         require(it.courseId == course.id)
-        require(it.startMinute in 0..1439 && it.endMinute in (it.startMinute + 1)..1440)
+        require(it.occurrence in 0..399)
+        require((it.startMinute == -1 && it.endMinute == -1 && !it.inferredTime) ||
+            (it.startMinute in 0..1439 && it.endMinute in (it.startMinute + 1)..1440))
         require(SLOT_DATE_REGEX.matches(it.date)) { "Invalid class date." }
         val slotDate = LocalDate.parse(it.date)
         require(slotDate.year in 1900..2100) { "Class date out of range." }

@@ -1,0 +1,14 @@
+<resources>
+    <color name="app_background">#F2F2F7</color>
+    <color name="app_surface">#FFFFFF</color>
+    <color name="app_card_border">#00000000</color>
+    <color name="app_divider">#C6C6C8</color>
+    <color name="app_text_primary">@color/app_light_text_primary</color>
+    <color name="app_text_secondary">@color/app_light_text_secondary</color>
+    <color name="app_light_text_primary">#000000</color>
+    <color name="app_light_text_secondary">#6C6C70</color>
+    <color name="app_light_surface_elevated">#FFFFFF</color>
+    <color name="app_dark_text_primary">#FFFFFF</color>
+    <color name="app_dark_text_secondary">#98989F</color>
+    <color name="app_dark_surface_elevated">#2C2C2E</color>
+</resources>

@@ -1,7 +1,8 @@
 package dev.msritian.export
 
 import android.graphics.Canvas
-import android.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import dev.msritian.ui.msritianLightColors
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
@@ -30,11 +31,13 @@ internal object AndroidPdfExporter {
     private const val MARGIN_BOTTOM = 48f
     private const val CONTENT_WIDTH = PAGE_WIDTH - (MARGIN_X * 2f)
 
-    private const val ACCENT_COLOR = 0xFF1B4ED8.toInt()
-    private const val TEXT_COLOR = 0xFF27272A.toInt()
-    private const val MUTED_COLOR = 0xFF71717B.toInt()
-    private const val BORDER_COLOR = 0xFFE4E4E7.toInt()
-    private const val CARD_BG_COLOR = 0xFFFAFAFA.toInt()
+    // Printed reports always use the light palette.
+    private val paper = msritianLightColors()
+    private val ACCENT_COLOR = paper.accent.toArgb()
+    private val TEXT_COLOR = paper.textPrimary.toArgb()
+    private val MUTED_COLOR = paper.textSecondary.toArgb()
+    private val BORDER_COLOR = paper.divider.toArgb()
+    private val CARD_BG_COLOR = paper.background.toArgb()
 
     suspend fun buildAndRenderSemesterPdfBytes(
         database: AcademicDatabase,
@@ -189,7 +192,7 @@ internal object AndroidPdfExporter {
             val page = doc.startPage(info)
             currentPage = page
             canvas = page.canvas.apply {
-                drawColor(Color.WHITE)
+                drawColor(paper.surface.toArgb())
                 drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 6f, accentBarPaint)
             }
             y = MARGIN_TOP

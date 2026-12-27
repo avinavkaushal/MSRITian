@@ -111,6 +111,10 @@ internal fun MarksCompactCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (course.marksStale) {
+                    Text(if (snapshot.assessments.isEmpty()) "Marks unavailable" else "Previous marks · refresh incomplete",
+                        style = MsritianTheme.typography.caption, color = colors.muted)
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -205,7 +209,7 @@ private fun FinalCieCircularGauge(
         val strokePx = strokeWidth.toPx()
         if (finalCie == null) {
             drawArc(
-                color = colors.border,
+                color = colors.control,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -216,7 +220,7 @@ private fun FinalCieCircularGauge(
             )
         } else {
             drawArc(
-                color = colors.border,
+                color = colors.control,
                 startAngle = -90f,
                 sweepAngle = 360f,
                 useCenter = false,
@@ -250,14 +254,17 @@ internal fun MarksCourseDetailScreen(
     courseMethod: MarksScenario?,
     onCourseMethod: (MarksScenario?) -> Unit,
     snapshot: CourseSnapshot,
+    syllabusSemester: Int? = null,
     onBack: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
     val course = snapshot.course
 
-    val scenarios = remember(snapshot.assessments) { availableMarksScenarios(snapshot.assessments) }
-    val initialScenario = remember(snapshot.assessments, preferredMethod) {
-        defaultMarksScenario(snapshot.assessments, preferredMethod)
+    val scenarios = remember(snapshot.assessments, course.maxCie) {
+        availableMarksScenarios(snapshot.assessments, course.maxCie)
+    }
+    val initialScenario = remember(snapshot.assessments, preferredMethod, course.maxCie) {
+        defaultMarksScenario(snapshot.assessments, preferredMethod, course.maxCie)
     }
 
     val effectiveScenario = courseMethod?.takeIf { it in scenarios } ?: initialScenario
@@ -337,6 +344,7 @@ internal fun MarksCourseDetailScreen(
             BackChevronGlyph(tint = colors.accent, modifier = Modifier.size(16.dp))
             Text(AcademicsSection.MARKS.label, color = colors.accent, modifier = Modifier.padding(start = 6.dp))
         }
+        syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
     FlowRow(
@@ -377,6 +385,11 @@ internal fun MarksCourseDetailScreen(
         color = colors.text,
         modifier = Modifier.semantics { heading() },
     )
+
+    if (course.marksStale) {
+        Text(if (snapshot.assessments.isEmpty()) "Marks unavailable" else "Showing marks from a previous sync",
+            style = MsritianTheme.typography.caption, color = colors.muted)
+    }
 
     // Published Final CIE Card
     GroupedCard(
@@ -638,7 +651,7 @@ private fun MarksTargetCalculatorCard(
                             .testTag("marks_scenario_${scenario.name.lowercase()}"),
                         shape = MsritianTheme.shapes.small,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.surface,
+                            containerColor = colors.control,
                             labelColor = colors.text,
                             selectedContainerColor = colors.accentContainer,
                             selectedLabelColor = colors.onAccentContainer,
@@ -682,7 +695,7 @@ private fun MarksTargetCalculatorCard(
                                 .testTag("marks_target_preset_${number(preset)}"),
                             shape = MsritianTheme.shapes.small,
                             colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.surface,
+                                containerColor = colors.control,
                                 labelColor = colors.text,
                                 selectedContainerColor = colors.accentContainer,
                                 selectedLabelColor = colors.onAccentContainer,

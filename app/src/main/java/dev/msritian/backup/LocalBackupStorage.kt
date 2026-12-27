@@ -253,13 +253,13 @@ internal object LocalBackupStorage {
             }
         }
 
-        val existingSlotsByKey = existing.slots.associateBy { Triple(it.date, it.startMinute, it.endMinute) }
-        val mergedSlots = LinkedHashMap<Triple<String, Int, Int>, AttendanceSlot>(existing.slots.size + incoming.slots.size)
-        for (s in existing.slots) mergedSlots[Triple(s.date, s.startMinute, s.endMinute)] = s
+        val existingSlotsByKey = existing.slots.associateBy { it.identity() }
+        val mergedSlots = LinkedHashMap<dev.msritian.data.SlotIdentity, AttendanceSlot>(existing.slots.size + incoming.slots.size)
+        for (s in existing.slots) mergedSlots[s.identity()] = s
         val changedSlots = mutableListOf<AttendanceSlot>()
 
         for (inc in incoming.slots) {
-            val key = Triple(inc.date, inc.startMinute, inc.endMinute)
+            val key = inc.identity()
             val old = existingSlotsByKey[key]
             if (old == null) {
                 mergedSlots[key] = inc

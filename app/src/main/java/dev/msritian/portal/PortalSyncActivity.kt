@@ -19,6 +19,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -64,7 +65,9 @@ import dev.msritian.portal.PortalBridgePolicy.SessionTarget
 import dev.msritian.ui.DashboardModel
 import dev.msritian.ui.DashboardTheme
 import kotlinx.coroutines.CancellationException
+import dev.msritian.data.PortalSectionStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -100,7 +103,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private sealed interface SaveOutcome {
-        data class Success(val profileId: String, val semester: Int) : SaveOutcome
+        data class Success(val profileId: String, val semester: Int, val partial: Int) : SaveOutcome
         data object AccountChanged : SaveOutcome
         data object AccountUnavailable : SaveOutcome
         data object SemesterUnresolved : SaveOutcome
@@ -142,6 +145,7 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private var refresh: RefreshHandle? = null
     private var floating by mutableStateOf(false)
+    private val backgroundSync = SyncNotice { cancelActiveRead() }
     private var state by mutableStateOf(UiState())
     private var uiState: UiState
         get() = state
@@ -149,6 +153,10 @@ open class PortalSyncActivity : ComponentActivity() {
             // Protect the window synchronously before any transition away from the error.
             if (state.failedClosed && value !== state) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             state = value
+            if (!isFinishing && !isDestroyed) {
+                backgroundSync.update(application, value.syncStage, value.progressCurrent, value.progressTotal,
+                    value.currentFetchKind)
+            }
             if (!floating) return
             // Startup precedes the decision to attempt automatic sign-in.
             if (value.syncStage == SyncStage.BROWSER && value.starting && refresh?.stage == null) return
@@ -185,6 +193,7 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private var sessionTarget: SessionTarget = PortalBridgePolicy.LivePortalTarget
     private var sessionTargetActive: Boolean = false
+    private var cacheLookup: kotlinx.coroutines.Deferred<SectionCache>? = null
     private var capturedAccount: CapturedAccountSnapshot? = null
     private var trustedStudentName: String? = null
     private var identityConfirmed = false
@@ -275,6 +284,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     override fun finish() {
+        backgroundSync.close(application)
         teardownBrowserSession()
         super.finish()
     }
@@ -398,7 +408,7 @@ open class PortalSyncActivity : ComponentActivity() {
             }
         }
         if (this is PortalRefreshActivity) root.setBackgroundColor(
-            if (darkTheme) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            dev.msritian.ui.msritianMaterialColorScheme(darkTheme).background.toArgb()
         )
         setContentView(root)
     }
@@ -521,7 +531,7 @@ open class PortalSyncActivity : ComponentActivity() {
         val choices = listOf("Father’s mobile", "Mother’s mobile", "ABC ID")
         var selected by remember { mutableStateOf(0) }
         var digits by remember { mutableStateOf("") }
-        androidx.compose.material3.AlertDialog(
+        dev.msritian.ui.AppAlertDialog(
             onDismissRequest = { editing = false },
             title = { Text("Secondary verification") },
             text = {
@@ -538,6 +548,7 @@ open class PortalSyncActivity : ComponentActivity() {
                         }
                     }
                     androidx.compose.material3.OutlinedTextField(
+                        colors = dev.msritian.ui.MsritianInputDefaults.colors(),
                         value = digits,
                         onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) digits = it },
                         label = { Text("Last four digits") },
@@ -811,6 +822,15 @@ open class PortalSyncActivity : ComponentActivity() {
                 return@launch
             }
             val target = PortalSyncEnvironment.createSessionTarget()
+            if (target is PortalBridgePolicy.LivePortalTarget) {
+                val wait = FailedSync.waitSeconds(application, account.id, PortalSyncEnvironment.clock().millis())
+                if (wait > 0) {
+                    android.widget.Toast.makeText(application, getString(R.string.sync_cooldown, wait / 60, wait % 60),
+                        android.widget.Toast.LENGTH_SHORT).show()
+                    closeToDashboard()
+                    return@launch
+                }
+            }
             sessionTarget = target
             sessionTargetActive = true
             capturedAccount = CapturedAccountSnapshot(account)
@@ -1524,6 +1544,15 @@ open class PortalSyncActivity : ComponentActivity() {
             statusIsError = false,
             statusIsWarning = false,
         )
+        cacheLookup = lifecycleScope.async(Dispatchers.IO) {
+            try {
+                SectionCache.load(application, account.id, semester, entries.map { it.code })
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                SectionCache()
+            }
+        }
         beginAccountVerification(account)
     }
 
@@ -1813,6 +1842,16 @@ open class PortalSyncActivity : ComponentActivity() {
                 .put("pairTimetableWeeks", true)
                 .put("codes", JSONArray(rosterSnapshot.map { it.code })),
         )
+
+        // Send only reuse flags while courses load. Never wait for disk to start a read.
+        val lookup = cacheLookup ?: return
+        lifecycleScope.launch {
+            val flags = lookup.await()
+            if (flags == SectionCache() || activePort !== port || pendingReadId != readId ||
+                !readingInProgress || !identityConfirmed) return@launch
+            port.postMessage(JSONObject().put("type", "sectionCache").put("readId", readId)
+                .put("cache", flags.flags()))
+        }
     }
 
     private fun cancelActiveRead() {
@@ -1902,7 +1941,19 @@ open class PortalSyncActivity : ComponentActivity() {
             val outcome = commitBatchWithAccountCheck(preview, verifiedName)
             if (isFinishing || isDestroyed) return@launch
             when (outcome) {
-                is SaveOutcome.Success -> finishWithSyncedResult(preview.courses.size, outcome.semester, outcome.profileId)
+                is SaveOutcome.Success -> {
+                    if (outcome.partial > 0) {
+                        android.widget.Toast.makeText(applicationContext,
+                            "${preview.courses.size - outcome.partial} of ${preview.courses.size} courses fully updated. Check Academics for details.",
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    preview.warning?.let { warning ->
+                        android.widget.Toast.makeText(applicationContext,
+                            "Courses saved. Couldn’t refresh $warning. Previous data kept where available.",
+                            android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    finishWithSyncedResult(preview.courses.size, outcome.semester, outcome.profileId)
+                }
                 SaveOutcome.AccountUnavailable -> {
                     uiState = uiState.copy(saving = false)
                     if (!browserFailedClosed) {
@@ -1987,8 +2038,8 @@ open class PortalSyncActivity : ComponentActivity() {
                 readAt = preview.readAt,
                 incomingCodes = incomingCodes,
                 allowFutureSlots = true,
-                timetableImport = preview.timetable,
-                eventsImport = preview.events,
+                timetableImport = preview.timetable.takeUnless { it.status == PortalSectionStatus.UNAVAILABLE },
+                eventsImport = preview.events.takeUnless { it.status == PortalSectionStatus.UNAVAILABLE },
                 semesterConflictMessage = conflictMsg,
             ) { resolvedSemester ->
                 preview.batch(
@@ -2009,7 +2060,8 @@ open class PortalSyncActivity : ComponentActivity() {
                 profileId = savedBatch.profile.id,
                 syncedAt = PortalSyncEnvironment.clock().millis(),
             )
-            SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester)
+            SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester,
+                savedBatch.courses.count { it.course.attendanceIssue != null || it.course.marksStale })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SemesterConflictException) {
@@ -2425,6 +2477,9 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun showFailureScreen(reason: FailureReason, recoveryRes: Int = failureRecoveryRes(reason), source: JSONObject? = null) {
+        if (sessionTarget is PortalBridgePolicy.LivePortalTarget && reason != FailureReason.SEMESTER_UNRESOLVED) {
+            capturedAccount?.let { FailedSync.record(application, it.id) }
+        }
         deferredFailure = null
         trustedStudentName = null
         updateContentVisibility(showReviewOrFailure = true)
@@ -2434,7 +2489,7 @@ open class PortalSyncActivity : ComponentActivity() {
             failureReason = reason,
             errorDetails = syncErrorDetails(
                 reason, uiState.syncStage, uiState.currentCourseIndex, uiState.roster.size,
-                source?.optString("code"), source?.optString("stage"), android.os.Build.VERSION.RELEASE,
+                source?.optString("code"), source?.optString("stage"), android.os.Build.VERSION.RELEASE, source?.optString("detail"),
             ),
             statusText = getString(failureStringRes(reason)),
             statusIsError = true,
@@ -2612,6 +2667,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        backgroundSync.close(application)
         refresh?.cancel = null
         backCallback.remove()
         teardownBrowserSession()

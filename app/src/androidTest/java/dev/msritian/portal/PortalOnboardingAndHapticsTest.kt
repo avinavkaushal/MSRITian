@@ -1,5 +1,7 @@
 package dev.msritian.portal
 
+import dev.msritian.ui.expectedHomeGreeting
+
 import dev.msritian.geckocourse.SyntheticFixtureServer
 import dev.msritian.geckocourse.PrivateCoursePolicy.SyntheticFixture
 import androidx.compose.ui.platform.ViewRootForTest
@@ -470,11 +472,11 @@ class PortalOnboardingAndHapticsTest {
             submit()
             awaitLabel(app.getString(R.string.quick_tour_title))
             clickLabel(app.getString(R.string.quick_tour_not_now))
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             runner.runOnMainSync { host.finish() }
             runner.waitForIdleSync()
             host = launchMain()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             awaitNoLabel(app.getString(R.string.quick_tour_title))
         } finally {
             runner.runOnMainSync { host.finish() }
@@ -486,46 +488,6 @@ class PortalOnboardingAndHapticsTest {
 
     // The active accessibility window belongs to the refresh activity. Locate the
     // underlying dashboard controls directly, then inject real screen touches.
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
-    private fun dashboardBounds(host: MainActivity, label: String): android.graphics.Rect {
-        fun root(view: android.view.View): ViewRootForTest? {
-            if (view is ViewRootForTest) return view
-            if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
-                root(view.getChildAt(i))?.let { return it }
-            }
-            return null
-        }
-        fun find(node: SemanticsNode): SemanticsNode? {
-            if (node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
-                node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
-            ) return node
-            return node.children.firstNotNullOfOrNull(::find)
-        }
-        repeat(80) {
-            var result: android.graphics.Rect? = null
-            runner.runOnMainSync {
-                val tree = checkNotNull(root(host.window.decorView)).semanticsOwner.unmergedRootSemanticsNode
-                find(tree)?.boundsInWindow?.let {
-                    result = android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
-                }
-            }
-            result?.takeUnless { it.isEmpty }?.let { return it }
-            SystemClock.sleep(100)
-        }
-        error("Missing dashboard control: $label")
-    }
-
-    private fun tapBounds(bounds: android.graphics.Rect) {
-        val start = SystemClock.uptimeMillis()
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
-                bounds.exactCenterX(), bounds.exactCenterY(), 0)
-            runner.sendPointerSync(event)
-            event.recycle()
-        }
-        runner.waitForIdleSync()
-    }
-
     private fun refreshTexture(portal: PortalRefreshActivity): android.view.TextureView {
         val browser = portal.findViewById<ViewGroup>(R.id.portal_gecko_view)
         val children = (0 until browser.childCount).map(browser::getChildAt)
@@ -559,11 +521,11 @@ class PortalOnboardingAndHapticsTest {
         dashboardBounds(host, "Attendance by subject")
         SystemClock.sleep(500)
         runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-        dashboardBounds(host, "Welcome back")
+        dashboardBounds(host, app.expectedHomeGreeting())
         assertEquals(PillStage.SIGNING_IN, handle.stage)
         tapBounds(dashboardBounds(host, app.getString(R.string.cancel_floating_sync)))
         SystemClock.sleep(500)
-        dashboardBounds(host, "Welcome back")
+        dashboardBounds(host, app.expectedHomeGreeting())
         assertTrue(portal.isFinishing)
     }
 
@@ -637,7 +599,7 @@ class PortalOnboardingAndHapticsTest {
         SystemClock.sleep(1400)
         runner.uiAutomation.clearCache()
         assertTrue(findNodes { it.contentDescription?.toString() == updated }.isEmpty())
-        awaitLabel("Welcome back")
+        awaitLabel(app.expectedHomeGreeting())
     }
 
     @Test
@@ -685,7 +647,7 @@ class PortalOnboardingAndHapticsTest {
         val host = launchMain()
         val monitor = runner.addMonitor(PortalRefreshActivity::class.java.name, null, false)
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             val bounds = android.graphics.Rect()
             awaitNode("Academics tab") {
                 it.text?.toString() == "Academics" || it.contentDescription?.toString() == "Academics"
@@ -1223,4 +1185,46 @@ class PortalOnboardingAndHapticsTest {
             PortalSyncEnvironment.clearTestEnvironment()
         }
     }
+}
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+internal fun dashboardBounds(host: MainActivity, label: String): android.graphics.Rect {
+    val runner = InstrumentationRegistry.getInstrumentation()
+    fun root(view: android.view.View): ViewRootForTest? {
+        if (view is ViewRootForTest) return view
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
+            root(view.getChildAt(i))?.let { return it }
+        }
+        return null
+    }
+    fun find(node: SemanticsNode): SemanticsNode? {
+        if (node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true ||
+            node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+        ) return node
+        return node.children.firstNotNullOfOrNull(::find)
+    }
+    repeat(80) {
+        var result: android.graphics.Rect? = null
+        runner.runOnMainSync {
+            val tree = checkNotNull(root(host.window.decorView)).semanticsOwner.unmergedRootSemanticsNode
+            find(tree)?.boundsInWindow?.let {
+                result = android.graphics.Rect(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+            }
+        }
+        result?.takeUnless { it.isEmpty }?.let { return it }
+        SystemClock.sleep(100)
+    }
+    error("Missing dashboard control: $label")
+}
+
+internal fun tapBounds(bounds: android.graphics.Rect) {
+    val runner = InstrumentationRegistry.getInstrumentation()
+    val start = SystemClock.uptimeMillis()
+    for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+        val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+            bounds.exactCenterX(), bounds.exactCenterY(), 0)
+        runner.sendPointerSync(event)
+        event.recycle()
+    }
+    runner.waitForIdleSync()
 }

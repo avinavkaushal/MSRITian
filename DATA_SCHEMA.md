@@ -1,6 +1,14 @@
 # Local data schema
 
-[Room schema v4](app/schemas/dev.msritian.data.AcademicDatabase/4.json) lists the current tables, columns, keys and indexes. Earlier exports document migration history. The sections below describe how local storage evolved, including data stored outside Room.
+[Room schema v5](app/schemas/dev.msritian.data.AcademicDatabase/5.json) lists the current tables, columns, keys and indexes. Earlier exports document migration history. The sections below describe how local storage evolved, including data stored outside Room.
+
+## Offline resource documents
+
+These files and preferences are device-local, independent of portal accounts, Room and the academic export and restore format. The library is shared by accounts on this installation. Removing an app copy does not delete a source PDF or a copy exported through Android’s document picker.
+
+- `files/syllabus/` holds catalogue PDFs and `pyq-<UUID>.pdf` files. Only a selected document gets a read grant for sharing.
+- `files/question-papers/` holds version 1 binary metadata for each PYQ, containing its SHA-256 digest, course code and title, semester, exam year and type. Imports stage both files before publishing. Identical bytes reopen the existing record. Interrupted stages and metadata without a PDF are cleaned on catalogue access.
+- The `syllabus` preferences hold reading offsets (zero-based) and syllabus selection. The `resource_library` preferences hold titles, subtitles, favourite flags, bookmark page sets and recent reading order with one-based pages. The ten most recent documents are retained. Removing history preserves favourites and bookmarks.
 
 ## Original design proposal
 
@@ -38,6 +46,12 @@ Room stays at v2. The integrated portal import keeps future-dated slots with the
 ## Room version 3 · Personal planner
 
 The 2 → 3 migration adds `planner_items` without altering academic or timetable rows. Its key is the pair `profileId, id` with cascade deletion from the owning semester profile. Each entry contains a kind, title, ISO local date, optional minute of day (0–1439), optional course ID and completion flag. The repository validates that a linked course belongs to that profile. An unlinked entry is allowed. Sync does not replace these rows. The original 1 → 2 migration remains registered for older installs.
+
+## Room version 5 · Repeated attendance units
+
+The attendance key now includes a zero-based occurrence within each course, date and minute range. Migration 4 → 5 copies every old slot with occurrence zero. A read numbers Present rows before Absent rows for deterministic replay. Occurrence does not imply real period order. Both minutes set to -1 indicate a dated unit without a usable interval. The inferredTime flag identifies estimates from recurring weeks. Never display these units as midnight or derive their weight from duration.
+
+Courses carry countsVerified when both section counts match the parsed rows, attendanceIssue for incomplete detail and marksStale for unavailable CIE detail. Incomplete refreshes may pair a new portal percentage with previous dated history. Suppress automatic calculations for these rows. The backup payload is now version 3. Versions 1 and 2 default to occurrence zero and no quality flags. The encrypted envelope format is unchanged.
 
 ## Room version 4 · Portal timetable and Calendar of Events
 

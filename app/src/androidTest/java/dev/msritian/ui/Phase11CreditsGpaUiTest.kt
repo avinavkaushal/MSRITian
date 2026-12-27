@@ -246,11 +246,12 @@ class Phase11CreditsGpaUiTest {
             fail("Expected FLAG_SECURE=$expected")
         }
         try {
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
 
             click("Profile")
             awaitLabel("Published records")
-            awaitSecureWindow(true)
+            awaitSecureWindow(false)
+            awaitLabel("GPA records hidden")
             assertNoLabel("Overall CGPA")
             click("Show GPA records")
             awaitLabel("Overall CGPA")
@@ -264,7 +265,7 @@ class Phase11CreditsGpaUiTest {
             assertNoLabel(predictorLabel)
             click("Marks")
             awaitLabel("Final CIE by subject")
-            awaitLabel("Predicts grades, SGPA and CGPA")
+            awaitLabel(app.getString(R.string.credits_gpa_entry_subtitle))
             click(app.getString(R.string.phase11_card_title))
             assertNoLabel("Published records")
             awaitLabelContaining("Below the 20/50 CIE cutoff")
@@ -292,7 +293,7 @@ class Phase11CreditsGpaUiTest {
             awaitSecureWindow(false)
             click("Profile")
             awaitLabel("Published records")
-            awaitSecureWindow(true)
+            awaitSecureWindow(false)
             assertNoLabel("Overall CGPA")
             assertNoLabel(predictorLabel)
 
@@ -303,7 +304,7 @@ class Phase11CreditsGpaUiTest {
             DashboardModel.closeSharedDatabase()
             CreditsGpaStore.reloadForTests(app)
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             click("Marks")
             click(app.getString(R.string.phase11_card_title))
@@ -341,7 +342,7 @@ class Phase11CreditsGpaUiTest {
                 )
             }
             activity = launch()
-            awaitLabel("Welcome back")
+            awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             click("Marks")
             click(app.getString(R.string.phase11_card_title))

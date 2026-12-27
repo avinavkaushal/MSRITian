@@ -38,6 +38,8 @@ private const val GLASS = """
     uniform float2 bounds;
     uniform float dp;
     uniform float night;
+    uniform float frost;
+    uniform float3 surfaceColor;
 
     half4 main(float2 xy) {
         float2 center = bounds * 0.5;
@@ -53,8 +55,8 @@ private const val GLASS = """
         half3 scene = page.eval(sampleAt).rgb;
 
         // Keep the bevel clear. Frost the center underneath the controls.
-        float tint = mix(0.46, 0.15, bevel);
-        half3 glass = mix(scene, mix(half3(1.0), half3(0.045), night), tint);
+        float tint = frost * mix(0.46, 0.15, bevel);
+        half3 glass = mix(scene, half3(surfaceColor), tint);
         float light = dot(n, float2(-0.48, -0.877));
         float shine = pow(abs(light), 4.0) * (1.0 - smoothstep(0.0, 2.2, depth));
         glass = mix(glass, half3(1.0), shine * mix(0.78, 0.38, night));
@@ -63,13 +65,16 @@ private const val GLASS = """
 """
 
 @androidx.annotation.RequiresApi(33)
-private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean): RenderEffect {
+private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean, frost: Float): RenderEffect {
     lens.apply {
         setFloatUniform("bounds", size.width.toFloat(), size.height.toFloat())
         setFloatUniform("dp", density)
         setFloatUniform("night", if (dark) 1f else 0f)
+        setFloatUniform("frost", frost)
+        val surface = if (dark) msritianDarkColors().surface else msritianLightColors().surface
+        setFloatUniform("surfaceColor", surface.red, surface.green, surface.blue)
     }
-    val blur = 1.65f * density
+    val blur = 1.65f * density * frost
     return RenderEffect.createChainEffect(
         RenderEffect.createRuntimeShaderEffect(lens, "page"),
         RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP),
@@ -77,18 +82,18 @@ private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, d
 }
 
 @Composable
-internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean) {
+internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float = 1f) {
     if (android.os.Build.VERSION.SDK_INT < 33) {
         // Also backs Quick Tour cues, where page text must not show through.
         Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface))
         return
     }
-    ShaderGlass(backdrop, dark)
+    ShaderGlass(backdrop, dark, frost)
 }
 
 @androidx.annotation.RequiresApi(33)
 @Composable
-private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean) {
+private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float) {
     val colors = MaterialTheme.colorScheme
     var origin by remember { mutableStateOf(Offset.Zero) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
@@ -98,10 +103,10 @@ private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean) {
     val shader = remember(hardware) {
         if (hardware) runCatching { RuntimeShader(GLASS) }.getOrNull() else null
     }
-    val effect by remember(shader, density, dark) {
+    val effect by remember(shader, density, dark, frost) {
         derivedStateOf {
             if (bounds == IntSize.Zero || shader == null) null else try {
-                navigationLens(shader, bounds, density, dark).asComposeRenderEffect()
+                navigationLens(shader, bounds, density, dark, frost).asComposeRenderEffect()
             } catch (_: IllegalArgumentException) {
                 null
             }
@@ -124,9 +129,9 @@ private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean) {
 internal fun glassActionBorder(): BorderStroke {
     val colors = MsritianTheme.colors
     return BorderStroke(1.dp, Brush.linearGradient(listOf(
-        Color.White.copy(alpha = if (colors.isDark) .42f else .98f),
+        GlassWhite.copy(alpha = if (colors.isDark) .42f else .98f),
         colors.text.copy(alpha = if (colors.isDark) .10f else .14f),
-        Color.White.copy(alpha = if (colors.isDark) .24f else .88f),
+        GlassWhite.copy(alpha = if (colors.isDark) .24f else .88f),
     )))
 }
 

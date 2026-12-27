@@ -86,7 +86,7 @@ internal data class DecodedBackupPayload(
 internal object LocalBackupEngine {
     const val BACKUP_FORMAT = "msritian-local-backup"
     const val BACKUP_VERSION = 1
-    const val PAYLOAD_SCHEMA_VERSION = 2
+    const val PAYLOAD_SCHEMA_VERSION = 3
     const val KDF_ALGORITHM = "PBKDF2WithHmacSHA256"
     const val CIPHER_ALGORITHM = "AES/GCM/NoPadding"
     const val DEFAULT_KDF_ITERATIONS = 120_000
@@ -382,6 +382,9 @@ internal object LocalBackupEngine {
                     "code" to BackupJsonCodec.str(c.code),
                     "name" to BackupJsonCodec.str(c.name),
                     "type" to BackupJsonCodec.str(c.type.name),
+                    "attendanceIssue" to BackupJsonCodec.str(c.attendanceIssue),
+                    "marksStale" to BackupJsonCodec.bool(c.marksStale),
+                    "countsVerified" to BackupJsonCodec.bool(c.countsVerified),
                     "present" to BackupJsonCodec.num(c.present),
                     "absent" to BackupJsonCodec.num(c.absent),
                     "conducted" to BackupJsonCodec.num(c.conducted),
@@ -409,6 +412,8 @@ internal object LocalBackupEngine {
                             "startMinute" to BackupJsonCodec.num(s.startMinute),
                             "endMinute" to BackupJsonCodec.num(s.endMinute),
                             "present" to BackupJsonCodec.bool(s.present),
+                            "occurrence" to BackupJsonCodec.num(s.occurrence),
+                            "inferredTime" to BackupJsonCodec.bool(s.inferredTime),
                         )
                     }),
                 )
@@ -494,7 +499,7 @@ internal object LocalBackupEngine {
         today: LocalDate,
     ): DecodedBackupPayload {
         val schemaVersion = runCatching { root.req("schemaVersion").asInt() }.getOrNull()
-        if (schemaVersion != 1 && schemaVersion != PAYLOAD_SCHEMA_VERSION) {
+        if (schemaVersion == null || schemaVersion !in 1..PAYLOAD_SCHEMA_VERSION) {
             throw BackupException("Unsupported backup payload version.")
         }
         val exportedAt = runCatching { root.req("exportedAt").asLong() }.getOrElse {
@@ -611,6 +616,9 @@ internal object LocalBackupEngine {
                     code = code,
                     name = cObj.req("name").asStr().trim(),
                     type = CourseType.valueOf(cObj.req("type").asStr()),
+                    attendanceIssue = cObj.optStr("attendanceIssue"),
+                    marksStale = schemaVersion >= 3 && cObj.req("marksStale").asBool(),
+                    countsVerified = schemaVersion >= 3 && cObj.req("countsVerified").asBool(),
                     present = cObj.optInt("present"),
                     absent = cObj.optInt("absent"),
                     conducted = cObj.optInt("conducted"),
@@ -647,6 +655,8 @@ internal object LocalBackupEngine {
                         startMinute = sObj.req("startMinute").asInt(),
                         endMinute = sObj.req("endMinute").asInt(),
                         present = sObj.req("present").asBool(),
+                        occurrence = sObj.optInt("occurrence") ?: 0,
+                        inferredTime = schemaVersion >= 3 && sObj.req("inferredTime").asBool(),
                     )
                 }
                 val snapshot = CourseSnapshot(course = course, assessments = assessments, slots = slots)

@@ -43,7 +43,7 @@ internal fun GlassSlider(
         },
         track = {
             val fraction = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start).coerceAtLeast(1f)
-            Box(Modifier.fillMaxWidth().height(9.dp).background(colors.muted.copy(alpha = .24f), CircleShape)) {
+            Box(Modifier.fillMaxWidth().height(9.dp).background(colors.control, CircleShape)) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(fraction.coerceIn(0f, 1f)).background(colors.accent, CircleShape))
             }
         },

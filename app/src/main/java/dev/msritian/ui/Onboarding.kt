@@ -37,7 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
@@ -46,7 +45,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
@@ -317,7 +315,7 @@ internal fun PortalAccountScreen(
                 }
             },
         ) {
-            DatePicker(
+            FixedDatePicker(
                 state = pickerState,
                 colors = pickerColors,
                 title = {
@@ -348,7 +346,7 @@ internal fun PortalAccountScreen(
     val selectedVerificationLabel = verificationChoices.firstOrNull { it.first == method }?.second
         ?: stringResource(R.string.onboarding_verification_manual)
 
-    val cardBorderColor = if (colors.isDark) colors.input else colors.border
+    val cardBorderColor = colors.cardBorder
     val focusRingColor = colors.accent.copy(alpha = if (colors.isDark) 0.40f else 0.20f)
     val errorLabelColor = if (colors.isDark) colors.error else colors.onErrorContainer
     val showDismissButton = onDismiss != null && mode != OnboardingMode.FRESH_INSTALL
@@ -787,7 +785,7 @@ private fun CredentialTextCard(
                     color = focusRingColor,
                 ),
             shape = MsritianTheme.shapes.card,
-            color = colors.surface,
+            color = colors.control,
             contentColor = colors.text,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -884,8 +882,8 @@ private fun VerificationSelectorCard(
     val colors = MsritianTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
-    val menuContainer = if (colors.isDark) colors.input else colors.surface
-    val menuDividerColor = if (colors.isDark) colors.text.copy(alpha = 0.08f) else colors.border
+    val menuContainer = colors.surfaceElevated
+    val menuDividerColor = colors.divider
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Surface(
@@ -904,7 +902,7 @@ private fun VerificationSelectorCard(
                 }
                 .testTag("verification_method"),
             shape = MsritianTheme.shapes.card,
-            color = colors.surface,
+            color = colors.control,
             contentColor = colors.text,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
@@ -997,15 +995,13 @@ private fun PrivacySecuritySheet(
 ) {
     val colors = MsritianTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         shape = MsritianTheme.shapes.sheet.copy(
             bottomStart = CornerSize(0.dp),
             bottomEnd = CornerSize(0.dp),
         ),
-        containerColor = colors.surface,
-        contentColor = colors.text,
         scrimColor = colors.scrim,
         dragHandle = {
             BottomSheetDefaults.DragHandle(
@@ -1426,7 +1422,7 @@ private fun CalendarPickerIcon(tint: Color, modifier: Modifier = Modifier) {
 internal fun dashboardDatePickerColors(): androidx.compose.material3.DatePickerColors {
     val colors = MsritianTheme.colors
     return DatePickerDefaults.colors(
-        containerColor = colors.surface,
+        containerColor = colors.surfaceElevated,
         titleContentColor = colors.muted,
         headlineContentColor = colors.text,
         weekdayContentColor = colors.muted,

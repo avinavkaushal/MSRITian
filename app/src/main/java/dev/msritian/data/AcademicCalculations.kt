@@ -36,6 +36,7 @@ enum class AttendanceEligibilityReason {
  * Evaluates why [Course] counts are compatible or ineligible for equal-weight projections.
  */
 fun Course.attendanceEligibilityReason(): AttendanceEligibilityReason {
+    if (attendanceIssue != null) return AttendanceEligibilityReason.MISSING_COUNTS
     val c = conducted ?: return AttendanceEligibilityReason.MISSING_COUNTS
     if (c == 0) {
         val p = present
@@ -77,6 +78,7 @@ fun Course.hasCompatibleCounts(): Boolean =
  * even when [Course.reportedPercent] differs or session weights are unconfirmed.
  */
 fun Course.hasConsistentPositiveCounts(): Boolean {
+    if (attendanceIssue != null) return false
     val c = conducted ?: return false
     val p = present ?: return false
     if (c <= 0 || p !in 0..c) return false
@@ -1048,7 +1050,7 @@ fun groupCourseSlotsByDate(slots: List<AttendanceSlot>): Map<LocalDate, CourseDa
         val date = parseSlotDateOrNull(slot.date) ?: continue
         grouped.getOrPut(date) { mutableListOf() }.add(slot)
     }
-    val comparator = compareBy<AttendanceSlot> { it.startMinute }.thenBy { it.endMinute }
+    val comparator = compareBy<AttendanceSlot> { it.startMinute }.thenBy { it.endMinute }.thenBy { it.occurrence }
     val result = LinkedHashMap<LocalDate, CourseDayAttendance>(grouped.size)
     for ((date, daySlots) in grouped) {
         val ordered = daySlots.sortedWith(comparator)

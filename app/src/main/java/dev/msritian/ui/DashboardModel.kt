@@ -350,10 +350,12 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     internal suspend fun claimForegroundSync(accountId: String, window: Long, lastSuccess: Long) =
         ForegroundSyncWindow.claim(store, accountId, window, PortalSyncEnvironment.clock(), lastSuccess)
 
-    // Only a successful portal save starts the timer. Ignore imported course timestamps.
+    // A fresh login bypasses old successes, but still respects recent failures.
     internal suspend fun remainingSyncWait(accountId: String, freshLogin: Boolean): Int {
         val last = store.data.first()[lastPortalSyncKey(accountId)]
-        return syncWaitSeconds(last, PortalSyncEnvironment.clock().millis(), freshLogin)
+        val now = PortalSyncEnvironment.clock().millis()
+        return maxOf(syncWaitSeconds(last, now, freshLogin),
+            dev.msritian.portal.FailedSync.waitSeconds(getApplication(), accountId, now))
     }
 
     private val accountMutex = Mutex()

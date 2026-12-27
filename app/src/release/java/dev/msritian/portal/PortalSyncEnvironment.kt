@@ -23,7 +23,7 @@ internal object PortalSyncEnvironment {
     fun createSessionTarget(): PortalBridgePolicy.SessionTarget = PortalBridgePolicy.LivePortalTarget
 
     fun securityCodeRecognizer(context: Context): SecurityCodeRecognizer =
-        DdddSecurityCodeRecognizer.shared(context)
+        PortalSecurityCodeRecognizer.shared(context)
 
     fun clock(): Clock = Clock.systemDefaultZone()
 

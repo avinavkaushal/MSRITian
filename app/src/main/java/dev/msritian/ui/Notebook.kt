@@ -347,7 +347,7 @@ internal fun BrandHeader(demo: Boolean = false) {
 }
 
 @Composable
-internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, onSelect: (Tab) -> Unit) {
+internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
     val c = MaterialTheme.colorScheme
     val dark = c.background.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
@@ -361,16 +361,16 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, onSelect: (Tab) -> Unit) 
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
 
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
         WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center) {
         val capsule = RoundedCornerShape(30.dp)
         val pillShape = RoundedCornerShape(50)
         val rim = Brush.linearGradient(
             listOf(
-                Color.White.copy(alpha = if (dark) 0.42f else 0.98f),
+                GlassWhite.copy(alpha = if (dark) 0.42f else 0.98f),
                 c.onSurface.copy(alpha = if (dark) 0.1f else 0.14f),
-                Color.White.copy(alpha = if (dark) 0.24f else 0.88f),
+                GlassWhite.copy(alpha = if (dark) 0.24f else 0.88f),
             ),
         )
         // Only the backdrop clips to the dock. The held capsule can clear its rim.
@@ -806,15 +806,15 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, onSelect: (Tab) -> Unit) 
                                     val radius = size.minDimension / 2f
                                     val stroke = 1.dp.toPx()
                                     val sheen = Brush.verticalGradient(
-                                        0f to Color.White.copy(alpha = if (dark) 0.20f else 0.54f),
+                                        0f to GlassWhite.copy(alpha = if (dark) 0.20f else 0.54f),
                                         0.42f to Color.Transparent,
                                         0.82f to c.primary.copy(alpha = 0.05f),
-                                        1f to Color.White.copy(alpha = 0.22f),
+                                        1f to GlassWhite.copy(alpha = 0.22f),
                                     )
                                     val edge = Brush.linearGradient(
-                                        0f to Color.White, 0.32f to Color.White.copy(alpha = 0.65f),
+                                        0f to GlassWhite, 0.32f to GlassWhite.copy(alpha = 0.65f),
                                         0.54f to c.onSurface.copy(alpha = 0.24f),
-                                        0.78f to Color.White, 1f to c.primary.copy(alpha = 0.45f),
+                                        0.78f to GlassWhite, 1f to c.primary.copy(alpha = 0.45f),
                                     )
                                     onDrawBehind {
                                         val press = lift()
@@ -880,6 +880,7 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, onSelect: (Tab) -> Unit) 
                                     Spacer(Modifier.height(2.dp))
                                     BasicText(
                                         text = item.label,
+                                        modifier = Modifier.padding(horizontal = 6.dp),
                                         style = MaterialTheme.typography.labelSmall.copy(color = tint, textAlign = TextAlign.Center),
                                         autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
                                         maxLines = 1,

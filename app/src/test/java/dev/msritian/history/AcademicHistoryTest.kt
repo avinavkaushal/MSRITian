@@ -26,6 +26,15 @@ class AcademicHistoryTest {
         }
     }
 
+    @Test fun repeatedIntervalsMatchExistingStatusesBeforeReportingCorrections() {
+        val absent = before.slots.single()
+        val mixed = before.copy(slots = numberAttendance(listOf(absent.copy(present = true), absent)))
+        assertEquals(AcademicChangeKind.ATTENDANCE_SLOT_ADDED, changes(before, mixed).events.single().kind)
+        assertTrue(changes(mixed, mixed.copy(slots = mixed.slots.reversed())).events.isEmpty())
+        val both = mixed.copy(slots = mixed.slots.map { it.copy(present = true) })
+        assertEquals(AcademicChangeKind.ATTENDANCE_SLOT_CORRECTED, changes(mixed, both).events.single().kind)
+    }
+
     @Test fun zeroAndCorrectedSlotAreGroupedAndGated() {
         val diff = changes(before, after)
         assertEquals(2, diff.events.size)

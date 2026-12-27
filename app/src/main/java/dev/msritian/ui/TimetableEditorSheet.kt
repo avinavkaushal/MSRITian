@@ -1,8 +1,6 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -17,21 +15,13 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.TimePickerDefaults
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,7 +38,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -106,7 +95,7 @@ internal fun TimetableEditorSheet(
         mutableStateOf(editingEntry?.courseId ?: sortedCourses.firstOrNull()?.id.orEmpty())
     }
     var coursePickerExpanded by rememberSaveable(requestKey) {
-        mutableStateOf(sortedCourses.size <= 6 || editingEntry == null)
+        mutableStateOf(false)
     }
     var selectedDay by rememberSaveable(requestKey) {
         mutableIntStateOf(
@@ -156,11 +145,8 @@ internal fun TimetableEditorSheet(
     }
 
     if (confirmDelete && editingEntry != null) {
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { if (!busy) confirmDelete = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            textContentColor = colors.muted,
             title = { Text(stringResource(R.string.timetable_delete_dialog_title)) },
             text = { Text(stringResource(R.string.timetable_delete_dialog_body)) },
             confirmButton = {
@@ -185,409 +171,245 @@ internal fun TimetableEditorSheet(
 
     activeTimePickerTarget?.let { target ->
         val isStart = target == "start"
-        val initialMinutes = if (isStart) {
-            parsedStart ?: 540
-        } else {
-            (parsedEnd?.takeIf { it < 1440 } ?: ((parsedStart ?: 540) + 55).coerceAtMost(1435))
+        val initial = if (isStart) parsedStart ?: 540 else parsedEnd ?: ((parsedStart ?: 540) + 55).coerceAtMost(1440)
+        ClassTimeSheet(initial, isStart, dismiss = { activeTimePickerTarget = null }) { minutes ->
+            if (isStart) startInput = formatTimeMinute(minutes) else endInput = formatTimeMinute(minutes)
+            onClearError()
+            activeTimePickerTarget = null
         }
-        val pickerState = rememberTimePickerState(
-            initialHour = (initialMinutes / 60).coerceIn(0, 23),
-            initialMinute = (initialMinutes % 60).coerceIn(0, 59),
-            is24Hour = true,
-        )
-        AlertDialog(
-            onDismissRequest = { activeTimePickerTarget = null },
-            containerColor = colors.surface,
-            titleContentColor = colors.text,
-            title = {
-                Text(
-                    if (isStart) stringResource(R.string.timetable_start_label)
-                    else stringResource(R.string.timetable_end_label),
-                )
-            },
-            text = {
-                TimePicker(
-                    state = pickerState,
-                    colors = TimePickerDefaults.colors(
-                        clockDialColor = colors.highlight,
-                        clockDialSelectedContentColor = colors.onAccent,
-                        clockDialUnselectedContentColor = colors.text,
-                        selectorColor = colors.accent,
-                        containerColor = colors.surface,
-                        timeSelectorSelectedContainerColor = colors.accentContainer,
-                        timeSelectorUnselectedContainerColor = colors.controls,
-                        timeSelectorSelectedContentColor = colors.onAccentContainer,
-                        timeSelectorUnselectedContentColor = colors.text,
-                    ),
-                )
-            },
-            confirmButton = {
-                TertiaryButton(
-                    onClick = {
-                        val minutes = pickerState.hour * 60 + pickerState.minute
-                        if (isStart) {
-                            startInput = formatTimeMinute(minutes)
-                        } else {
-                            endInput = formatTimeMinute(minutes)
-                        }
-                        onClearError()
-                        activeTimePickerTarget = null
-                    },
-                ) {
-                    Text(stringResource(R.string.onboarding_dob_picker_confirm), color = colors.accent)
-                }
-            },
-            dismissButton = {
-                TertiaryButton(onClick = { activeTimePickerTarget = null }) {
-                    Text(stringResource(R.string.onboarding_cancel), color = colors.muted)
-                }
-            },
-        )
+        return
     }
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!busy) onDismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.background,
+    GroupedSheet(
+        title = stringResource(if (isEditing) R.string.timetable_edit_title else R.string.timetable_add_title),
+        dismiss = { if (!busy) onDismiss() }, closeLabel = stringResource(R.string.onboarding_cancel),
+        closeEnabled = !busy, closeTag = "timetable_cancel_button",
+        action = stringResource(R.string.timetable_save_action), actionTag = "timetable_save_button",
+        actionEnabled = !busy,
+        onAction = {
+            attemptedSubmit = true
+            if (validationError == null && selectedCourse != null && parsedStart != null && parsedEnd != null) {
+                onSave(TimetableEntry(
+                    id = editingEntry?.id ?: UUID.randomUUID().toString(), profileId = profileId,
+                    courseId = selectedCourse.id, dayOfWeek = selectedDay,
+                    startMinute = parsedStart, endMinute = parsedEnd, room = normalizedRoom,
+                ))
+            }
+        },
+        page = if (coursePickerExpanded) SheetPage("Course", { coursePickerExpanded = false }) {
+            CourseSheetOptions(sortedCourses, selectedCourseId, allowNone = false, optionTagPrefix = "timetable_course_option_") {
+                selectedCourseId = requireNotNull(it).id
+                coursePickerExpanded = false
+                onClearError()
+            }
+        } else null,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Title(
-                if (isEditing) stringResource(R.string.timetable_edit_title)
-                else stringResource(R.string.timetable_add_title),
+        if (sortedCourses.isEmpty()) {
+            NoticeBanner(tone = NoticeTone.WARNING) { Text("Sync a semester before adding classes.") }
+        } else SheetGroup {
+            SheetRow(stringResource(R.string.timetable_course_label), value = selectedCourse?.name,
+                enabled = !busy, maxLines = 2, onClick = { coursePickerExpanded = true })
+        }
+
+        // 2. Weekday selector
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.timetable_weekday_label),
+                style = MsritianTheme.typography.captionMedium,
+                color = colors.muted,
             )
-
-            // 1. Course selector (only already synced courses)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.timetable_course_label),
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    if (sortedCourses.size > 6) {
-                        TertiaryButton(
-                            onClick = { coursePickerExpanded = !coursePickerExpanded },
-                            enabled = !busy,
-                        ) {
-                            Text(if (coursePickerExpanded) "Done" else "Change")
-                        }
-                    }
-                }
-
-                if (sortedCourses.isEmpty()) {
-                    NoticeBanner(tone = NoticeTone.WARNING) {
-                        Text("Sync a semester before adding classes.")
-                    }
-                } else if (!coursePickerExpanded && selectedCourse != null) {
-                    GroupedCard(
-                        onClick = { if (!busy) coursePickerExpanded = true },
-                        border = BorderStroke(1.dp, colors.accent),
-                    ) {
-                        Text(
-                            text = "${selectedCourse.code} · ${selectedCourse.name}",
-                            style = MsritianTheme.typography.headline,
-                            color = colors.text,
-                        )
-                    }
-                } else {
-                    GroupedListCard {
-                        sortedCourses.forEachIndexed { index, course ->
-                            if (index > 0) HairlineDivider(startIndent = 16.dp)
-                            val chosen = course.id == selectedCourseId
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                                    .clickable(enabled = !busy, role = Role.RadioButton) {
-                                        selectedCourseId = course.id
-                                        if (sortedCourses.size > 6) coursePickerExpanded = false
-                                        onClearError()
-                                    }
-                                    .testTag("timetable_course_option_${course.code}")
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${course.code} · ${course.name}",
-                                        style = MsritianTheme.typography.headline,
-                                        color = if (chosen) colors.accent else colors.text,
-                                    )
-                                }
-                                if (chosen) {
-                                    Text(
-                                        text = "Selected",
-                                        style = MsritianTheme.typography.captionMedium,
-                                        color = colors.accent,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Weekday selector
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = stringResource(R.string.timetable_weekday_label),
-                    style = MsritianTheme.typography.captionMedium,
-                    color = colors.muted,
-                )
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    (1..7).forEach { day ->
-                        val isSelected = selectedDay == day
-                        val fullName = dayOfWeekFullName(day, locale)
-                        FilterChip(
-                            selected = isSelected,
-                            enabled = !busy,
-                            onClick = {
-                                selectedDay = day
-                                onClearError()
-                            },
-                            modifier = Modifier
-                                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                                .testTag("timetable_day_$day")
-                                .semantics { contentDescription = fullName },
-                            shape = MsritianTheme.shapes.small,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.surface,
-                                labelColor = colors.text,
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.onAccentContainer,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = !busy,
-                                selected = isSelected,
-                                borderColor = colors.input,
-                                selectedBorderColor = colors.accent,
-                            ),
-                            label = {
-                                Text(
-                                    text = dayOfWeekShortName(day, locale),
-                                    style = MsritianTheme.typography.captionMedium,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 3. Start & End Times + quick MSRIT slot durations
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                AppTextField(
-                    value = startInput,
-                    onValueChange = {
-                        startInput = it
-                        onClearError()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("timetable_start_field"),
-                    enabled = !busy,
-                    label = { Text(stringResource(R.string.timetable_start_label)) },
-                    placeholder = { Text("09:00") },
-                    isError = parsedStart == null && (attemptedSubmit || startInput.isNotBlank()),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { activeTimePickerTarget = "start" },
+                (1..7).forEach { day ->
+                    val isSelected = selectedDay == day
+                    val fullName = dayOfWeekFullName(day, locale)
+                    FilterChip(
+                        selected = isSelected,
+                        enabled = !busy,
+                        onClick = {
+                            selectedDay = day
+                            onClearError()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                            .testTag("timetable_day_$day")
+                            .semantics { contentDescription = fullName },
+                        shape = MsritianTheme.shapes.small,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MsritianTheme.colors.control,
+                            labelColor = colors.text,
+                            selectedContainerColor = colors.accentContainer,
+                            selectedLabelColor = colors.onAccentContainer,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
                             enabled = !busy,
-                            modifier = Modifier
-                                .testTag("timetable_start_picker_button")
-                                .semantics { contentDescription = "Pick start time" },
-                        ) {
-                            ClockGlyph(tint = colors.accent)
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-
-                AppTextField(
-                    value = endInput,
-                    onValueChange = {
-                        endInput = it
-                        onClearError()
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("timetable_end_field"),
-                    enabled = !busy,
-                    label = { Text(stringResource(R.string.timetable_end_label)) },
-                    placeholder = { Text("09:55") },
-                    isError = (parsedEnd == null || (parsedStart != null && parsedEnd <= parsedStart)) &&
-                        (attemptedSubmit || endInput.isNotBlank()),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = { activeTimePickerTarget = "end" },
-                            enabled = !busy,
-                            modifier = Modifier
-                                .testTag("timetable_end_picker_button")
-                                .semantics { contentDescription = "Pick end time" },
-                        ) {
-                            ClockGlyph(tint = colors.accent)
-                        }
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Next,
-                    ),
-                )
-            }
-
-            if (parsedStart != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    listOf(55 to "+55 min", 110 to "+1h 50m").forEach { (duration, label) ->
-                        val targetEnd = (parsedStart + duration).coerceAtMost(1440)
-                        val activePreset = parsedEnd == targetEnd && targetEnd > parsedStart
-                        FilterChip(
-                            selected = activePreset,
-                            enabled = !busy && parsedStart < 1440,
-                            onClick = {
-                                endInput = formatTimeMinute(targetEnd)
-                                onClearError()
-                            },
-                            modifier = Modifier
-                                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                                .testTag("timetable_duration_$duration"),
-                            shape = MsritianTheme.shapes.small,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.controls,
-                                labelColor = colors.text,
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.onAccentContainer,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = !busy,
-                                selected = activePreset,
-                                borderColor = colors.border,
-                                selectedBorderColor = colors.accent,
-                            ),
-                            label = {
-                                Text(label, style = MsritianTheme.typography.captionMedium)
-                            },
-                        )
-                    }
+                            selected = isSelected,
+                            borderColor = colors.input,
+                            selectedBorderColor = colors.accent,
+                        ),
+                        label = {
+                            Text(
+                                text = dayOfWeekShortName(day, locale),
+                                style = MsritianTheme.typography.captionMedium,
+                            )
+                        },
+                    )
                 }
             }
+        }
 
-            // 4. Optional room
+        // 3. Start & End Times + quick MSRIT slot durations
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             AppTextField(
-                value = roomInput,
+                value = startInput,
                 onValueChange = {
-                    roomInput = it
+                    startInput = it
                     onClearError()
                 },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("timetable_room_field"),
+                    .weight(1f)
+                    .testTag("timetable_start_field"),
                 enabled = !busy,
-                label = { Text(stringResource(R.string.timetable_room_label)) },
-                placeholder = { Text(stringResource(R.string.timetable_room_placeholder)) },
-                isError = (normalizedRoom?.length ?: 0) > MAX_TIMETABLE_ROOM_LENGTH,
-                supportingText = {
-                    Text("Optional · up to $MAX_TIMETABLE_ROOM_LENGTH characters")
+                label = { Text(stringResource(R.string.timetable_start_label)) },
+                placeholder = { Text("09:00") },
+                isError = parsedStart == null && (attemptedSubmit || startInput.isNotBlank()),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { activeTimePickerTarget = "start" },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .testTag("timetable_start_picker_button")
+                            .semantics { contentDescription = "Pick start time" },
+                    ) {
+                        ClockGlyph(tint = colors.accent)
+                    }
                 },
                 keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Characters,
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Done,
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Next,
                 ),
             )
 
-            // 5. Validation / overlap / store error notice
-            val displayError = when {
-                !storeError.isNullOrBlank() -> storeError
-                validationError != null && (attemptedSubmit || parsedStart != null || parsedEnd != null) -> validationError
-                else -> null
-            }
-            if (!displayError.isNullOrBlank()) {
-                NoticeBanner(
-                    tone = NoticeTone.ERROR,
-                    modifier = Modifier.testTag("timetable_error_banner"),
-                ) {
-                    Text(displayError)
-                }
-            }
-
-            // 6. Save, Delete, Cancel
-            PrimaryButton(
-                onClick = {
-                    attemptedSubmit = true
-                    if (validationError == null && selectedCourse != null && parsedStart != null && parsedEnd != null) {
-                        onSave(
-                            TimetableEntry(
-                                id = editingEntry?.id ?: UUID.randomUUID().toString(),
-                                profileId = profileId,
-                                courseId = selectedCourse.id,
-                                dayOfWeek = selectedDay,
-                                startMinute = parsedStart,
-                                endMinute = parsedEnd,
-                                room = normalizedRoom,
-                            ),
-                        )
+            AppTextField(
+                value = endInput,
+                onValueChange = {
+                    endInput = it
+                    onClearError()
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("timetable_end_field"),
+                enabled = !busy,
+                label = { Text(stringResource(R.string.timetable_end_label)) },
+                placeholder = { Text("09:55") },
+                isError = (parsedEnd == null || (parsedStart != null && parsedEnd <= parsedStart)) &&
+                    (attemptedSubmit || endInput.isNotBlank()),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { activeTimePickerTarget = "end" },
+                        enabled = !busy,
+                        modifier = Modifier
+                            .testTag("timetable_end_picker_button")
+                            .semantics { contentDescription = "Pick end time" },
+                    ) {
+                        ClockGlyph(tint = colors.accent)
                     }
                 },
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("timetable_save_button"),
-            ) {
-                Text(stringResource(R.string.timetable_save_action))
-            }
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Ascii,
+                    imeAction = ImeAction.Next,
+                ),
+            )
+        }
 
-            if (isEditing) {
-                SecondaryButton(
-                    hapticEnabled = false,
-                    onClick = { confirmDelete = true },
-                    enabled = !busy,
-                    colors = MsritianButtonDefaults.secondaryDestructiveColors(),
-                    border = MsritianButtonDefaults.destructiveBorder(!busy),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("timetable_delete_button"),
-                ) {
-                    Text(stringResource(R.string.timetable_delete_action))
+        if (parsedStart != null) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(55 to "+55 min", 110 to "+1h 50m").forEach { (duration, label) ->
+                    val targetEnd = (parsedStart + duration).coerceAtMost(1440)
+                    val activePreset = parsedEnd == targetEnd && targetEnd > parsedStart
+                    FilterChip(
+                        selected = activePreset,
+                        enabled = !busy && parsedStart < 1440,
+                        onClick = {
+                            endInput = formatTimeMinute(targetEnd)
+                            onClearError()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+                            .testTag("timetable_duration_$duration"),
+                        shape = MsritianTheme.shapes.small,
+                        colors = FilterChipDefaults.filterChipColors(
+                            containerColor = MsritianTheme.colors.control,
+                            labelColor = colors.text,
+                            selectedContainerColor = colors.accentContainer,
+                            selectedLabelColor = colors.onAccentContainer,
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = !busy,
+                            selected = activePreset,
+                            borderColor = colors.border,
+                            selectedBorderColor = colors.accent,
+                        ),
+                        label = {
+                            Text(label, style = MsritianTheme.typography.captionMedium)
+                        },
+                    )
                 }
             }
+        }
 
-            TertiaryButton(
-                onClick = onDismiss,
-                enabled = !busy,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("timetable_cancel_button"),
+        // 4. Optional room
+        AppTextField(
+            value = roomInput,
+            onValueChange = {
+                roomInput = it
+                onClearError()
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("timetable_room_field"),
+            enabled = !busy,
+            label = { Text(stringResource(R.string.timetable_room_label)) },
+            placeholder = { Text(stringResource(R.string.timetable_room_placeholder)) },
+            isError = (normalizedRoom?.length ?: 0) > MAX_TIMETABLE_ROOM_LENGTH,
+            supportingText = {
+                Text("Optional · up to $MAX_TIMETABLE_ROOM_LENGTH characters")
+            },
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Characters,
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+            ),
+        )
+
+        // 5. Validation / overlap / store error notice
+        val displayError = when {
+            !storeError.isNullOrBlank() -> storeError
+            validationError != null && (attemptedSubmit || parsedStart != null || parsedEnd != null) -> validationError
+            else -> null
+        }
+        if (!displayError.isNullOrBlank()) {
+            NoticeBanner(
+                tone = NoticeTone.ERROR,
+                modifier = Modifier.testTag("timetable_error_banner"),
             ) {
-                Text(stringResource(R.string.onboarding_cancel))
+                Text(displayError)
             }
-            Spacer(Modifier.height(4.dp))
+        }
+
+        if (isEditing) SheetGroup {
+            SheetRow(stringResource(R.string.timetable_delete_action), enabled = !busy, destructive = true,
+                modifier = Modifier.testTag("timetable_delete_button"), onClick = { confirmDelete = true })
         }
     }
 }

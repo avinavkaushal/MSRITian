@@ -73,7 +73,7 @@ internal fun ArchiveRow(
                     hapticFeedbackEnabled = false,
                     onClick = { if (selecting) selection.toggle(item.id) },
                 ),
-            border = BorderStroke((1f + tint).dp, lerp(colors.border, colors.accent, tint)),
+            border = BorderStroke((1f + tint).dp, lerp(colors.cardBorder, colors.accent, tint)),
             containerColor = lerp(colors.surface, colors.accentContainer, tint * .45f),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -98,6 +98,7 @@ internal fun ArchiveBar(
     selection: ArchiveSelection,
     all: List<String>,
     busy: Boolean,
+    tagPrefix: String = "planner_archive",
     confirm: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -121,11 +122,11 @@ internal fun ArchiveBar(
                 }
             }
         }
-        Pill("planner_archive_select_all", if (full) "Clear" else "Select all",
+        Pill("${tagPrefix}_select_all", if (full) "Clear" else "Select all",
             colors.accentContainer, colors.onAccentContainer, !busy) {
             selection.update(if (full) emptyList() else all)
         }
-        Pill("planner_archive_delete", if (full) "Delete all" else "Delete ${selection.ids.size}",
+        Pill("${tagPrefix}_delete", if (full) "Delete all" else "Delete ${selection.ids.size}",
             colors.errorContainer, colors.onErrorContainer, !busy && selection.ids.isNotEmpty(), confirm)
     }
 }
@@ -133,11 +134,8 @@ internal fun ArchiveBar(
 @Composable
 internal fun ArchiveConfirmation(count: Int, cancel: () -> Unit, confirm: () -> Unit) {
     val colors = MsritianTheme.colors
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = cancel,
-        containerColor = colors.surface,
-        titleContentColor = colors.text,
-        textContentColor = colors.muted,
         title = { Text("Delete $count completed to-dos?") },
         text = { Text("This permanently removes them and can't be undone.") },
         confirmButton = {
@@ -148,14 +146,18 @@ internal fun ArchiveConfirmation(count: Int, cancel: () -> Unit, confirm: () -> 
 }
 
 @Composable
-internal fun RestoredNotice(backdrop: GraphicsLayer, view: () -> Unit) {
+internal fun RestoredNotice(backdrop: GraphicsLayer, view: () -> Unit) =
+    GlassActionNotice(backdrop, "Moved back to To-do", "View", view)
+
+@Composable
+internal fun GlassActionNotice(backdrop: GraphicsLayer, message: String, action: String, onAction: () -> Unit) {
     Surface(shape = CircleShape, border = glassActionBorder(), color = Color.Transparent, shadowElevation = 5.dp) {
         Box {
             GlassActionFill(backdrop)
             Row(Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Moved back to To-do", color = MsritianTheme.colors.onAccentContainer)
-                TertiaryButton(onClick = view) { Text("View") }
+                Text(message, color = MsritianTheme.colors.onAccentContainer)
+                TertiaryButton(onClick = onAction) { Text(action) }
             }
         }
     }
