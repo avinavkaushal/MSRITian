@@ -78,14 +78,14 @@ internal fun RowScope.CourseSyllabusAction(code: String, semester: Int) {
         }
     }
     Spacer(Modifier.weight(1f))
-    TextButton(enabled = !busy, onClick = {
+    TextButton(colors = dev.msritian.ui.accentButtonColors(), enabled = !busy, onClick = {
         if (matches.size == 1) open(matches.single()) else choosing = true
     }) { Text(if (busy) "Downloading…" else "View syllabus") }
     if (choosing) CoursePicker(matches, { choosing = false }, ::open)
     if (failed) AppAlertDialog(onDismissRequest = { failed = false },
         title = { Text("Couldn’t download syllabus") },
         text = { Text("Check your connection or visit the department page in Resources.") },
-        confirmButton = { TextButton(onClick = { failed = false }) { Text("Close") } })
+        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { failed = false }) { Text("Close") } })
     selected?.let { entry ->
         if (reader) SyllabusReader(file(entry.item), entry.item, entry.page.number) { reader = false }
     }

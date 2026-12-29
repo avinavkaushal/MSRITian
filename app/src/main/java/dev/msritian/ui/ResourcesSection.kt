@@ -124,7 +124,7 @@ internal fun ResourcesSection(
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ResourceSectionLabel("Recent files", Modifier.weight(1f))
-                TextButton(onClick = { clearing = true }) { Text("Clear") }
+                TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { clearing = true }) { Text("Clear") }
             }
             ResourceCard {
                 recent.forEachIndexed { index, document ->
@@ -144,7 +144,7 @@ internal fun ResourcesSection(
         confirmButton = {
             TextButton(onClick = { library.clearRecents(); clearing = false }) { Text("Clear", color = MsritianTheme.colors.error) }
         },
-        dismissButton = { TextButton(onClick = { clearing = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { clearing = false }) { Text("Cancel") } },
     )
     opener.Reader()
 }
@@ -253,7 +253,7 @@ internal fun ResourceSectionLabel(text: String, modifier: Modifier = Modifier) {
 internal fun ResourceStatus(text: String, retry: (() -> Unit)? = null) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
         Text(text, color = MsritianTheme.colors.textSecondary, style = MsritianTheme.typography.bodySecondary)
-        if (retry != null) TextButton(onClick = retry) { Text("Retry") }
+        if (retry != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = retry) { Text("Retry") }
     }
 }
 

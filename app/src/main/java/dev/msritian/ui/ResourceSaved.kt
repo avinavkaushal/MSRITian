@@ -319,7 +319,7 @@ internal fun FavouritesDestination(
                 Text(if (includesImports) "Imported copies are deleted after the Undo window."
                     else "Offline copies and bookmarks stay on this device.")
             },
-            dismissButton = { TextButton(onClick = { ui.confirmation = emptySet() }) { Text("Cancel") } },
+            dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { ui.confirmation = emptySet() }) { Text("Cancel") } },
             confirmButton = {
                 TertiaryButton(onClick = { ui.remove(confirmation) }, hapticEnabled = true) {
                     Text(if (confirmation.size == 1) "Remove" else "Delete", color = MsritianTheme.colors.error)

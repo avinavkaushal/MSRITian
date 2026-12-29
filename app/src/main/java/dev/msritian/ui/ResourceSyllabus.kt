@@ -108,7 +108,7 @@ internal fun ColumnScope.SyllabusDestination(
         }
         context.branch?.let { branch ->
             item {
-                TextButton(onClick = {
+                TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
                     runCatching { browser.openUri(branch.website) }.onFailure { notice = "Couldn’t open the browser." }
                 }) { Text("Department website ↗") }
             }
@@ -198,7 +198,7 @@ internal fun ConfirmDownloadRemoval(onDismiss: () -> Unit, onRemove: () -> Unit)
     title = { Text("Remove download?") },
     text = { Text("You can download this PDF again.") },
     confirmButton = { TextButton(onClick = onRemove) { Text("Remove", color = MsritianTheme.colors.error) } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = onDismiss) { Text("Cancel") } },
 )
 
 @Composable

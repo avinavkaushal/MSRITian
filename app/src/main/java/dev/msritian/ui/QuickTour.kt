@@ -267,10 +267,10 @@ internal fun QuickTourCard(
                                     }
                                 }
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(onClick = onDismiss) {
+                                    TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = onDismiss) {
                                         Text(stringResource(if (step == null) R.string.quick_tour_not_now else R.string.quick_tour_skip), color = ink)
                                     }
-                                    if (manual || step?.automatic != true) TextButton(onClick = {
+                                    if (manual || step?.automatic != true) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
                                         if (stage == null || manual) advance() else stage.leaving = true
                                     }) {
                                         Text(stringResource(when (step) {

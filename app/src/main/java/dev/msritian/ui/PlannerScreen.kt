@@ -784,7 +784,7 @@ private fun PlanEditor(
             SheetDivider()
             SheetRow(stringResource(R.string.picker_time_title), value = selectedMinute?.let { plannerClock(it) } ?: "All day",
                 enabled = !busy, onClick = { pickingTime = true }, trailing = if (selectedMinute == null) null else ({
-                    TextButton(onClick = { minute = null }, enabled = !busy) { Text("All day") }
+                    TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { minute = null }, enabled = !busy) { Text("All day") }
                 }),
             )
             SheetDivider()

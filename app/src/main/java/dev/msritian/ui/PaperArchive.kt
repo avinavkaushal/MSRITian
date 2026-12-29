@@ -362,7 +362,7 @@ private fun PaperList(
                 }
                 ResourceStatus(if (selectedScope == PaperScope.MY_SUBJECTS && source?.subjects.isNullOrEmpty())
                     "No confirmed matches for your enrolled subjects." else "No matching papers")
-                if (next != null) TextButton(onClick = { selectScope(next) }) { Text(next.label) }
+                if (next != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { selectScope(next) }) { Text(next.label) }
             }
             itemsIndexed(visible, key = { _, group -> group.key }) { index, group ->
                 val subject = group.title
@@ -410,7 +410,7 @@ private fun PaperList(
                     CircularProgressIndicator(Modifier.size(18.dp))
                 }
             }
-            item { TextButton(onClick = onArchiveWebsite) { Text("Library website ↗") } }
+            item { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = onArchiveWebsite) { Text("Library website ↗") } }
         }
     }
 }

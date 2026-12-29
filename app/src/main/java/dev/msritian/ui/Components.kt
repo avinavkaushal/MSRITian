@@ -964,3 +964,8 @@ internal fun SliderResetAction(visible: Boolean, label: String, modifier: Modifi
         }
     }
 }
+
+@Composable
+internal fun accentButtonColors() = androidx.compose.material3.ButtonDefaults.textButtonColors(
+    contentColor = MsritianTheme.colors.accentText,
+)

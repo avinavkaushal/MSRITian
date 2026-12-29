@@ -99,17 +99,17 @@ internal fun AppUpdateDialog(model: UpdateModel) {
                         model.installerFailed()
                     }
                 }) { Text(if (allowed) "Install" else "Open settings") }
-                is UpdateState.Failure -> TextButton(onClick = {
+                is UpdateState.Failure -> TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
                     model.dismiss()
                     model.check(automatic = false)
                 }) { Text("Try again") }
-                is UpdateState.Current -> TextButton(onClick = model::dismiss) { Text("Done") }
+                is UpdateState.Current -> TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = model::dismiss) { Text("Done") }
                 else -> Unit
             }
         },
         dismissButton = {
             if (state !is UpdateState.Current) {
-                TextButton(onClick = model::dismiss) {
+                TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = model::dismiss) {
                     Text(when (state) {
                         is UpdateState.Available, is UpdateState.Ready -> "Later"
                         is UpdateState.Failure -> "Close"

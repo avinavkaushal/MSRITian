@@ -61,6 +61,6 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
                 }
             }) { Text("Clear", color = MsritianTheme.colors.error) }
         },
-        dismissButton = { TextButton(onClick = { confirming = false }) { Text("Cancel") } },
+        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { confirming = false }) { Text("Cancel") } },
     )
 }

@@ -576,7 +576,7 @@ private fun BackupRestoreSheet(
                         Text("Restore", color = colors.error)
                     }
                 },
-                dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+                dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { pendingRestore = null }) { Text("Cancel") } },
             )
         }
     }

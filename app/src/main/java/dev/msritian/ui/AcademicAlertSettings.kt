@@ -72,7 +72,7 @@ internal fun AcademicAlertSettings(account: String) {
     if (failed) {
         NoticeBanner(tone = NoticeTone.ERROR) {
             Text("Couldn’t load academic alert settings.")
-            TextButton(onClick = { failed = false; retry++ }) { Text("Retry") }
+            TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { failed = false; retry++ }) { Text("Retry") }
         }
         return
     }
@@ -103,7 +103,7 @@ internal fun AcademicAlertSettings(account: String) {
     if (!status.canPost && (denied || optedIn || status.permissionGranted)) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 5.dp)) {
             Text("Android is blocking academic alerts.")
-            TextButton(onClick = {
+            TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
                 openNotificationSettings(context, ACADEMIC_CHANGES_CHANNEL_ID)
             }) { Text("Open notification settings") }
         }

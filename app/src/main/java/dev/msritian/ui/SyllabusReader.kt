@@ -129,7 +129,7 @@ private fun PdfReaderContent(source: ReaderSource, start: Int?, close: () -> Uni
                         else "Couldn’t read this PDF.",
                         Modifier.padding(horizontal = 16.dp),
                     )
-                    TextButton(onClick = close, modifier = Modifier.align(Alignment.TopStart)) { Text("Close") }
+                    TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = close, modifier = Modifier.align(Alignment.TopStart)) { Text("Close") }
                 }
             } else {
                 val initial = when {
@@ -279,14 +279,14 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                 if (source.syllabus != null && courses.isEmpty()) Text("Course index unavailable for this edition.")
             }
         },
-        confirmButton = { TextButton(onClick = { info = false }) { Text("Done") } },
+        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { info = false }) { Text("Done") } },
     )
     if (searchUnavailable) AppAlertDialog(
         onDismissRequest = { searchUnavailable = false },
         title = { Text("Search PDF") },
         text = { Text("Search this PDF in another reader on this Android version.") },
-        confirmButton = { TextButton(onClick = { searchUnavailable = false; openWith() }) { Text("Open with") } },
-        dismissButton = { TextButton(onClick = { searchUnavailable = false }) { Text("Cancel") } },
+        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { searchUnavailable = false; openWith() }) { Text("Open with") } },
+        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { searchUnavailable = false }) { Text("Cancel") } },
     )
 
     val uriHandler = LocalUriHandler.current
@@ -471,13 +471,13 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = MaterialTheme.typography.labelMedium,
                         )
-                        if (selectionText != null) TextButton(onClick = {
+                        if (selectionText != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
                             context.getSystemService(ClipboardManager::class.java)
                                 .setPrimaryClip(ClipData.newPlainText("PDF text", selectionText))
                             clearSelection()
                         }) { Text("Copy") }
-                        if (!nativeSelection) TextButton(onClick = openWith) { Text("Open with") }
-                        TextButton(onClick = ::clearSelection) { Text("Dismiss") }
+                        if (!nativeSelection) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = openWith) { Text("Open with") }
+                        TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = ::clearSelection) { Text("Dismiss") }
                     }
                 }
             }

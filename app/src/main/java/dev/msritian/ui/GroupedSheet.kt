@@ -108,7 +108,7 @@ internal fun GroupedSheet(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 content = {
                     val close: @Composable () -> Unit = {
-                        TextButton(
+                        TextButton(colors = dev.msritian.ui.accentButtonColors(),
                             onClick = back,
                             enabled = closeEnabled,
                             modifier = closeTag?.let { Modifier.testTag(it) } ?: Modifier,
@@ -116,14 +116,14 @@ internal fun GroupedSheet(
                     }
                     Box {
                         if (page != null) {
-                            TextButton(onClick = back) { Text("‹ Back") }
+                            TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = back) { Text("‹ Back") }
                         } else if (!trailingDismiss) {
                             close()
                         }
                     }
                     Box {
                         if (page == null) {
-                            if (action != null) TextButton(
+                            if (action != null) TextButton(colors = dev.msritian.ui.accentButtonColors(),
                                 onClick = {
                                     if (hideBeforeAction) {
                                         focus.clearFocus()
