@@ -465,6 +465,8 @@ class PortalDashboardTest {
             awaitLabel(app.getString(R.string.portal_fail_verification_required))
             assertNull(store.current())
             eventually { !secure() }
+            awaitLabel(app.getString(R.string.sync_unchanged))
+            awaitLabel(app.getString(R.string.sync_details))
             click(app.getString(R.string.portal_copy_error))
             val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
             eventually {
@@ -1553,7 +1555,8 @@ class PortalDashboardTest {
     @Test fun portalTimetableAndEventsImportDisplaysBranchSectionPreservesManualAndReopensOffline() {
         val db = "test-portal-schedule-ui.db"
         var allowSyncSession = true
-        val mondayThisWeek = dev.msritian.data.weekStartFor(LocalDate.now())
+        val today = LocalDate.now()
+        val mondayThisWeek = dev.msritian.data.weekStartFor(today)
         val mondayStr = mondayThisWeek.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US))
         val nextMonday = mondayThisWeek.plusWeeks(1)
         val nextMondayStr = nextMonday.format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.US))
@@ -1778,7 +1781,8 @@ class PortalDashboardTest {
             // Week navigation on Home calendar: select Monday this week -> Orientation, ESB 204, Portal badge & read-only sheet;
             // select Monday 2 weeks out -> no indefinite weekly repeat!
             val mondayPrefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(mondayThisWeek)
-            clickByContentDescriptionPrefix(mondayPrefix)
+            // Home opens on today. The already selected date has no accessibility click.
+            if (mondayThisWeek != today) clickByContentDescriptionPrefix(mondayPrefix)
             awaitLabel("Orientation")
             awaitLabel("Sample Course")
             assertNoLabel(app.getString(R.string.portal_entry_badge))
@@ -1820,15 +1824,16 @@ class PortalDashboardTest {
             click(app.getString(R.string.onboarding_cancel))
 
             // Navigate to Week +2 (not fetched) -> must not repeat indefinitely!
-            click(">")
+            click("Next week")
             awaitLabel("11:05 – 12:00 · LHC 305")
-            click(">")
-            awaitLabel("Nothing scheduled this week.")
+            click("Next week")
+            awaitLabel("Nothing scheduled this week")
 
             // Add manual class alongside portal classes
             click("Add class")
             awaitLabel(app.getString(R.string.timetable_save_action))
-            click("24CS31 · Sample Course")
+            // The editor defaults to the first course sorted by code (24CS31).
+            awaitLabel("Sample Course")
             setEditableField(0, "08:00")
             setEditableField(1, "08:50")
             setEditableField(2, "MANUAL 1")
@@ -1845,6 +1850,8 @@ class PortalDashboardTest {
             advanceSyncWindow()
             click("Sync semester")
             awaitLabel(app.getString(R.string.portal_fail_semester_conflict))
+            awaitLabel(app.getString(R.string.portal_recover_semester_conflict))
+            assertNoLabel(app.getString(R.string.sync_unchanged))
             click(app.getString(R.string.portal_sync_return_dashboard))
             awaitLabel(app.expectedHomeGreeting())
 

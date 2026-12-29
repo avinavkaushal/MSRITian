@@ -288,7 +288,7 @@ internal fun TimetableEditorSheet(
                             .testTag("timetable_start_picker_button")
                             .semantics { contentDescription = "Pick start time" },
                     ) {
-                        ClockGlyph(tint = colors.accent)
+                        ClockGlyph(tint = colors.accentText)
                     }
                 },
                 keyboardOptions = KeyboardOptions(
@@ -319,7 +319,7 @@ internal fun TimetableEditorSheet(
                             .testTag("timetable_end_picker_button")
                             .semantics { contentDescription = "Pick end time" },
                     ) {
-                        ClockGlyph(tint = colors.accent)
+                        ClockGlyph(tint = colors.accentText)
                     }
                 },
                 keyboardOptions = KeyboardOptions(

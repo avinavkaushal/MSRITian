@@ -46,7 +46,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
@@ -101,12 +100,6 @@ internal sealed interface SmartOverrideSheetRequest {
     ) : SmartOverrideSheetRequest
 
     data class AddExtra(val date: LocalDate) : SmartOverrideSheetRequest
-}
-
-@Composable
-private fun smartActionTextColor(): Color {
-    val colors = MsritianTheme.colors
-    return if (colors.surface.luminance() < 0.5f) colors.onAccentContainer else colors.accent
 }
 
 private fun formatSmartDateLabel(date: LocalDate, today: LocalDate, locale: Locale): String {
@@ -207,7 +200,7 @@ internal fun SmartTimelineEntryRow(
                         fontWeight = FontWeight.SemiBold,
                     ),
                     color = when {
-                        isLive -> accent
+                        isLive -> colors.accentText
                         isPast -> colors.muted
                         else -> colors.text
                     },
@@ -251,7 +244,7 @@ internal fun SmartTimelineEntryRow(
             Text(
                 text = "In progress",
                 style = MsritianTheme.typography.captionMedium,
-                color = accent,
+                color = colors.accentText,
                 modifier = Modifier
                     .clickable(role = Role.Button, onClick = onAdjustDate)
                     .padding(horizontal = 6.dp, vertical = 12.dp),
@@ -363,7 +356,7 @@ internal fun SmartDayOverridesSection(
                         Text(
                             text = stringResource(R.string.smart_restore_action),
                             style = MsritianTheme.typography.action,
-                            color = smartActionTextColor(),
+                            color = MsritianTheme.colors.accentText,
                             maxLines = 1,
                         )
                     }
@@ -841,7 +834,7 @@ internal fun SmartTimetableOverrideSheet(
                             enabled = !disabled,
                             modifier = Modifier.semantics { contentDescription = "Pick start time" },
                         ) {
-                            SmartClockGlyph(tint = colors.accent)
+                            SmartClockGlyph(tint = colors.accentText)
                         }
                     },
                     keyboardOptions = KeyboardOptions(
@@ -868,7 +861,7 @@ internal fun SmartTimetableOverrideSheet(
                             enabled = !disabled,
                             modifier = Modifier.semantics { contentDescription = "Pick end time" },
                         ) {
-                            SmartClockGlyph(tint = colors.accent)
+                            SmartClockGlyph(tint = colors.accentText)
                         }
                     },
                     keyboardOptions = KeyboardOptions(

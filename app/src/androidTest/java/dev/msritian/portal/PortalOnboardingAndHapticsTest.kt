@@ -250,11 +250,13 @@ class PortalOnboardingAndHapticsTest {
                     }
                 }
             }
-            awaitLabel("Syncing semester")
-            awaitLabel("Signing in…")
-            awaitLabel("Completing portal verification. This takes a few seconds.")
-            awaitLabel("Portal sign-in")
-            awaitLabel("Dashboard verified")
+            awaitLabel("Read courses")
+            awaitLabel("1/4")
+            awaitLabel("Now")
+            awaitLabel("Signing in")
+            awaitLabel("This takes a few seconds")
+            awaitLabel("Sign in")
+            awaitLabel("Check account")
             assertTrue(
                 "Show portal button must not be shown",
                 findNodes { it.text?.toString() == "Show portal" }.isEmpty(),
@@ -265,7 +267,7 @@ class PortalOnboardingAndHapticsTest {
                 stage = SyncStage.VERIFYING_ACCOUNT
             }
             awaitLabel("Checking signed-in account…")
-            awaitLabel("2 courses")
+            awaitLabel("2/4")
 
             runner.runOnMainSync {
                 stage = SyncStage.READING
@@ -273,8 +275,12 @@ class PortalOnboardingAndHapticsTest {
                 courseCode = "CS301"
                 fetchKind = "Attendance"
             }
+            awaitLabel("3/4")
             awaitLabel("Fetching attendance")
-            awaitLabel("Course 1 of 2 · CS301")
+            awaitLabel("Course 1 of 2 · CS301 · Systems")
+            runner.runOnMainSync { stage = SyncStage.SAVING }
+            awaitLabel("4/4")
+            awaitLabel(app.getString(R.string.portal_sync_stage_saving))
 
             runner.runOnMainSync {
                 stage = SyncStage.SIGNING_IN
@@ -283,7 +289,7 @@ class PortalOnboardingAndHapticsTest {
                 courseCode = ""
                 fetchKind = ""
             }
-            awaitLabel("Signing in…")
+            awaitLabel("Signing in")
             clickLabel(app.getString(R.string.portal_sync_cancel_read))
             awaitLabel(app.getString(R.string.portal_sync_cancelled))
         } finally {
@@ -388,8 +394,8 @@ class PortalOnboardingAndHapticsTest {
 
             // 1. Trigger SIGNING_IN and verify system Back cancels the whole sign-in process.
             runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 15_000L) }
-            awaitLabel("Signing in…")
-            awaitLabel("Portal sign-in")
+            awaitLabel("Signing in")
+            awaitLabel("Sign in")
             assertTrue(
                 "Show portal button must not be shown",
                 findNodes { it.text?.toString() == "Show portal" }.isEmpty(),
@@ -410,7 +416,7 @@ class PortalOnboardingAndHapticsTest {
             clickLabel(app.getString(R.string.portal_sync_action_restart))
             awaitLabel(app.getString(R.string.portal_sync_waiting))
             runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 15_000L) }
-            awaitLabel("Signing in…")
+            awaitLabel("Signing in")
             clickLabel(app.getString(R.string.portal_sync_cancel_read))
             awaitLabel(app.getString(R.string.portal_sync_cancelled))
 
@@ -418,7 +424,7 @@ class PortalOnboardingAndHapticsTest {
             clickLabel(app.getString(R.string.portal_sync_action_restart))
             awaitLabel(app.getString(R.string.portal_sync_waiting))
             runner.runOnMainSync { syncActivity.triggerSignInForTest(timeoutMs = 2_500L) }
-            awaitLabel("Signing in…")
+            awaitLabel("Signing in")
             awaitLabel(app.getString(R.string.portal_sync_waiting))
             runner.runOnMainSync {
                 assertEquals(SyncStage.BROWSER, syncActivity.currentSyncStageForTest())

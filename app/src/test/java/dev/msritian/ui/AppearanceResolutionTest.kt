@@ -72,6 +72,8 @@ class AppearanceResolutionTest {
         ), roles(dark))
         assertNull(light.cardStroke)
         assertEquals(1.dp, dark.cardStroke?.width)
+        assertEquals(Color(0xFF6E6E73), light.emptyArtStroke)
+        assertEquals(Color(0xFFD6D6DB), dark.emptyArtStroke)
         assertEquals(light.control, light.track)
         assertEquals(dark.surface, dark.track)
         assertEquals(dark.selectedTab, dark.forOverlay().control)

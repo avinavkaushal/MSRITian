@@ -12,6 +12,12 @@ import android.os.Looper
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.Icon
+import dev.msritian.ui.MsritianTheme
 import android.view.WindowManager
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
@@ -301,11 +307,12 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun buildLayout() {
+        val accent = PortalSyncEnvironment.cachedAccent(this) ?: dev.msritian.ui.AccentColor.DEFAULT
         val topControls = ComposeView(this).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
-                DashboardTheme(dark) {
+                DashboardTheme(dark, accent) {
                     if (refresh != null) {
                         val feedback = dev.msritian.ui.rememberActionHaptics()
                         androidx.compose.runtime.LaunchedEffect(uiState.syncStage) {
@@ -342,7 +349,7 @@ open class PortalSyncActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
-                DashboardTheme(dark) {
+                DashboardTheme(dark, accent) {
                     when {
                         floating -> Unit
                         uiState.syncStage == SyncStage.SIGNING_IN ||
@@ -408,7 +415,7 @@ open class PortalSyncActivity : ComponentActivity() {
             }
         }
         if (this is PortalRefreshActivity) root.setBackgroundColor(
-            dev.msritian.ui.msritianMaterialColorScheme(darkTheme).background.toArgb()
+            dev.msritian.ui.msritianMaterialColorScheme(darkTheme, accent).background.toArgb()
         )
         setContentView(root)
     }
@@ -430,14 +437,9 @@ open class PortalSyncActivity : ComponentActivity() {
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = when (state.syncStage) {
-                                SyncStage.SIGNING_IN,
-                                SyncStage.VERIFYING_ACCOUNT,
-                                SyncStage.READING,
-                                SyncStage.SAVING -> stringResource(R.string.portal_sync_stage_title)
-                                else -> stringResource(R.string.portal_sync_title)
-                            },
-                            style = MaterialTheme.typography.titleLarge,
+                            text = stringResource(R.string.portal_sync_title),
+                            style = MsritianTheme.typography.title2,
+                            color = MsritianTheme.colors.textPrimary,
                             modifier = Modifier.semantics { heading() },
                         )
                         if (!inStageOverlay &&
@@ -656,87 +658,73 @@ open class PortalSyncActivity : ComponentActivity() {
             else -> stringResource(R.string.portal_sync_action_try_again)
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(c.background)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = c.errorContainer,
-                contentColor = c.onErrorContainer,
+        val colors = MsritianTheme.colors
+        val type = MsritianTheme.typography
+        Column(Modifier.fillMaxSize().background(c.background).padding(horizontal = 20.dp)) {
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = state.statusText,
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    )
-                    if (state.recoveryText.isNotEmpty()) {
-                        Text(
-                            text = state.recoveryText,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                Box(Modifier.size(88.dp).background(colors.errorContainer, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.sync_error_symbol), style = type.largeTitle, color = colors.error)
+                }
+                Text(state.statusText, style = type.title1, color = colors.textPrimary, textAlign = TextAlign.Center,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                if (state.recoveryText.isNotEmpty()) {
+                    Text(state.recoveryText, style = type.body, color = colors.textSecondary, textAlign = TextAlign.Center)
+                }
+                if (state.failureReason.recordsUnchanged()) {
+                    Row(Modifier.background(colors.control, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_sheet_check), null, Modifier.size(16.dp), tint = colors.textSecondary)
+                        Text(stringResource(R.string.sync_unchanged), style = type.caption, color = colors.textSecondary)
+                    }
+                }
+                Row(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.sync_details), Modifier.weight(1f), style = type.body, color = colors.textPrimary)
+                    TertiaryButton(
+                        onClick = {
+                            val copied = runCatching {
+                                getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
+                                    android.content.ClipData.newPlainText("MSRITian", state.errorDetails),
+                                )
+                            }.isSuccess
+                            if (!copied || android.os.Build.VERSION.SDK_INT < 33) {
+                                android.widget.Toast.makeText(
+                                    this@PortalSyncActivity,
+                                    if (copied) R.string.portal_error_copied else R.string.portal_copy_failed,
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    ) { Text(stringResource(R.string.portal_copy_error)) }
+                }
+
+                if (state.failureReason == FailureReason.SECURITY_ERROR) {
+                    var browserUnavailable by remember { mutableStateOf(false) }
+                    SecondaryButton(
+                        onClick = { browserUnavailable = !openPortal() },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    ) {
+                        Text(stringResource(R.string.portal_continue_browser))
+                    }
+                    if (browserUnavailable) {
+                        Text(stringResource(R.string.browser_needed), color = c.error)
                     }
                 }
             }
-
-            Text(state.errorDetails, style = MaterialTheme.typography.bodySmall)
-            SecondaryButton(
-                onClick = {
-                    val copied = runCatching {
-                        getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(
-                            android.content.ClipData.newPlainText("MSRITian", state.errorDetails),
-                        )
-                    }.isSuccess
-                    if (!copied || android.os.Build.VERSION.SDK_INT < 33) {
-                        android.widget.Toast.makeText(
-                            this@PortalSyncActivity,
-                            if (copied) R.string.portal_error_copied else R.string.portal_copy_failed,
-                            android.widget.Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-            ) { Text(stringResource(R.string.portal_copy_error)) }
-
-            if (state.failureReason == FailureReason.SECURITY_ERROR) {
-                var browserUnavailable by remember { mutableStateOf(false) }
-                SecondaryButton(
-                    onClick = { browserUnavailable = !openPortal() },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                ) {
-                    Text(stringResource(R.string.portal_continue_browser))
-                }
-                if (browserUnavailable) {
-                    Text(stringResource(R.string.browser_needed), color = c.error)
-                }
-            }
-
-            if (allowRestart) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                 PrimaryButton(
-                    onClick = onRestart,
+                    onClick = if (allowRestart) onRestart else onClose,
                     modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
                 ) {
-                    Text(restartLabel)
+                    Text(if (allowRestart) restartLabel else stringResource(R.string.portal_sync_return_dashboard))
                 }
-                SecondaryButton(
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                ) {
-                    Text(stringResource(R.string.portal_sync_return_dashboard))
-                }
-            } else {
-                PrimaryButton(
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
-                ) {
+                if (allowRestart) TertiaryButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.portal_sync_return_dashboard))
                 }
             }
@@ -2762,4 +2750,13 @@ open class PortalSyncActivity : ComponentActivity() {
             }
         }
     }
+}
+
+
+// Restrict reassurance to failures that originate before the semester write.
+internal fun FailureReason?.recordsUnchanged() = when (this) {
+    FailureReason.NOT_PRIVATE_SESSION, FailureReason.EXTENSION_INSTALL_FAILED,
+    FailureReason.PRIVATE_PERMISSION_DENIED, FailureReason.VERIFICATION_REQUIRED,
+    FailureReason.ACCOUNT_UNCONFIRMED, FailureReason.ACCOUNT_MISMATCH -> true
+    else -> false
 }

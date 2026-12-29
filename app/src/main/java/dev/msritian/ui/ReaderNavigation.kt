@@ -153,7 +153,7 @@ internal fun ReaderNavigation(
                     if (pages.isEmpty()) item { ResourceStatus("No bookmarks yet") }
                     items(pages, key = { it }) { bookmarked ->
                         ResourceRow("Page $bookmarked", chevron = true, leading = {
-                            Icon(painterResource(R.drawable.ic_pdf_bookmark_filled), null, tint = colors.accent)
+                            Icon(painterResource(R.drawable.ic_pdf_bookmark_filled), null, tint = colors.accentText)
                         }) { jumpTo(bookmarked) }
                     }
                 }

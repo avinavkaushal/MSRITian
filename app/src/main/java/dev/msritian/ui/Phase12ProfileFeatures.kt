@@ -385,7 +385,7 @@ private fun HomeWidgetConfigSheet(
                     modifier = Modifier.semantics { selected = chosen },
                     enabled = !busy,
                     onClick = { selectedKind = kind; pinFeedback = null },
-                    trailing = { if (chosen) Text("✓", color = colors.accent, style = MsritianTheme.typography.headline) },
+                    trailing = { if (chosen) Text("✓", color = colors.accentText, style = MsritianTheme.typography.headline) },
                 )
             }
         }

@@ -1,5 +1,9 @@
 package dev.msritian.ui
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,7 +21,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private data class ZoomAnchor(val page: Int, val position: Offset)
+internal data class ZoomAnchor(val page: Int, val position: Offset)
 
 private fun LazyListState.zoomAnchor(center: Offset, zoom: Float, pan: Int): ZoomAnchor? {
     val layout = layoutInfo
@@ -31,32 +35,42 @@ private fun LazyListState.zoomAnchor(center: Offset, zoom: Float, pan: Int): Zoo
     )
 }
 
+internal fun ZoomAnchor.panAt(center: Offset, zoom: Float, width: Int) =
+    (position.x * zoom - center.x).roundToInt().coerceIn(0, (width * zoom).roundToInt() - width)
+
+internal fun ZoomAnchor.scrollAt(center: Offset, zoom: Float, start: Int) =
+    (position.y * zoom - center.y - start).roundToInt()
+
+internal val readerZoomSpec = tween<Float>(275, easing = LinearOutSlowInEasing)
+
 internal fun Modifier.pdfGestures(
     list: LazyListState,
     horizontal: ScrollState,
     viewportWidth: Int,
+    navigationEpoch: Int,
     scale: () -> Float,
     pendingPan: () -> Int?,
     onTap: () -> Unit,
+    onAnimating: (Boolean) -> Unit,
     transform: (Float, Int) -> Unit,
-) = pointerInput(list, horizontal, viewportWidth) {
+) = pointerInput(list, horizontal, viewportWidth, navigationEpoch) {
     val config = viewConfiguration
     fun anchor(center: Offset, zoom: Float) =
         list.zoomAnchor(center, zoom, pendingPan() ?: horizontal.value)
     fun zoomAt(anchor: ZoomAnchor, center: Offset, zoom: Float) {
         val viewportStart = list.layoutInfo.viewportStartOffset
-        list.requestScrollToItem(anchor.page, (anchor.position.y * zoom - center.y - viewportStart).roundToInt())
-        val maxPan = (viewportWidth * zoom).roundToInt() - viewportWidth
-        val pan = (anchor.position.x * zoom - center.x).roundToInt().coerceIn(0, maxPan)
-        transform(zoom, pan)
+        list.requestScrollToItem(anchor.page, anchor.scrollAt(center, zoom, viewportStart))
+        transform(zoom, anchor.panAt(center, zoom, viewportWidth))
     }
 
     coroutineScope {
+        var zoomJob: Job? = null
         var pendingTap: Job? = null
         var firstTap = Offset.Zero
         var firstTapTime = 0L
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            zoomJob?.cancel()
             var tap = !awaitPointerEvent(PointerEventPass.Final).changes.any { it.isConsumed }
             val secondTap = tap && pendingTap?.isActive == true &&
                 down.uptimeMillis - firstTapTime in config.doubleTapMinTimeMillis..config.doubleTapTimeoutMillis &&
@@ -88,8 +102,20 @@ internal fun Modifier.pdfGestures(
                     if (secondTap) {
                         pendingTap = null
                         val oldZoom = scale()
-                        anchor(change.position, oldZoom)?.let {
-                            zoomAt(it, change.position, if (oldZoom > 1f) 1f else 2f)
+                        val center = change.position
+                        anchor(center, oldZoom)?.let { point ->
+                            val target = if (oldZoom > 1f) 1f else 2f
+                            if (!ValueAnimator.areAnimatorsEnabled()) zoomAt(point, center, target)
+                            else zoomJob = launch {
+                                onAnimating(true)
+                                try {
+                                    animate(oldZoom, target, animationSpec = readerZoomSpec) { value, _ ->
+                                        zoomAt(point, center, value)
+                                    }
+                                } finally {
+                                    onAnimating(false)
+                                }
+                            }
                         }
                     } else {
                         if (pendingTap?.isActive == true) {

@@ -235,6 +235,18 @@ internal fun triggerThresholdHaptic(
     TabHaptics(view, haptic, supportsRichHaptics).trigger(TabHapticEvent.PICKUP)
 }
 
+@Composable
+internal fun rememberWheelTick(): () -> Unit {
+    val view = LocalView.current
+    val feedback = LocalHapticFeedback.current
+    val context = LocalContext.current
+    return remember(view, feedback, context) {
+        val haptics = TabHaptics(view, feedback, supportsRichHaptics(context))
+        val tick: () -> Unit = { haptics.trigger(TabHapticEvent.SEGMENT_CHANGE) }
+        tick
+    }
+}
+
 /** Dispatches native view haptic constants with hardware-aware fallbacks and zero settings bypass. */
 private class TabHaptics(
     private val view: View,
@@ -346,8 +358,21 @@ internal fun BrandHeader(demo: Boolean = false) {
     }
 }
 
+// Both hosts use the same physical slot coordinates, including during Settings reveal.
+internal class DockMotion {
+    val stretch = mutableFloatStateOf(1f)
+    private var center: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>? = null
+    fun position(initial: Float) = center ?: Animatable(initial).also { center = it }
+}
+
 @Composable
-internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, modifier: Modifier = Modifier, onSelect: (Tab) -> Unit) {
+internal fun TabBar(
+    tab: Tab,
+    backdrop: GraphicsLayer,
+    modifier: Modifier = Modifier,
+    motion: DockMotion = remember { DockMotion() },
+    onSelect: (Tab) -> Unit,
+) {
     val c = MaterialTheme.colorScheme
     val dark = c.background.luminance() < 0.5f
     val haptic = LocalHapticFeedback.current
@@ -387,10 +412,10 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, modifier: Modifier = Modi
 
                     val slotLayout = remember { TabSlotLayout() }
                     var layoutVersion by remember { mutableIntStateOf(0) }
-                    val pillCenterX = remember { Animatable(estimatedCenterX) }
+                    val pillCenterX = remember(motion) { motion.position(estimatedCenterX) }
                     val dragCenterX = remember { mutableFloatStateOf(estimatedCenterX) }
                     val pressProgress = remember { Animatable(0f) }
-                    val stretchDisplay = remember { mutableFloatStateOf(1f) }
+                    val stretchDisplay = motion.stretch
                     var isDragging by remember { mutableStateOf(false) }
                     var pendingPress by remember { mutableStateOf(false) }
                     var gestureEpoch by remember { mutableIntStateOf(0) }
@@ -500,7 +525,7 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, modifier: Modifier = Modi
 
                     // Re-align on initial measurement, orientation change, or density/font-scale change.
                     LaunchedEffect(layoutVersion) {
-                        if (!slotLayout.measured) return@LaunchedEffect
+                        if (layoutVersion == 0 || !slotLayout.measured) return@LaunchedEffect
                         if (isDragging || pendingPress) {
                             gestureEpoch++
                             pendingPress = false
@@ -523,7 +548,8 @@ internal fun TabBar(tab: Tab, backdrop: GraphicsLayer, modifier: Modifier = Modi
                             tab
                         }
                         val targetX = slotLayout.centers[target.ordinal]
-                        if (motionJob?.isActive == true) {
+                        // A newly mounted host may be midway through a cross-tab glide.
+                        if (motionJob?.isActive == true || (layoutVersion == 1 && motionTarget == null)) {
                             glideTo(target, pillCenterX.velocity, TAP_POSITION_SPRING)
                         } else {
                             pillCenterX.snapTo(targetX)

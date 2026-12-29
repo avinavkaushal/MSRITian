@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.msritian.R
+import dev.msritian.resources.ArchiveEnrollment
 import dev.msritian.updates.UpdateModel
 import dev.msritian.updates.UpdateState
 import dev.msritian.data.*
@@ -132,6 +133,7 @@ fun Dashboard(
     val updates = viewModel<UpdateModel>()
     val state by model.state.collectAsStateWithLifecycle()
     val earlyAppearance by model.appearance.collectAsStateWithLifecycle()
+    val earlyAccent by model.accent.collectAsStateWithLifecycle()
     val semesterHistory by model.semesterHistory.collectAsStateWithLifecycle()
     val busy by model.busy.collectAsStateWithLifecycle()
     val error by model.error.collectAsStateWithLifecycle()
@@ -140,6 +142,7 @@ fun Dashboard(
         if (state.loaded) state.appearance else earlyAppearance,
         isSystemInDarkTheme(),
     )
+    val accent = if (state.loaded) state.accent else earlyAccent
     LaunchedEffect(dark) { systemBars(dark) }
 
     val context = LocalContext.current
@@ -672,6 +675,7 @@ fun Dashboard(
 
         val stage = remember(tourStep) { tourStep?.let(::TourStage) }
         val profileOwnsDock = tab == Tab.PROFILE && stage == null
+        val dockMotion = remember { DockMotion() }
         val profileBackdrop = rememberGraphicsLayer()
         var profileDockHeight by remember { mutableIntStateOf(0) }
         fun selectDockTab(nextTab: Tab) {
@@ -743,8 +747,10 @@ fun Dashboard(
                     ArchiveBar(backdrop, savedArchiveSelection, savedResources.available, busy = false,
                         tagPrefix = "saved_pdf") { savedResources.confirmation = selectedSaved.toSet() }
                 } else if (inArchive && selected.isNotEmpty()) {
-                    ArchiveBar(backdrop, selection, archiveIds, archiveBusy) { confirming = true }
-                } else TabBar(tab, backdrop, onSelect = ::selectDockTab)
+                    ArchiveBar(backdrop, selection, archiveIds, archiveBusy, showSelectionAction = false) {
+                        confirming = true
+                    }
+                } else TabBar(tab, backdrop, motion = dockMotion, onSelect = ::selectDockTab)
             },
         ) { insets ->
             val syncActionLabel = stringResource(R.string.academics_sync_action)
@@ -1000,6 +1006,7 @@ fun Dashboard(
                                             error = error,
                                             onBack = pageMotion::back,
                                             onAppearance = model::chooseAppearance,
+                                            onAccent = model::chooseAccent,
                                             onReplayTour = { showTourStep(QuickTourStep.HOME) },
                                             onCheckUpdates = { updates.check(automatic = false) },
                                             onToggleReminders = ::handleToggleReminders,
@@ -1073,7 +1080,7 @@ fun Dashboard(
                     } else DashboardPageTransition(pageMotion, parentOverlay = {
                         if (profileOwnsDock) TabBar(tab, profileBackdrop,
                             Modifier.align(Alignment.BottomCenter).onSizeChanged { profileDockHeight = it.height },
-                            onSelect = ::selectDockTab)
+                            motion = dockMotion, onSelect = ::selectDockTab)
                     }) { isDetail ->
                         val page = if (isDetail) destination else null
                         val resources = resourcePage?.takeIf {
@@ -1084,7 +1091,10 @@ fun Dashboard(
                                 ResourceDestinationScreen(resources, resourceSelection,
                                     insets.calculateTopPadding(),
                                     if (keyboardOnResources) 0.dp else insets.calculateBottomPadding(),
-                                    savedResources, pageMotion::back)
+                                    savedResources, pageMotion::back, emptyMotion = plannerEmptyMotion,
+                                    enrollment = remember(active, state.courses) {
+                                        ArchiveEnrollment.from(active, state.courses.map { it.course })
+                                    })
                             }
                             return@DashboardPageTransition
                         }
@@ -1171,7 +1181,7 @@ fun Dashboard(
         }
     }
 
-    DashboardTheme(dark) {
+    DashboardTheme(dark, accent) {
         if (confirming && inArchive && active != null && !archiveBusy) {
             ArchiveConfirmation(selected.size, { confirming = false }) {
                 confirming = false
@@ -1262,7 +1272,7 @@ internal fun AttendanceRing(
     val stroke = strokeColor ?: when {
         percent < threshold -> colors.error
         percent - threshold < 3.0 -> colors.warning
-        else -> colors.accent
+        else -> colors.success
     }
     val sweep = ((percent.coerceIn(0.0, 100.0)) * 3.6).toFloat()
     Canvas(modifier.size(size).padding(strokeWidth)) {

@@ -1,8 +1,8 @@
 package dev.msritian.resources
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.withContext
 import java.io.FilterInputStream
 import java.io.IOException
@@ -29,11 +29,32 @@ internal val archiveDepartments = linkedMapOf(
     "ml" to "Medical Electronics",
 )
 
-internal fun archiveUrl(department: String, year: Int): String {
-    require(department in archiveDepartments && year in 1..4)
-    val slug = if (year == 1) "fy" else department
-    return "$ARCHIVE_HOME?dept=$slug&year=$year"
+internal fun archiveUrl(department: String, year: Int): String =
+    ArchiveRoute.primary(department, year).url
+
+internal enum class ArchiveFormat(val label: String) {
+    PDF("PDF"), DOC("Word · DOC"), DOCX("Word · DOCX"), IMAGE("Image"), OTHER("File");
+
+    val external get() = this != PDF
+
+    companion object {
+        fun fromFilename(filename: String): ArchiveFormat = when (filename.trim().substringAfterLast('.', "").lowercase()) {
+            "pdf" -> PDF
+            "doc" -> DOC
+            "docx" -> DOCX
+            "jpg", "jpeg", "png", "webp" -> IMAGE
+            else -> OTHER
+        }
+    }
 }
+
+internal fun archiveViewUrl(key: String): String? =
+    archiveId(key)?.let { "https://drive.google.com/file/d/$it/view" }
+
+private val sessionYear = Regex("""\b(?:19|20)\d{2}\b""")
+private val wordBreak = Regex("""\s+""")
+internal fun searchWords(query: String): List<String> =
+    if (query.isBlank()) emptyList() else query.trim().split(wordBreak)
 
 internal data class ArchivePaper(
     val id: String,
@@ -44,10 +65,14 @@ internal data class ArchivePaper(
     val tag: String,
     val filename: String,
     val listingGroup: Int? = null,
+    val programmes: Set<String> = emptySet(),
+    val source: ArchiveRoute? = null,
+    val namedBranches: Set<String> = emptySet(),
 ) {
     val key get() = "archive-$id"
-    val viewUrl get() = "https://drive.google.com/file/d/$id/view"
-    val year = Regex("""\b(?:19|20)\d{2}\b""").find(session)?.value?.toInt()
+    val viewUrl get() = requireNotNull(archiveViewUrl(key))
+    val format = ArchiveFormat.fromFilename(filename)
+    val year = sessionYear.find(session)?.value?.toInt()
     val type = when {
         session.contains("supplementary", true) || tag.contains("supplementary", true) -> PaperType.SUPPLEMENTARY
         tag.startsWith("SEE", true) -> PaperType.SEE
@@ -60,21 +85,31 @@ internal data class ArchivePaper(
     val title get() = subject
     val examLabel get() = listOf(session, tag).filter(String::isNotBlank).joinToString(" · ")
 
-    fun matches(query: String, semester: Int?, examYear: Int?, examType: PaperType?): Boolean {
+    fun matches(query: String, semester: Int?, examYear: Int?, examType: PaperType?) =
+        matches(searchWords(query), semester, examYear, examType)
+
+    fun matches(words: List<String>, semester: Int?, examYear: Int?, examType: PaperType?): Boolean {
         if (semester != null && semester !in semesters || examYear != null && examYear != year ||
             examType != null && examType != type) return false
-        if (query.isBlank()) return true
-        val text = "$subject $codes $session $tag $filename"
-        return query.trim().split(Regex("\\s+")).all { text.contains(it, ignoreCase = true) }
+        return words.all { word ->
+            subject.contains(word, true) || codes.contains(word, true) || session.contains(word, true) ||
+                tag.contains(word, true) || filename.contains(word, true)
+        }
     }
 }
 
 internal data class ArchiveSubject(val key: String, val title: String, val papers: List<ArchivePaper>) {
-    fun matching(query: String, semester: Int?, year: Int?, type: PaperType?): ArchiveSubject? {
-        val words = query.trim().split(Regex("""\s+"""))
-        val subjectMatch = papers.any { paper -> words.all { paper.subject.contains(it, ignoreCase = true) } }
-        val entries = papers.filter { it.matches(if (subjectMatch) "" else query, semester, year, type) }
-        return if (entries.isEmpty()) null else copy(papers = entries)
+    fun matching(query: String, semester: Int?, year: Int?, type: PaperType?) =
+        matching(searchWords(query), semester, year, type)
+
+    fun matching(words: List<String>, semester: Int?, year: Int?, type: PaperType?): ArchiveSubject? {
+        if (words.isEmpty() && semester == null && year == null && type == null) return this
+        val entries = papers.filter { it.matches(words, semester, year, type) }
+        return when (entries.size) {
+            0 -> null
+            papers.size -> this
+            else -> copy(papers = entries)
+        }
     }
 }
 
@@ -82,46 +117,33 @@ internal fun List<ArchivePaper>.archiveSubjects(): List<ArchiveSubject> {
     val groups = mutableListOf<MutableList<ArchivePaper>>()
     for (paper in this) {
         val previous = groups.lastOrNull()?.firstOrNull()
-        val sameGroup = if (paper.listingGroup != null) paper.listingGroup == previous?.listingGroup
-        else previous != null && previous.listingGroup == null && paper.subject == previous.subject && paper.codes == previous.codes &&
+        val sameGroup = if (paper.listingGroup != null) paper.listingGroup == previous?.listingGroup &&
+            paper.source == previous.source && paper.subject == previous.subject
+        else previous != null && previous.source == paper.source && previous.listingGroup == null && paper.subject == previous.subject && paper.codes == previous.codes &&
             paper.semesters == previous.semesters
         if (sameGroup) groups.last().add(paper) else groups.add(mutableListOf(paper))
     }
     return groups.map { papers -> ArchiveSubject(papers.first().key, papers.first().subject, papers) }
 }
 
+private val displayCode = Regex("""(?:[0-9]{2})?[A-Z]{2,12}[0-9][A-Z0-9]{0,9}""")
+
+internal fun List<ArchivePaper>.displayCourseCode(enrolled: Set<String>, curriculum: Set<String> = emptySet()): String {
+    val candidates = flatMap { it.codes.uppercase().split(courseCodeSeparators) }.filter(displayCode::matches)
+    return candidates.firstOrNull { it in enrolled }
+        ?: candidates.firstOrNull { it in curriculum }
+        ?: candidates.filter { it.first().isDigit() }.maxByOrNull { it.take(2) }
+        ?: candidates.firstOrNull().orEmpty()
+}
+
 private val courseCodeSeparators = Regex("""[,;/|&\s]+""")
 
-internal fun List<ArchivePaper>.lastCourseCode(): String =
-    asReversed().firstNotNullOfOrNull { paper -> paper.codes.split(courseCodeSeparators).lastOrNull(String::isNotBlank) }.orEmpty()
+internal fun List<ArchivePaper>.listingCodes(): Set<String> = asSequence()
+    .map { it.codes }.distinct().flatMap { it.uppercase().splitToSequence(courseCodeSeparators) }
+    .filter(displayCode::matches).toSet()
 
-private fun String.archiveText(): String = replace("<!-- -->", "").replace("&amp;", "&")
-    .replace("&#x27;", "'").replace("&#39;", "'").replace("&quot;", "\"").replace("&nbsp;", " ").trim()
-
-// Parse only the visible catalogue. Never use executable data or navigate arbitrary HTML links.
-internal fun parseArchive(html: String): List<ArchivePaper> {
-    val drive = Regex("""href="https://drive\.google\.com/file/d/([A-Za-z0-9_-]{10,100})/view"""")
-    val kind = Regex("""<span class="tag [^"]+">([^<]+)</span>""")
-    fun String.field(start: String, end: String) =
-        substringAfter(start, "").substringBefore(end, "").archiveText()
-    val items = mutableListOf<ArchivePaper>()
-    val courses = html.substringBefore("<script>self.__next").split("<details class=\"course\">").drop(1)
-    for ((group, course) in courses.withIndex()) {
-        val title = course.field("<h3>", "</h3>")
-        if (title.isEmpty()) continue
-        val codes = course.field("<b>", "</b>")
-        val semesters = course.field("Semester ", "</span>").split(',').mapNotNull {
-            it.trim().toIntOrNull()?.takeIf { n -> n in 1..8 }
-        }
-        for (paper in course.substringBefore("</details>").split("<div class=\"paper\">").drop(1)) {
-            val id = drive.find(paper)?.groupValues?.get(1) ?: continue
-            val session = paper.field("<span class=\"name\">", "<span class=\"tag")
-            val tag = kind.find(paper)?.groupValues?.get(1)?.archiveText().orEmpty()
-            items.add(ArchivePaper(id, title, codes, semesters, session, tag, paper.field("<small>", "</small>"), group))
-        }
-    }
-    return items.distinctBy { it.id }
-}
+internal fun parseArchive(html: String) = catalogueRows(html, strict = false)
+internal fun completeListing(html: String) = catalogueRows(html, strict = true)
 
 private fun connection(url: URL): HttpURLConnection = (url.openConnection() as HttpURLConnection).apply {
     instanceFollowRedirects = false
@@ -130,25 +152,51 @@ private fun connection(url: URL): HttpURLConnection = (url.openConnection() as H
     useCaches = false
 }
 
-internal suspend fun loadArchive(department: String, year: Int): List<ArchivePaper> = withContext(Dispatchers.IO) {
-    val request = connection(URL(archiveUrl(department, year)))
-    try {
-        if (request.responseCode != 200) throw IOException()
-        val html = StringBuilder()
-        request.inputStream.bufferedReader().use { input ->
-            val buffer = CharArray(16384)
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val read = input.read(buffer)
-                if (read < 0) break
-                if (html.length + read > 8_000_000) throw IOException()
-                html.append(buffer, 0, read)
-            }
+internal suspend fun loadArchive(department: String, year: Int): List<ArchivePaper> =
+    loadArchive(ArchiveRoute.primary(department, year))
+
+internal suspend fun loadArchive(route: ArchiveRoute): List<ArchivePaper> =
+    completeListing(archiveHtml(route.url))
+
+private val listingIo = Dispatchers.IO.limitedParallelism(3)
+
+internal suspend fun archiveHtml(url: String): String = withContext(listingIo) {
+    val request = connection(URL(url))
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation {
+            // Cancellation can come from the UI thread. Never close a socket there.
+            Dispatchers.IO.dispatch(EmptyCoroutineContext) { request.disconnect() }
         }
-        parseArchive(html.toString())
+        continuation.resumeWith(runCatching { readListing(request) { continuation.isActive } })
+    }
+}
+
+private fun readListing(request: HttpURLConnection, active: () -> Boolean): String {
+    try {
+        if (!active()) throw kotlinx.coroutines.CancellationException()
+        if (request.responseCode != 200) throw IOException()
+        return request.inputStream.use { readArchiveBody(it, active) }
     } finally {
         request.disconnect()
     }
+}
+
+internal const val ARCHIVE_BYTE_LIMIT = 8_000_000
+internal class ListingTooLarge : IOException("Archive response exceeds $ARCHIVE_BYTE_LIMIT bytes")
+
+// Bound the decompressed UTF-8 body, including chunked transfers without Content-Length.
+internal fun readArchiveBody(input: InputStream, active: () -> Boolean = { true }): String {
+    val bounded = object : FilterInputStream(input) {
+        var remaining = ARCHIVE_BYTE_LIMIT
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (!active()) throw kotlinx.coroutines.CancellationException()
+            val n = super.read(buffer, offset, minOf(length, remaining + 1))
+            if (n > remaining) throw ListingTooLarge()
+            if (n > 0) remaining -= n
+            return n
+        }
+    }
+    return java.io.InputStreamReader(bounded, Charsets.UTF_8.newDecoder()).readText()
 }
 
 internal fun approvedDriveUrl(url: URL): Boolean =

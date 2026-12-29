@@ -18,6 +18,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,7 +40,10 @@ import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.PlannerReminderIntents
 import dev.msritian.reminders.PlannerReminderManager
 import dev.msritian.reminders.SystemNotificationStatus
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -52,6 +57,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class Phase6PlannerUiTest {
@@ -291,6 +297,87 @@ class Phase6PlannerUiTest {
     }
 
     @Test
+    fun archiveSelectionKeepsItsHeaderPositionAndConfirmsCountedDeletion() {
+        PortalSyncEnvironment.configureTestEnvironment(dbName) { error("Offline Archive fixture") }
+        resetEnv()
+        val account = PortalAccountStore(app).configure("1MS24ZZ201", LocalDate.of(2003, 7, 15))
+        val profile = Profile("portal-${account.id}-4", "Sample Student", 4)
+        val course = Course(courseKey(profile.id, "GEN101"), profile.id, "GEN101", "Sample", CourseType.OTHER)
+        val repo = DashboardModel.sharedRepository(app)
+        val titles = listOf("Read notes", "Review quiz", "Check timetable")
+        runBlocking {
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))), System.currentTimeMillis())
+            titles.forEachIndexed { index, title ->
+                repo.savePlan(profile.id, PlanItem(profile.id, "archive-$index", PlanKind.STUDY,
+                    title, "2026-12-15", completed = true))
+            }
+        }
+        val activity = launchMain()
+        fun selectFirst() {
+            val item = awaitNode(titles.first()) { it.text?.contains(titles.first()) == true }
+            val row = generateSequence(item) { it.parent }.first { it.isLongClickable }
+            assertTrue(row.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            awaitLabel("1 selected")
+        }
+        try {
+            awaitLabel(app.expectedHomeGreeting())
+            click("Planner")
+            click("Archive")
+            var contentLeft = 0
+            runner.runOnMainSync {
+                val decor = activity.window.decorView
+                val position = IntArray(2).also(decor::getLocationOnScreen)
+                val inset = decor.rootWindowInsets?.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
+                )?.left ?: 0
+                contentLeft = position[0] + inset + (20 * app.resources.displayMetrics.density).roundToInt()
+            }
+            // Accessibility can find the button while the Archive page is still sliding in.
+            awaitNode("Archive Back at its resting position") { node ->
+                node.contentDescription?.toString() == "Back to Planner" &&
+                    Rect().also(node::getBoundsInScreen).left == contentLeft
+            }
+            val back = actionBounds("Back to Planner")
+            selectFirst()
+            val cancel = actionBounds("Cancel")
+            assertEquals(back.left, cancel.left)
+            assertEquals(back.top, cancel.top)
+            click("Cancel")
+            awaitLabel("Back to Planner")
+            titles.forEach { awaitLabelContaining(it) }
+
+            selectFirst()
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitLabel("Back to Planner")
+            selectFirst()
+            click("Select all")
+            awaitLabel("3 selected")
+            assertNoLabel("Clear")
+            click("Delete (3)")
+            awaitLabel("Delete 3 completed to-dos?")
+            click("Cancel")
+            awaitLabel("3 selected")
+            click("Delete (3)")
+            click("Delete")
+            awaitLabel("No archived items")
+            awaitLabel("Back to Planner")
+            assertTrue(runBlocking { repo.plans(profile.id).first().isEmpty() })
+            runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            awaitLabel("Your agenda is clear")
+        } finally {
+            lateinit var modelJob: Job
+            runner.runOnMainSync {
+                modelJob = ViewModelProvider(activity)[DashboardModel::class.java].viewModelScope.coroutineContext.job
+                activity.finish()
+            }
+            runBlocking { withTimeout(15_000) { modelJob.cancelAndJoin() } }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
     fun emptyPlannerGuideYieldsToFirstTaskAndReturnsAfterCompletionOrDeletion() {
         val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
         PortalSyncEnvironment.configureTestEnvironment(dbName, clock) { error("Offline Planner fixture") }
@@ -332,7 +419,7 @@ class Phase6PlannerUiTest {
             click("Archive")
             runner.uiAutomation.waitForIdle(350, 5000)
             assertEquals(agendaTitle.top, bounds("No archived items").top)
-            click("Back")
+            click("Back to Planner")
             assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
 
             addTask("First task")
@@ -340,7 +427,7 @@ class Phase6PlannerUiTest {
             awaitLabel("Your first to-do")
             click("Archive")
             awaitLabel("Unarchive First task")
-            click("Back")
+            click("Back to Planner")
 
             addTask("Delete this task")
             click("Delete this task")

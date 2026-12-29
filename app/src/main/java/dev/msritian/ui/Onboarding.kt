@@ -37,8 +37,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePickerDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -102,7 +100,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.msritian.R
 import dev.msritian.portal.SecondaryVerification
@@ -268,64 +265,27 @@ internal fun PortalAccountScreen(
                 override fun isSelectableYear(year: Int): Boolean = year in 1900..today.year
             }
         }
-        val pickerLocale = remember { Locale.getDefault() }
-        val pickerState = remember(preselectedMillis, defaultMonthMillis, today, pickerLocale) {
+        val pickerState = remember(preselectedMillis, defaultMonthMillis, today) {
             DatePickerState(
-                locale = pickerLocale,
+                locale = dashboardPickerLocale,
                 initialSelectedDateMillis = preselectedMillis,
                 initialDisplayedMonthMillis = defaultMonthMillis,
                 yearRange = 1900..today.year,
                 selectableDates = selectableDates,
             )
         }
-        val pickerColors = dashboardDatePickerColors()
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
-            colors = pickerColors,
-            confirmButton = {
-                val hasSelection = pickerState.selectedDateMillis != null
-                TertiaryButton(
-                    enabled = hasSelection,
-                    onClick = {
-                        val millis = pickerState.selectedDateMillis ?: return@TertiaryButton
-                        val picked = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        if (picked.year >= 1900 && picked.isBefore(today)) {
-                            dobDigits = filterDobDigits(formatDobInput(picked))
-                            dobError = null
-                            onClearError()
-                            showDatePicker = false
-                        } else {
-                            dobError = dobErrorText
-                        }
-                    },
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_dob_picker_confirm),
-                        color = if (hasSelection) colors.accent else colors.muted,
-                    )
-                }
-            },
-            dismissButton = {
-                TertiaryButton(onClick = { showDatePicker = false }) {
-                    Text(
-                        text = stringResource(R.string.onboarding_dob_picker_cancel),
-                        color = colors.muted,
-                    )
-                }
-            },
-        ) {
-            FixedDatePicker(
-                state = pickerState,
-                colors = pickerColors,
-                title = {
-                    Text(
-                        text = stringResource(R.string.onboarding_dob_picker_title),
-                        style = MsritianTheme.typography.action,
-                        modifier = Modifier.padding(start = 24.dp, top = 16.dp, end = 12.dp),
-                    )
-                },
-            )
+        DashboardPickerDialog(
+            state = pickerState,
+            dismiss = { showDatePicker = false },
+            secure = true,
+            title = stringResource(R.string.onboarding_dob_picker_title),
+            confirm = stringResource(R.string.onboarding_dob_picker_confirm),
+            cancel = stringResource(R.string.onboarding_dob_picker_cancel),
+        ) { picked ->
+            dobDigits = filterDobDigits(formatDobInput(picked))
+            dobError = null
+            onClearError()
+            showDatePicker = false
         }
     }
 
@@ -347,7 +307,7 @@ internal fun PortalAccountScreen(
         ?: stringResource(R.string.onboarding_verification_manual)
 
     val cardBorderColor = colors.cardBorder
-    val focusRingColor = colors.accent.copy(alpha = if (colors.isDark) 0.40f else 0.20f)
+    val focusRingColor = colors.focusRing
     val errorLabelColor = if (colors.isDark) colors.error else colors.onErrorContainer
     val showDismissButton = onDismiss != null && mode != OnboardingMode.FRESH_INSTALL
 
@@ -411,7 +371,7 @@ internal fun PortalAccountScreen(
                                     if (mode == OnboardingMode.SETUP) R.string.onboarding_cancel
                                     else R.string.onboarding_back,
                                 ),
-                                color = if (busy) colors.muted else colors.accent,
+                                color = if (busy) colors.muted else colors.accentText,
                             )
                         }
                     }
@@ -545,7 +505,7 @@ internal fun PortalAccountScreen(
                                 .semantics { contentDescription = pickerDesc },
                         ) {
                             CalendarPickerIcon(
-                                tint = if (busy) colors.muted else colors.accent,
+                                tint = if (busy) colors.muted else colors.accentText,
                             )
                         }
                     },
@@ -968,13 +928,13 @@ private fun VerificationSelectorCard(
                             .heightIn(min = 48.dp)
                             .semantics { selected = isSelected },
                         trailingIcon = if (isSelected) {
-                            { CheckIcon(tint = colors.accent) }
+                            { CheckIcon(tint = colors.accentText) }
                         } else {
                             null
                         },
                         colors = MenuDefaults.itemColors(
                             textColor = colors.text,
-                            trailingIconColor = colors.accent,
+                            trailingIconColor = colors.accentText,
                         ),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     )
@@ -1050,14 +1010,14 @@ private fun PrivacySecuritySheet(
                 TertiaryButton(
                     onClick = onOpenPrivacyPolicy,
                     modifier = Modifier.align(Alignment.CenterHorizontally),
-                    colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accent),
+                    colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accentText),
                 ) {
                     Text(
                         text = stringResource(R.string.onboarding_privacy_policy_action),
                         style = MsritianTheme.typography.bodySecondary.copy(
                             fontSize = 15.sp,
                         ),
-                        color = colors.accent,
+                        color = colors.accentText,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -1085,12 +1045,12 @@ private fun SheetCenteredHeader(
             )
             TertiaryButton(
                 onClick = onDone,
-                colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accent),
+                colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accentText),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = doneLabel,
-                    color = colors.accent,
+                    color = colors.accentText,
                 )
             }
         },
@@ -1372,7 +1332,7 @@ private fun PrivacyShieldCheckIcon(tint: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CalendarPickerIcon(tint: Color, modifier: Modifier = Modifier) {
+internal fun CalendarPickerIcon(tint: Color, modifier: Modifier = Modifier) {
     Canvas(
         modifier
             .size(20.dp)
@@ -1415,28 +1375,4 @@ private fun CalendarPickerIcon(tint: Color, modifier: Modifier = Modifier) {
             center = Offset(w * 0.50f, h * 0.64f),
         )
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun dashboardDatePickerColors(): androidx.compose.material3.DatePickerColors {
-    val colors = MsritianTheme.colors
-    return DatePickerDefaults.colors(
-        containerColor = colors.surfaceElevated,
-        titleContentColor = colors.muted,
-        headlineContentColor = colors.text,
-        weekdayContentColor = colors.muted,
-        subheadContentColor = colors.text,
-        navigationContentColor = colors.text,
-        yearContentColor = colors.text,
-        currentYearContentColor = colors.accent,
-        selectedYearContentColor = colors.onAccent,
-        selectedYearContainerColor = colors.accent,
-        dayContentColor = colors.text,
-        selectedDayContentColor = colors.onAccent,
-        selectedDayContainerColor = colors.accent,
-        todayContentColor = colors.accent,
-        todayDateBorderColor = colors.accent,
-        dividerColor = colors.border,
-    )
 }

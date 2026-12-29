@@ -83,8 +83,13 @@ internal fun ResourceReader(
     PdfReader(ReaderSource(file, key, title, subtitle, examSession = examSession), start, close)
 }
 
+// The reader stays light in both appearances, matching its controls, sheets and dialogs.
 @Composable
-private fun PdfReader(source: ReaderSource, start: Int?, close: () -> Unit, resumePage: Boolean = false) = key(source.file, source.key) {
+private fun PdfReader(source: ReaderSource, start: Int?, close: () -> Unit, resumePage: Boolean = false) =
+    DashboardTheme(dark = false, accent = LocalAccent.current) { PdfReaderContent(source, start, close, resumePage) }
+
+@Composable
+private fun PdfReaderContent(source: ReaderSource, start: Int?, close: () -> Unit, resumePage: Boolean) = key(source.file, source.key) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("syllabus", 0) }
     var dimmed by remember { mutableStateOf(prefs.getBoolean("dim_pages", false)) }
@@ -100,12 +105,11 @@ private fun PdfReader(source: ReaderSource, start: Int?, close: () -> Unit, resu
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val view = LocalView.current
-        val dark = MsritianTheme.colors.isDark
         SideEffect {
             (view.parent as? DialogWindowProvider)?.window?.let { window ->
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = true
-                    isAppearanceLightNavigationBars = !dark
+                    isAppearanceLightNavigationBars = true
                 }
             }
         }
@@ -209,6 +213,8 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
     }
 
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var renderScale by remember { mutableStateOf<Float?>(null) }
+    var navigationEpoch by remember { mutableStateOf(0) }
     var pendingPan by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(horizontal) {
         snapshotFlow { pendingPan to horizontal.maxValue }.collectLatest { (target, max) ->
@@ -222,11 +228,13 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
     fun go(number: Int) {
         if (number !in 1..doc.count) return
         clearSelection()
+        navigationEpoch++
         pendingPan = 0
         list.requestScrollToItem(number - 1)
     }
     fun fit() {
         zoom = 1f
+        navigationEpoch++
         pendingPan = 0
         clearSelection()
         list.requestScrollToItem(current - 1)
@@ -329,7 +337,9 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                         (constraints.maxHeight - topClearance.roundToPx() - bottomClearance.roundToPx())
                             .coerceAtLeast(0).toDp()
                     }
-                    val resolution = if (zoom <= 1.3f) 1.3f else if (zoom <= 2f) 2f else 3f
+                    // Keep the current bitmap while layout follows the animation.
+                    val rasterZoom = renderScale ?: zoom
+                    val resolution = if (rasterZoom <= 1.3f) 1.3f else if (rasterZoom <= 2f) 2f else 3f
                     val pixels = (viewportWidth * resolution).roundToInt().coerceIn(1, MaxBitmapWidth)
                     val onTap by rememberUpdatedState(::toggleControls)
                     val onTransform by rememberUpdatedState<(Float, Int) -> Unit> { scale, pan ->
@@ -353,13 +363,17 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                                 )
                             }
                             .pdfGestures(
-                                list, horizontal, viewportWidth, { zoom }, { pendingPan },
+                                list, horizontal, viewportWidth, navigationEpoch, { zoom }, { pendingPan },
                                 onTap = { onTap() },
+                                onAnimating = { renderScale = if (it) zoom else null },
                                 transform = { scale, pan -> onTransform(scale, pan) },
                             ),
                     ) {
                         LazyColumn(
-                            Modifier.fillMaxHeight().horizontalScroll(horizontal).width(width),
+                            Modifier.fillMaxHeight().horizontalScroll(horizontal)
+                                // Bridge the frame before ScrollState receives its newly measured range.
+                                .offset { androidx.compose.ui.unit.IntOffset(horizontal.value - (pendingPan ?: horizontal.value), 0) }
+                                .width(width),
                             state = list,
                             contentPadding = PaddingValues(top = topClearance, bottom = bottomClearance),
                             verticalArrangement = Arrangement.spacedBy(5.dp),

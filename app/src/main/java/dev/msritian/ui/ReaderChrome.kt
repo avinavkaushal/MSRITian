@@ -144,7 +144,8 @@ private fun ReaderMenuRow(label: String, @DrawableRes icon: Int, checked: Boolea
         .padding(horizontal = 14.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Icon(painterResource(icon), null, Modifier.size(18.dp))
+        Icon(painterResource(icon), null, Modifier.size(18.dp),
+            tint = if (checked == true) MsritianTheme.colors.accentText else GlassBlack)
     }
 }
 
@@ -175,12 +176,14 @@ internal fun ReaderControls(
             }
             ReaderIcon(
                 if (bookmarked) R.drawable.ic_pdf_bookmark_filled else R.drawable.ic_resource_bookmark,
-                if (bookmarked) "Remove bookmark on page $page" else "Bookmark page $page", action = bookmark,
+                if (bookmarked) "Remove bookmark on page $page" else "Bookmark page $page", tint = if (bookmarked) MsritianTheme.colors.accentText else GlassBlack,
+                action = bookmark,
             )
         }
         ReaderPill(backdrop) {
             ReaderIcon(if (favourite) R.drawable.ic_resource_star_filled else R.drawable.ic_resource_star,
-                if (favourite) "Remove from Favourites" else "Add to Favourites", action = toggleFavourite)
+                if (favourite) "Remove from Favourites" else "Add to Favourites",
+                tint = if (favourite) MsritianTheme.colors.accentText else GlassBlack, action = toggleFavourite)
             ReaderIcon(R.drawable.ic_pdf_download, "Save to phone", action = exports.save)
             ReaderIcon(R.drawable.ic_pdf_share, "Share PDF", action = exports.share)
             ReaderIcon(R.drawable.ic_pdf_search, "Search PDF", action = search)
@@ -207,17 +210,17 @@ internal fun ReaderSearchCapsule(
             Icon(painterResource(R.drawable.ic_pdf_search), null, Modifier.padding(start = 12.dp, end = 8.dp).size(19.dp))
             BasicTextField(query, update, Modifier.weight(1f).focusRequester(focus)
                 .semantics { contentDescription = "Find words in this PDF" },
-                singleLine = true, textStyle = MsritianTheme.typography.bodySecondary.copy(color = GlassBlack),
-                cursorBrush = SolidColor(GlassBlack), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                singleLine = true, textStyle = MsritianTheme.typography.body.copy(color = GlassBlack),
+                cursorBrush = SolidColor(MsritianTheme.colors.accentText), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 decorationBox = { field ->
                     Box {
                         if (query.isEmpty()) Text("Find in PDF", color = msritianLightColors().textSecondary,
-                            style = MsritianTheme.typography.bodySecondary, maxLines = 1)
+                            style = MsritianTheme.typography.body, maxLines = 1)
                         field()
                     }
                 })
             if (matchCount.isNotEmpty()) Text(matchCount, Modifier.padding(start = 4.dp)
-                .semantics { contentDescription = matchDescription }, style = MsritianTheme.typography.caption)
+                .semantics { contentDescription = matchDescription }, style = MsritianTheme.typography.bodySecondary)
             ReaderSearchStep("Previous match", -90f, hasMatches, previous)
             ReaderSearchStep("Next match", 90f, hasMatches, next)
             ReaderIcon(R.drawable.ic_pdf_close, "Close search", action = dismiss)

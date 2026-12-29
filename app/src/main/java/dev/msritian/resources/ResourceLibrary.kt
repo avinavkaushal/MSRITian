@@ -25,6 +25,7 @@ internal data class LibraryDocument(
     val bookmarks: Set<Int> = emptySet(),
     val recent: RecentDocument? = null,
     val examSession: String? = null,
+    val archiveFormat: ArchiveFormat? = null,
 ) {
     val hasLibraryEntry get() = favourite || bookmarks.isNotEmpty() || recent != null
 }
@@ -50,6 +51,7 @@ internal data class ResourceLibraryState(val documents: Map<String, LibraryDocum
             subtitle = subtitle,
             bookmarks = previous.bookmarks.filterTo(mutableSetOf()) { it in 1..pageCount },
             recent = RecentDocument(page, order),
+            archiveFormat = if (archiveId(key) != null) ArchiveFormat.PDF else previous.archiveFormat,
             examSession = examSession ?: previous.examSession,
         ))
         val overflow = updated.recentDocuments.drop(RecentLimit)
@@ -65,9 +67,13 @@ internal data class ResourceLibraryState(val documents: Map<String, LibraryDocum
 
     fun setFavourite(
         key: String, favourite: Boolean, title: String? = null, subtitle: String = "", examSession: String? = null,
+        archiveFormat: ArchiveFormat? = null,
     ): ResourceLibraryState {
         val document = documents[key] ?: title?.let { LibraryDocument(key, it, subtitle) } ?: return this
-        return put(document.copy(favourite = favourite, examSession = examSession ?: document.examSession))
+        return put(document.copy(
+            favourite = favourite, examSession = examSession ?: document.examSession,
+            archiveFormat = archiveFormat ?: document.archiveFormat,
+        ))
     }
 
     fun setBookmark(key: String, page: Int, bookmarked: Boolean): ResourceLibraryState {
@@ -75,6 +81,16 @@ internal data class ResourceLibraryState(val documents: Map<String, LibraryDocum
         return updateDocument(key) { document ->
             document.copy(bookmarks = if (bookmarked) document.bookmarks + page else document.bookmarks - page)
         }
+    }
+
+    fun refreshFormats(rows: List<ArchivePaper>): ResourceLibraryState {
+        if (documents.isEmpty()) return this
+        val changed = mutableMapOf<String, LibraryDocument>()
+        for (paper in rows) {
+            val saved = documents[paper.key] ?: continue
+            if (saved.archiveFormat != paper.format) changed[saved.key] = saved.copy(archiveFormat = paper.format)
+        }
+        return if (changed.isEmpty()) this else ResourceLibraryState(documents + changed)
     }
 
     fun removeRecent(key: String): ResourceLibraryState = updateDocument(key) { it.copy(recent = null) }
@@ -124,6 +140,7 @@ internal class ResourceLibrary(context: Context) {
                 bookmarks = bookmarks,
                 recent = if (page != null && page > 0 && order != null && order > 0) RecentDocument(page, order) else null,
                 examSession = values["exam_session/$key"] as? String,
+                archiveFormat = ArchiveFormat.entries.find { it.name == values["archive_format/$key"] },
             ).takeIf { it.hasLibraryEntry }
         }.associateBy { it.key }
         return ResourceLibraryState(documents)
@@ -145,10 +162,12 @@ internal class ResourceLibrary(context: Context) {
     fun setFavourite(
         key: String, favourite: Boolean, title: String? = null, subtitle: String = "",
         examSession: String? = null, durable: Boolean = false,
-    ) = update(durable) { it.setFavourite(key, favourite, title, subtitle, examSession) }
+        archiveFormat: ArchiveFormat? = null,
+    ) = update(durable) { it.setFavourite(key, favourite, title, subtitle, examSession, archiveFormat) }
 
     fun setBookmark(key: String, page: Int, bookmarked: Boolean) = update { it.setBookmark(key, page, bookmarked) }
 
+    fun refreshFormats(rows: List<ArchivePaper>) = update { it.refreshFormats(rows) }
     fun removeRecent(key: String) = update { it.removeRecent(key) }
 
     fun clearRecents() = update { it.clearRecents() }
@@ -157,7 +176,7 @@ internal class ResourceLibrary(context: Context) {
 
     fun resetPages(key: String) = update { it.resetPages(key) }
 
-    fun pruneMissing() = update { it.retain(::isAvailable) }
+    fun pruneMissing() = update { state -> state.retain { archiveId(it) != null || isAvailable(it) } }
 
     fun isAvailable(key: String): Boolean = key.isNotBlank() && key.none { it == '/' || it == '\\' || it == '\u0000' } &&
         File(directory, "$key.pdf").isFile
@@ -185,6 +204,7 @@ private fun SharedPreferences.Editor.putDocument(document: LibraryDocument) {
     putString(TitlePrefix + key, document.title)
     putString("subtitle/$key", document.subtitle)
     putString("exam_session/$key", document.examSession)
+    putString("archive_format/$key", document.archiveFormat?.name)
     putBoolean("favourite/$key", document.favourite)
     putStringSet("bookmarks/$key", document.bookmarks.mapTo(mutableSetOf()) { it.toString() })
     val recent = document.recent
@@ -201,6 +221,7 @@ private fun SharedPreferences.Editor.removeDocument(key: String) {
     remove(TitlePrefix + key)
     remove("subtitle/$key")
     remove("exam_session/$key")
+    remove("archive_format/$key")
     remove("favourite/$key")
     remove("bookmarks/$key")
     remove("page/$key")

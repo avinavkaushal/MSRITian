@@ -71,6 +71,7 @@
     <string name="profile_last_sync_never">Not synced yet</string>
     <string name="profile_settings_title">Settings</string>
     <string name="profile_appearance_title">Appearance</string>
+    <string name="profile_accent_colour">Accent Colour</string>
     <string name="profile_about_title">About</string>
     <string name="profile_notifications_title">Notifications</string>
     <string name="profile_check_updates">Check for updates</string>

@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -11,16 +12,23 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.msritian.data.Course
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.attendanceBenchmarkBand
+import dev.msritian.data.defaultMarksTarget
+import dev.msritian.data.isBelowTarget
 
 private const val MIN_CHART_SLOT_DP = 36f
 private const val CODE_HORIZONTAL_PADDING_DP = 2f
@@ -72,6 +80,8 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
         }
     }
     val scroll = rememberScrollState()
+    val hasOverflow = scroll.maxValue in 1 until Int.MAX_VALUE
+    val hasMoreSubjects = hasOverflow && scroll.canScrollForward
     var selected by remember(courses.first().profileId, marks) { mutableStateOf<String?>(null) }
     val current = courses.firstOrNull { it.id == selected }
     fun label(course: Course): String {
@@ -172,12 +182,51 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
                                 style = codeStyle,
                                 maxLines = 1,
                                 softWrap = false,
-                                color = if (chosen) colors.accent else colors.text,
+                                color = if (chosen) colors.accentText else colors.text,
                                 modifier = Modifier.padding(horizontal = CODE_HORIZONTAL_PADDING_DP.dp, vertical = 6.dp),
                             )
                         }
                     }
                 }
+                if (hasMoreSubjects) {
+                    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                        val fade = if (leftToRight) listOf(colors.surface.copy(alpha = 0f), colors.surface)
+                        else listOf(colors.surface, colors.surface.copy(alpha = 0f))
+                        Box(
+                            Modifier.fillMaxHeight().width(36.dp).background(Brush.horizontalGradient(fade))
+                                .clearAndSetSemantics { },
+                            contentAlignment = Alignment.CenterEnd,
+                        ) {
+                            BackChevronGlyph(colors.accentText, Modifier.size(16.dp).rotate(if (leftToRight) 180f else 0f))
+                        }
+                    }
+                }
+            }
+        }
+        if (hasOverflow) {
+            Canvas(Modifier.fillMaxWidth().padding(start = axis, top = 3.dp).height(3.dp)) {
+                val viewport = scroll.viewportSize.toFloat()
+                val contentWidth = viewport + scroll.maxValue
+                val thumbLength = size.width * viewport / contentWidth
+                val position = size.width * scroll.value / contentWidth
+                val start = if (layoutDirection == LayoutDirection.Ltr) position
+                else size.width - position - thumbLength
+                val y = size.height / 2f
+                drawLine(colors.track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+                drawLine(colors.accentText, Offset(start, y), Offset(start + thumbLength, y), size.height, StrokeCap.Round)
+            }
+            if (!hasMoreSubjects) {
+                val belowTarget = courses.count { course ->
+                    if (marks) course.chartValue(true)?.let { it < defaultMarksTarget(50.0) } == true
+                    else course.isBelowTarget()
+                }
+                Text(
+                    "All subjects shown · $belowTarget below target",
+                    style = type.caption,
+                    color = colors.muted,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
         current?.let { course ->

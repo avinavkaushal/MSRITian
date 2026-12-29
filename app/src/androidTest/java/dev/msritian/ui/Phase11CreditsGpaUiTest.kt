@@ -267,6 +267,11 @@ class Phase11CreditsGpaUiTest {
             awaitLabel("Final CIE by subject")
             awaitLabel(app.getString(R.string.credits_gpa_entry_subtitle))
             click(app.getString(R.string.phase11_card_title))
+            val back = awaitNode("Marks parent") { it.contentDescription?.toString() == "Back to marks" }
+            val heading = awaitNode("Credits title") { it.text?.toString() == predictorLabel }
+            val parentBounds = android.graphics.Rect().also { back.getBoundsInScreen(it) }
+            val titleBounds = android.graphics.Rect().also { heading.getBoundsInScreen(it) }
+            check(parentBounds.centerY() < titleBounds.top)
             assertNoLabel("Published records")
             awaitLabelContaining("Below the 20/50 CIE cutoff")
             awaitSecureWindow(false)
@@ -279,15 +284,18 @@ class Phase11CreditsGpaUiTest {
                     "input swipe ${bounds.centerX()} ${bounds.centerY()} ${bounds.left + 8} ${bounds.centerY()} 300"
                 )
             ).use { it.readBytes() }
-            awaitLabelContaining("SEE 35 / 50")
-            click("O  41")
-            awaitLabelContaining("SEE 35 / 50")
+            awaitLabel("Score 35/50 in SEE for an A+")
+            awaitLabel("SEE marks needed (out of 50)")
+            awaitLabel("B+ · 17.5 (pass)")
+            assertNoLabel("B · 17.5 (pass)")
+            click("O · 41")
+            awaitLabel("Score 35/50 in SEE for an A+")
             click("Set credits")
             click("4 credits")
             awaitLabel("4 cr")
-            awaitLabelContaining("SEE 35 / 50")
-            click("O  41")
-            awaitLabelContaining("SEE 41 / 50")
+            awaitLabel("Score 35/50 in SEE for an A+")
+            click("O · 41")
+            awaitLabel("Score 41/50 in SEE for an O")
             click("Back to marks")
             awaitLabel("Final CIE by subject")
             awaitSecureWindow(false)
@@ -309,7 +317,7 @@ class Phase11CreditsGpaUiTest {
             click("Marks")
             click(app.getString(R.string.phase11_card_title))
             awaitLabel("4 cr")
-            awaitLabelContaining("SEE 41 / 50")
+            awaitLabel("Score 41/50 in SEE for an O")
 
             // 5. Verify account isolation when switching to a different USN.
             runner.runOnMainSync { activity.finish() }

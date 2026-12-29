@@ -45,18 +45,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 
 internal val Context.prodDashboardPreferences: DataStore<Preferences> by preferencesDataStore("dashboard")
 private val activeProfile = stringPreferencesKey("active_profile")
-private val theme = stringPreferencesKey("theme")
 private val tourAccount = stringPreferencesKey("pending_tour_account")
 private val tourProfile = stringPreferencesKey("pending_tour_profile")
 private val onboardingDismissedKey = booleanPreferencesKey("onboarding_dismissed")
-
-private const val APPEARANCE_CACHE_PREFS = "dashboard_appearance"
-private const val APPEARANCE_CACHE_KEY = "theme"
 
 enum class Appearance(val label: String) { SYSTEM("System"), LIGHT("Light"), DARK("Dark") }
 
@@ -70,19 +64,6 @@ internal fun resolveDarkTheme(appearance: Appearance, systemDark: Boolean): Bool
     Appearance.SYSTEM -> systemDark
     Appearance.LIGHT -> false
     Appearance.DARK -> true
-}
-
-internal fun readPersistedAppearanceCache(context: Context): Appearance? =
-    parseCachedAppearance(
-        context.getSharedPreferences(APPEARANCE_CACHE_PREFS, Context.MODE_PRIVATE)
-            .getString(APPEARANCE_CACHE_KEY, null),
-    )
-
-internal fun writePersistedAppearanceCache(context: Context, appearance: Appearance) {
-    context.getSharedPreferences(APPEARANCE_CACHE_PREFS, Context.MODE_PRIVATE)
-        .edit()
-        .putString(APPEARANCE_CACHE_KEY, appearance.name)
-        .apply()
 }
 
 // Intentionally not a data class; credentials must never appear in toString().
@@ -118,12 +99,23 @@ private data class AccountLoadState(
     val loadError: Boolean = false,
 )
 
+private data class NotificationUiPrefs(
+    val status: SystemNotificationStatus,
+    val deniedHint: Boolean,
+)
+
+private data class ThemeSelectionState(
+    val appearance: Appearance,
+    val accent: AccentColor,
+)
+
 private data class CombinedPrefState(
     val prefValues: Preferences,
     val accountState: AccountLoadState,
     val notificationStatus: SystemNotificationStatus,
     val deniedHint: Boolean,
     val appearance: Appearance,
+    val accent: AccentColor,
 )
 
 data class PlannerReminderUiState(
@@ -152,6 +144,7 @@ data class DashboardState(
     val plans: List<PlanItem> = emptyList(),
     val portalSyncStatus: PortalSyncStatus? = null,
     val appearance: Appearance = Appearance.SYSTEM,
+    val accent: AccentColor = AccentColor.DEFAULT,
     val lastSyncAt: Long? = null,
     val loaded: Boolean = false,
     val loadError: Boolean = false,
@@ -362,33 +355,23 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     private val _accountState = MutableStateFlow(AccountLoadState())
     private val _systemNotificationStatus = MutableStateFlow(checkSystemNotificationStatus(application))
     private val _reminderDeniedHint = MutableStateFlow(false)
-    private val appearanceWriteCount = AtomicLong(0)
-    private val pendingAppearanceWrites = AtomicInteger(0)
-    private val initialAppearance = PortalSyncEnvironment.cachedAppearance(application)
-    private val _appearance = MutableStateFlow(initialAppearance ?: Appearance.SYSTEM)
-    val appearance: StateFlow<Appearance> = _appearance.asStateFlow()
+    private val themePreferences = ThemePreferenceController(
+        dataStore = store,
+        cache = PortalSyncEnvironment.themeCache(application),
+        tracker = PortalSyncEnvironment.themeWriteTracker(),
+    )
+    val appearance: StateFlow<Appearance> = themePreferences.appearance
+    val accent: StateFlow<AccentColor> = themePreferences.accent
     @Volatile private var enableRemindersOnSettingsReturn = false
 
     init {
         dev.msritian.history.AcademicChangeManager.attachContext(application)
         reloadAccount()
         viewModelScope.launch {
-            var isFirstEmission = true
-            prefs
-                .map { parseAppearance(it[theme]) }
-                .distinctUntilChanged()
-                .collect { persisted ->
-                    val shouldApply = if (isFirstEmission) {
-                        isFirstEmission = false
-                        appearanceWriteCount.get() == 0L
-                    } else {
-                        pendingAppearanceWrites.get() == 0
-                    }
-                    if (shouldApply) {
-                        PortalSyncEnvironment.cacheAppearance(getApplication(), persisted)
-                        _appearance.value = persisted
-                    }
-                }
+            themePreferences.observeAppearance().collect { }
+        }
+        viewModelScope.launch {
+            themePreferences.observeAccent().collect { }
         }
     }
 
@@ -418,13 +401,19 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         combine(
             prefs,
             _accountState,
-            _systemNotificationStatus,
-            _reminderDeniedHint,
-            _appearance,
-        ) { prefValues, accountState, notificationStatus, deniedHint, currentAppearance ->
-            CombinedPrefState(prefValues, accountState, notificationStatus, deniedHint, currentAppearance)
+            combine(_systemNotificationStatus, _reminderDeniedHint, ::NotificationUiPrefs),
+            combine(appearance, accent, ::ThemeSelectionState),
+        ) { prefValues, accountState, notifications, themeSelection ->
+            CombinedPrefState(
+                prefValues = prefValues,
+                accountState = accountState,
+                notificationStatus = notifications.status,
+                deniedHint = notifications.deniedHint,
+                appearance = themeSelection.appearance,
+                accent = themeSelection.accent,
+            )
         },
-    ) { data, (prefValues, accountState, notificationStatus, deniedHint, currentAppearance) ->
+    ) { data, (prefValues, accountState, notificationStatus, deniedHint, currentAppearance, currentAccent) ->
         val account = accountState.summary
         val accountId = account?.id
         val scopedProfiles = if (accountId == null) {
@@ -466,6 +455,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             plans = if (scopedActive != null) data.plans else emptyList(),
             portalSyncStatus = if (scopedActive != null) data.portalSyncStatus else null,
             appearance = appearance,
+            accent = currentAccent,
             lastSyncAt = effectiveLastSyncAt(accountId, recordedSync, scopedCourses),
             loaded = true,
             account = account,
@@ -476,11 +466,11 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             plannerReminders = reminderState,
         )
     }.catch {
-        emit(DashboardState(appearance = _appearance.value, loadError = true, accountLoaded = true))
+        emit(DashboardState(appearance = appearance.value, accent = accent.value, loadError = true, accountLoaded = true))
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
-        DashboardState(appearance = initialAppearance ?: Appearance.SYSTEM),
+        DashboardState(appearance = appearance.value, accent = accent.value),
     )
 
     val semesterHistory: StateFlow<List<SemesterHistorySummary>> = observeAccountSemesterHistory(
@@ -895,15 +885,21 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun chooseAppearance(value: Appearance) {
-        appearanceWriteCount.incrementAndGet()
-        pendingAppearanceWrites.incrementAndGet()
-        _appearance.value = value
-        PortalSyncEnvironment.cacheAppearance(getApplication(), value)
-        write(saving = null) {
-            try {
-                store.edit { it[theme] = value.name }
-            } finally {
-                pendingAppearanceWrites.decrementAndGet()
+        val token = themePreferences.beginAppearanceSelection(value)
+        write(saving = null, clearPreviousError = false) {
+            // Finish an accepted user selection even if Activity teardown clears the ViewModel.
+            withContext(NonCancellable) {
+                themePreferences.persistAppearanceSelection(value, token)
+            }
+        }
+    }
+
+    fun chooseAccent(value: AccentColor) {
+        val token = themePreferences.beginAccentSelection(value)
+        write(saving = null, clearPreviousError = false) {
+            // Finish an accepted user selection even if Activity teardown clears the ViewModel.
+            withContext(NonCancellable) {
+                themePreferences.persistAccentSelection(value, token)
             }
         }
     }
@@ -1077,10 +1073,11 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     private fun write(
         done: () -> Unit = {},
         saving: MutableStateFlow<Boolean>? = _busy,
+        clearPreviousError: Boolean = true,
         action: suspend () -> Unit,
     ) {
         if (saving != null && !saving.compareAndSet(expect = false, update = true)) return
-        clearError()
+        if (clearPreviousError) clearError()
         viewModelScope.launch {
             try {
                 action()

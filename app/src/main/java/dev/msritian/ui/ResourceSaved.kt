@@ -13,6 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -103,7 +106,12 @@ private data class SavedResource(val source: ResourceFile) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FavouritesDestination(ui: SavedResourcesUi, dockClearance: Dp, onBack: () -> Unit) {
+internal fun FavouritesDestination(
+    ui: SavedResourcesUi,
+    dockClearance: Dp,
+    onBack: () -> Unit,
+    emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
+) {
     val app = LocalContext.current
     val store = remember(app) { PapersStore(app.filesDir) }
     val library = rememberResourceLibrary()
@@ -187,16 +195,22 @@ internal fun FavouritesDestination(ui: SavedResourcesUi, dockClearance: Dp, onBa
         }
     }
     val noticeClearance = if (removals.pending.isNotEmpty() && !removals.retrying) 64.dp else 0.dp
+    val showEmptyState = keys.isEmpty() && bookmarks.isEmpty() && imports != null && !importBusy && !readingFailed
+    var addButtonBounds by remember { mutableStateOf<Rect?>(null) }
 
-    ResourceTopBar(if (selecting) "${ui.selected.size} selected" else "Favourites", onBack) {
-        if (!selecting) IconButton(onClick = {
-            runCatching { picker.launch(arrayOf("application/pdf")) }
-                .onFailure { error = "Couldn’t open the file picker." }
-        }, enabled = !importBusy) {
-            Icon(painterResource(R.drawable.ic_plan_add), "Import PDF",
-                Modifier.size(26.dp), tint = MsritianTheme.colors.action)
+    ResourceTopBar(if (selecting) "${ui.selected.size} selected" else "Favourites", onBack,
+        parent = AcademicsSection.RESOURCES.label) {
+        if (!selecting) {
+            IconButton(onClick = {
+                runCatching { picker.launch(arrayOf("application/pdf")) }
+                    .onFailure { error = "Couldn’t open the file picker." }
+            }, modifier = Modifier.onGloballyPositioned { addButtonBounds = it.boundsInRoot() }, enabled = !importBusy) {
+                Icon(painterResource(R.drawable.ic_plan_add), "Import PDF",
+                    Modifier.size(26.dp), tint = MsritianTheme.colors.accentText)
+            }
         }
     }
+    if (showEmptyState) BelowAddHint("import a PDF", addButtonBounds)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = resourceListPadding(dockClearance + noticeClearance)) {
         if (importBusy) item {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -205,9 +219,19 @@ internal fun FavouritesDestination(ui: SavedResourcesUi, dockClearance: Dp, onBa
         (error ?: ui.error)?.let { message -> item { ResourceStatus(message) } }
         if (removals.retrying) item { ResourceStatus("Couldn’t finish the removal. Retrying…") }
         if (readingFailed) item { ResourceStatus("Couldn’t read the saved PDFs.") { revision++ } }
-        if (keys.isEmpty() && bookmarks.isEmpty()) item {
-            if (imports == null && !readingFailed) ResourceStatus("Loading saved files…")
-            else if (!importBusy && !readingFailed) ResourceStatus("Star a file, bookmark a page, or import a PDF.")
+        if (keys.isEmpty() && bookmarks.isEmpty() && imports == null && !readingFailed) item {
+            ResourceStatus("Loading saved files…")
+        }
+        if (showEmptyState) item(key = "favourites-empty") {
+            EmptyStateGroup(
+                resource = R.drawable.empty_favourites_folder,
+                title = "No favourites yet",
+                subtitle = "Star a file, bookmark a page, or import a PDF.",
+                motionKey = "favourites",
+                bottomClearance = dockClearance + noticeClearance,
+                motion = emptyMotion,
+                testTag = "resources_empty_favourites",
+            )
         }
         item { opener.Feedback() }
         if (!selecting && bookmarks.isNotEmpty()) {
@@ -262,7 +286,11 @@ internal fun FavouritesDestination(ui: SavedResourcesUi, dockClearance: Dp, onBa
                     val fill = if (checked) androidx.compose.ui.graphics.lerp(MsritianTheme.colors.surface,
                         MsritianTheme.colors.accentContainer, .45f) else MsritianTheme.colors.surface
                     ResourceGroupItem(index, entries.lastIndex, fill) {
-                        ResourceRow(source.title, source.subtitle, progress = opener.busyKey == source.key,
+                        val subtitle = if (source.opensInDrive(app)) {
+                            listOf("${source.archiveFormat?.label ?: "Google Drive"} ↗", source.subtitle)
+                                .filter(String::isNotBlank).joinToString(" · ")
+                        } else source.subtitle
+                        ResourceRow(source.title, subtitle, progress = opener.busyKey == source.key,
                             modifier = Modifier.testTag("saved_pdf_${source.key}").semantics {
                                 if (selecting) selected = checked
                                 else customActions = listOf(

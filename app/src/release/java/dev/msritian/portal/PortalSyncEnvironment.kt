@@ -3,22 +3,29 @@ package dev.msritian.portal
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import dev.msritian.ui.AccentColor
 import dev.msritian.ui.Appearance
+import dev.msritian.ui.SharedPreferencesThemeCache
+import dev.msritian.ui.SyncThemeCache
+import dev.msritian.ui.ThemeWriteTracker
 import dev.msritian.ui.prodDashboardPreferences
-import dev.msritian.ui.readPersistedAppearanceCache
-import dev.msritian.ui.writePersistedAppearanceCache
 import java.time.Clock
 import java.time.LocalDate
 
 internal object PortalSyncEnvironment {
+    private val prodThemeTracker = ThemeWriteTracker()
+
     fun databaseName(): String = "academic.db"
 
     fun preferences(context: Context): DataStore<Preferences> = context.prodDashboardPreferences
 
-    fun cachedAppearance(context: Context): Appearance? = readPersistedAppearanceCache(context)
+    fun themeCache(context: Context): SyncThemeCache = SharedPreferencesThemeCache(context)
 
-    fun cacheAppearance(context: Context, appearance: Appearance) =
-        writePersistedAppearanceCache(context, appearance)
+    fun themeWriteTracker(): ThemeWriteTracker = prodThemeTracker
+
+    fun cachedAppearance(context: Context): Appearance? = themeCache(context).readAppearance()?.value
+
+    fun cachedAccent(context: Context): AccentColor? = themeCache(context).readAccent()?.value
 
     fun createSessionTarget(): PortalBridgePolicy.SessionTarget = PortalBridgePolicy.LivePortalTarget
 

@@ -2,6 +2,8 @@
 
 ## Open work
 
+- Accent colours have targeted API 37 coverage. Check the Android 11 fallback, spoken TalkBack, physical haptics and reboot persistence when the corresponding environments are available.
+
 - Check widget sizing across launcher layouts and compare grade estimates against the applicable grading scheme.
 - Before planning an iPhone client, verify WebKit compatibility and compare parser output with synthetic records. iOS remains untested.
 

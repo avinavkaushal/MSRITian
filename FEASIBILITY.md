@@ -1,5 +1,131 @@
 # Portal feasibility and decision log
 
+### Accent colours · Final remediation
+
+Phase 6 reported a cache miss after force-stop despite a successful DataStore edit. The original temporary harness was removed, so its precise cause is unconfirmed. Completed selections now wait for outstanding cache writes on the IO dispatcher outside the field lock. The immediate in-memory selection is unchanged. Three isolated process-restart checks on API 37 restored both values and their matching write IDs before collection. Abrupt termination before a save finishes can still interrupt it.
+
+Dark GPA cards use an opaque base and softer highlights to avoid a shadow seam. Onboarding uses the theme focus ring. Unselected swatches receive an edge only when their contrast against the card is below 3:1. Theme edits preserve unrelated validation messages.
+
+### Dashboard UI polish
+
+Share the labelled Back button across dashboard detail pages. The Planner Archive uses the same button for Cancel, with Select all in the header and a counted delete confirmation. A published CIE keeps the component list visible and opens its estimator on demand. The expanded estimator pairs assessments and calculator slots by component key, preserving read-only marks, source maxima and class averages.
+
+Compare attendance against the rounding precision of the displayed portal percentage for the detail note. Keep forecasting eligibility and the attendance target logic in the domain layer. The scrolling chart counts attendance below the course target and Marks below the existing default CIE target (40/50 on the normalized chart). The grade predictor shows the highest grade attainable at the 17.5 SEE pass minimum in the combined chip.
+
+### Accent colours · Settings and app integration
+
+Settings uses a radio group under Appearance. The active name stacks at large text sizes so longer names do not shift the swatches. Inline links and icons use accentText. Filled selections use accent and onAccent. Attendance rings use fixed success, warning and error roles so a red accent cannot make a successful attendance result look like a warning. The reader inherits the chosen preset while keeping its light surface. Portal and session-check windows resolve the preset on creation. Widgets, notifications, launcher, splash, exported documents and semantic status colours remain independent. Planner and Resources vectors map their blue source stroke at draw time.
+
+### Accent preferences · Phase 2.2
+
+Synthetic JVM tests reproduced a missed update when DataStore published before edit returned and a pending selection that failed to reach DataStore on reopen. Controllers now share one current selection per field and store. A matching write ID is accepted during persistence. Older snapshots cannot replace a local selection. Retry transient write failures three times, then retain the pending cache for recovery when observation starts again. A sudden process kill before either store reaches disk can still lose the last change. No palette changes.
+
+### Question papers · POSTFIX-001
+
+The external audit found four synthetic cases where an abbreviated enrollment omitted a number before an academic descriptor. Treat a standalone Roman or decimal part immediately before Lab, Laboratory, Theory, Practical or Project like a final part. Preserve it in initials and disable prefix inference for those subjects. Keep ordinary unnumbered prefixes and branch browsing available.
+
+**Release emulator evidence.** The v1.0.41 offline check passed both Android archive-cache cases and the synthetic Resources flow, including local favourites. The live catalogue, Drive handoff and independent relevance audit remain open.
+
+### Question papers · Final audit phase 3
+
+Saved catalogue replay after the two final fixes reproduced the earlier parser output and 154-row coverage matrix byte for byte. Targeted and exhaustive matching agreed under the same rules. This checks routing consistency only. Android publication ordering and live source drift still require independent verification.
+
+### Question papers · Final audit phase 2 (FINAL-OBS-002)
+
+Publish the atomic listing and verify its device and inode against the written file before refreshing favourites. Keep both steps ordered under the archive mutex. Metadata exceptions cannot roll back a committed listing. Cancellation propagates. A future successful listing write retries format reconciliation. The two stores remain separate.
+
+### Question papers · Final audit phase 1 (FINAL-OBS-001)
+
+The final audit reported that a shortened enrollment title could match a numbered prior subject. A synthetic regression reproduced it. Disable prefix matching for trailing Roman (I, V, X) or decimal part numbers and preserve the entire part in initials. Keep exact titles, existing blank-title handling, reviewed aliases and branch browsing unchanged.
+
+### Question papers · Re-audit remediation phase 5
+
+**Decision.** Route reviewed prior files by successor code too. For direct matches, a branch label alone cannot settle conflicting titles. Check reviewed printed codes against enrollment titles. Accept three exact B.E. listing variants only with the corresponding curriculum title and term (CSE semester 3 CS32 and CSAEC39, semester 5 AL58). Leave unresolved historical code changes available for archive browsing. No general truncation rule or title-only migration.
+
+**Evidence limits.** The original 58 flags include 56 files. None had a matching entry in the saved header review. These three title variants are catalogue inferences pending independent document checks. In particular the AL58 listing from Chemical Engineering now contributes one match each to 15 required-course selections. Review any printed branch restriction before release. The expanded external reaudit was unavailable for this replay.
+
+### Question papers · Re-audit remediation phase 4
+
+**Decision.** Keep per-route atomic JSON files. Stream reads and writes one record at a time, keeping the previous array schema and pre-programme cache fallback. Three workers and a bounded result channel constrain outstanding listing data. Publish the first usable result promptly, coalesce bursts over 100 ms and always publish final state in route order. Reuse normalized titles within a matching pass, reuse compiled patterns and group corrections by route. Prepare groups, filters and search results on the default dispatcher. Do not store a student-specific search index. Discovery continues to persist only public data.
+
+**Tradeoffs.** Individual HTML responses remain byte bounded and decoded into strings. The selected rows are still in memory. Reduced host allocations do not establish Android heap use. No database migration or new Android dependency was introduced.
+
+### Question papers · Re-audit remediation phase 3
+
+**Decision.** Read public markup with a Kotlin scanner that ignores scripts and comments, recognizes class tokens and reordered attributes, and extracts only expected catalogue fields. Require complete course groups, advertised counts, supported programme metadata and unique validated Drive IDs before replacing cached listings. Incomplete directory evidence cannot retire routes. Limit decompressed response bodies to 8,000,000 bytes with strict UTF-8 decoding. Show distinct oversized and incomplete listing messages. Apply reviewed programme corrections to new IDs only for specific page, term, title and code combinations. Refresh saved format metadata from accepted listings while retaining page data and favourites.
+
+### Question papers · Re-audit remediation phase 2
+
+**Decision.** Run optional directory maintenance in the Question Papers screen job after known listings load, regardless of scope. No persistent background service. Public codes and programme labels learned from a listing can guide later routing. Enrollment comparison stays local. Discovery works within the existing programme, department slug and year 1–5/other rules. Curriculum equivalences still require review.
+
+**Scheduling.** Check totals daily, inspect changed departments and reconcile year links weekly even with equal totals. Manual refresh forces directory reconciliation and bypasses cooldowns. Persist pending names, target counts and attempt order across screen visits. Process at most eight department pages and eight additional requested-year listings per pass. Rotate older attempts ahead of recent failures. Failed directory, department and optional listing checks back off for 5 minutes, 15 minutes, 1 hour, 6 hours and then 24 hours. Normal known listings retain their own cache and refresh policy. The directory has no 128-entry truncation. The existing response-size boundary remains.
+
+**Removal policy.** Retire a route only after two complete absence observations at least a day apart. For year pages require the year counts to sum to the directory count. Preserve cached listing files, downloaded documents and favourites. Reappearing links can reactivate routes. Changes to published counts, detection on a later visit and the per-pass bound mean additions and removals are eventually reflected, not guaranteed on the first opening.
+
+### Question papers · Re-audit remediation phase 1
+
+**Reported evidence.** Gemini reported NEW-001–005 and an online-only failure in the synthetic offline Resources test. The audit identified the missing programme on the fixture as the reason the app refreshed it.
+
+**Decision.** Treat optional directory I/O failures separately from listing errors. Keep successful content usable, offer discovery retry when there is no content, and preserve genuine listing errors. Validate stored route identifiers and preference types, mark discovery schema 1, and discard invalid entries. A corrupt year index invalidates learned department counts for rechecking while retaining valid routes and the listing cache. Allow exam labels to wrap, and use each group's actual terms for year-wide code display. Require compatible enrollment titles for reviewed prior recommendations, including shared headers. Accept blank titles, normalized matches, shortened prefixes, initials and the reviewed calculus and physics aliases. A conflicting title can still appear in broader curriculum browsing. Discovery scheduling remains unchanged.
+
+### Question papers · Post-audit changes · 28 December 2026
+
+**External evidence.** Antigravity reported four high, eight medium and five low findings. Its 58 uncertain comparisons involved 56 files, including old groups in which the same code identifies different subjects. The audit sampled headers for the mathematics groups. The individual M.Tech classifications rely on that group evidence. No blanket historical equivalence was inferred.
+
+**Catalogue and relevance.** Keep the current MCA programme at two years. All papers offers Historical year 3 separately. Correct 17 mathematics entries to M.Tech and AR408 to B.Arch by file ID. Include Architecture supporting listings and keep standalone science and humanities departments on their own listings in Branch papers. Add reviewed common and named prior links, repair AL58 and UHV38 titles, and retain the curriculum science cycle when partial enrollment lacks a science code. Required codes can route across departments. Mixed old-code groups still require positive evidence.
+
+**Fetching.** Use the bundled catalogue as the baseline. All papers checks the website directory after loading known pages, normally once per 24 hours or on refresh. Inspect up to eight changed or new departments per pass. Persist public year links and listing codes locally. A discovered route can inform subsequent searches after the listing has been fetched. Keep course matching local. Limit concurrent listing reads to three, disconnect cancelled sockets off the UI thread, and reject missing or inconsistent listing counts before caching. A reshuffle with unchanged department totals may escape discovery. Website markup, new programmes and curriculum relationships still need review.
+
+**Interface.** Use the existing header refresh glyph, a scope menu and extra filter row on small or enlarged layouts, wrapping examination labels, and a shared Drive decision for legacy favourites. Prefer enrolled and curriculum codes on subject cards. No device observations were made during remediation.
+
+### Seven UI changes · 28 December 2026
+
+**Source review and decision.** Credits opens from Marks. Reuse the Settings header with Marks as parent. Keep Profile’s dock behind Settings and share the pill position and stretch with the Scaffold dock. Calculate PDF zoom frames from a single anchor and hold raster resolution until completion or interruption. Choose batch defaults before merging the saved preference. Keep Planner time as minutes since midnight, with 9 AM as the initial picker value for an untimed item. Keep the timetable’s separate 1440 option.
+
+**Portal boundary.** Account changes can be detected after the semester write. Only explicitly recognized pre-save failures receive the unchanged-records pill. Existing failure callbacks, diagnostic data and capture policy remain in place. Gemini’s API 37 follow-up exposed unconditional recovery text that bypassed this distinction. Removed that claim from recovery messages, including generic save failures. The pill alone carries the reassurance. No save or recovery logic changed.
+
+**Device observation.** On the offline API 37 Pixel_6, Monday was already selected with Orientation and the imported classes visible. The redundant accessibility click timed out. The timetable test passed after selecting Monday only when it differs from today and checking the editor’s default course by name.
+
+### Question papers · Phase 4 browsing and formats · 28 December 2026
+
+**Decision.** Keep the existing website as the only catalogue. Default to My subjects when the active profile has courses for the selected branch and semester. Changing to another term or both terms switches personal results to Branch papers. Branch browsing puts recommended groups first and includes the primary archive, so a visible paper need not be a confirmed course match. All papers widens to the programme and study year. B.E. also offers the website’s unclassified listings across years.
+
+**File handling.** The listing filename determines the action. Only PDF files use the native reader and offline download path. Other formats open the website’s file ID through a Google Drive HTTPS link. Favourites retain the format. Legacy favourites without format, local file or page history use Drive to avoid attempting to render unknown files. Extensions cannot verify file content or access permissions.
+
+### Question papers · Phase 3 relevance · 28 December 2026
+
+**Source evidence.** Department headings can combine earlier codes and old-scheme variants. The same code can describe different subjects. The first-year teaching tables describe the 2026 intake. The reviewed 2025-scheme exam headers sometimes name a different set of branches. Keep each paper's printed branch restrictions.
+
+**Decision.** Use Room enrollment only for the active profile and matching branch and semester. Keep normalization, cycle detection, course-code routing and ranking local. Prioritize direct course matches over individually reviewed prior papers for the same subject. Never infer course equivalence by stripping the year. Require enrollment for choices and open electives. Rebuild the offline rules with `python3 tools/archive_curriculum.py <reviewed-export-directory>` from the Phase 1 Curriculum, Headers and First-year CSVs. The rules include 1,471 course rows, 34 cycle records, 33 reviewed prior-paper links and 12 explicit multi-code headers. No tentative semester, disputed heading or year-only row supplies a default recommendation.
+
+**Fallback.** Without reliable enrollment, use applicable curriculum subjects. If no match is available, distinguish the primary semester archive from recommendations. Search and the existing all-semesters filter can still reach other fetched papers. Scope controls and document UI remain in Phase 4.
+
+### Question papers · Phase 2 fetching · 28 December 2026
+
+**Public source evidence.** The Phase 1 website snapshot has 90 populated department/year pages. A departmental first-year URL is distinct from the shared `fy` listing. Some short listings use an already-open course element. A published group can include several codes or semesters. The 62 reviewed 2026 first-year paper headers provide per-file corrections, including two files belonging only to other programmes. No independent Drive crawl is needed for fetching.
+
+**Decision.** Keep the website as the listing source. Cache raw pages as separate lists of paper metadata for 24 hours and apply corrections on read, including offline. The public index is generated with `python3 tools/archive_index.py <reviewed-export-directory>` from the Phase 1 Catalogue, Headers and Code-routing CSVs. Refresh that asset after reviewing new routes or correcting headers. Existing pages can supply new papers immediately on refresh. Old caches without programme metadata are provisional on the original primary page until a successful refresh.
+
+**Scope.** The current screen consumes a branch/year plan and filters semesters locally. Explicit course-code routing, whole-year browsing and unclassified pages are engine options. Do not treat a fetched listing as proof of enrollment, equivalence or applicability. Ranking, enrollment integration, scope controls and document handling remain separate phases.
+
+### First-year question papers · 28 December 2026
+
+**Live source and host JVM check.** Keep the shared [first-year archive](https://msrit-question-papers.vercel.app/?dept=fy&year=1) for supported branches. The debug parser reproduced 49 groups and all 160 Drive links in order. The listing assigns 50 papers to semester 1 alone, 13 to semester 2 alone and 97 to both. The app's download helper returned PDF headers for entries 1, 80 and 160. This check did not exercise Android rendering or validate every PDF.
+
+### Shared DatePicker · 28 December 2026
+
+**Prior emulator evidence.** The v1.0.40 light and dark captures show weekdays touching the first week at 1.6× font. The wrapper imposed 440 dp and disabled input mode.
+
+**Reported emulator evidence.** Antigravity's prior Pixel 6 API 37 run (captures/datepicker-regression/REPORT.md) found zero height change across four-, five- and six-week months after removing the fixed height. The stock input saved invalid dates as month-end dates. At 320 dp the dialog touched both screen edges.
+
+**Reported follow-up.** Antigravity's strict run (captures/datepicker-strict/REPORT.md) confirmed invalid input rejection and equal month heights. Gboard obscured controls on both short configurations. Scaling the entire calendar reduced compact targets to about 39 dp and left little space inside year pills.
+
+**Implementation decision.** Retain Material date state, UTC conversion, strict parsing and the same selectable dates. Render 42 Monday-first cells with fixed weekday labels and six 48 dp rows, using a two-column year list on narrow or large-font layouts. At 320 dp, 12 dp margins leave about 42 dp per day horizontally. Use dialog-specific colours, editable date separators and explicit system bar and IME insets. Allow the whole editor to scroll when the visible area is under 150 dp. Antigravity's adaptive run confirmed equal heights across all eight configurations (captures/datepicker-adaptive/REPORT.md).
+
+**Final interaction follow-up.** The adaptive report found missed taps in the outer margins, one inconclusive Done result with the keyboard still visible, and an unselected Android flag on the visually selected date. The local Compose UI 1.12.1 accessibility delegate maps selection to Android checked state for non-tab roles. The probe did not record that flag. Use selectable cells with a single label, explicitly hide the keyboard and clear focus on Done, and position the dismissal layer outside the padded content.
+
+**Decision · Closed 28 December 2026.** Retain the current calendar and interaction design. Antigravity’s [final offline emulator report](captures/datepicker-final/REPORT.md) confirmed 24/24 Done actions, one live TalkBack focus stop per date or year, correct outside-tap dismissal and zero month-to-month height change in all eight configurations. Planner, Smart Timetable and onboarding passed. No further DatePicker changes are planned. See [testing scope and limitations](TESTING.md#datepicker-final-verification).
+
 ### Planner empty states · 28 December 2026
 
 **Participant direction.** Use the supplied clipboard, chai and archive art. Keep the guide in the first To-do row and align the art and title across all three views.

@@ -123,7 +123,7 @@ object MsritianButtonDefaults {
     @Composable
     fun secondaryAccentColors(
         containerColor: Color = MsritianTheme.colors.surface,
-        contentColor: Color = MsritianTheme.colors.action,
+        contentColor: Color = MsritianTheme.colors.accentText,
         disabledContainerColor: Color = MsritianTheme.colors.controls,
         disabledContentColor: Color = MsritianTheme.colors.muted,
     ): ButtonColors = ButtonDefaults.outlinedButtonColors(
@@ -136,7 +136,7 @@ object MsritianButtonDefaults {
     @Composable
     fun tertiaryColors(
         containerColor: Color = Color.Transparent,
-        contentColor: Color = MsritianTheme.colors.action,
+        contentColor: Color = MsritianTheme.colors.accentText,
         disabledContainerColor: Color = Color.Transparent,
         disabledContentColor: Color = MsritianTheme.colors.muted,
     ): ButtonColors = ButtonDefaults.textButtonColors(
@@ -210,7 +210,7 @@ object MsritianInputDefaults {
         unfocusedBorderColor: Color = MsritianTheme.colors.input,
         disabledBorderColor: Color = MsritianTheme.colors.border,
         errorBorderColor: Color = MsritianTheme.colors.error,
-        focusedLabelColor: Color = MsritianTheme.colors.accent,
+        focusedLabelColor: Color = MsritianTheme.colors.accentText,
         unfocusedLabelColor: Color = MsritianTheme.colors.muted,
         disabledLabelColor: Color = MsritianTheme.colors.muted,
         errorLabelColor: Color = MsritianTheme.colors.error,
@@ -785,7 +785,7 @@ internal const val SegmentedSelectionMillis = 230
 @Composable
 fun <T> SegmentedControl(
     items: List<T>,
-    selected: T,
+    selected: T?,
     onSelect: (T) -> Unit,
     label: (T) -> String,
     modifier: Modifier = Modifier,
@@ -798,7 +798,7 @@ fun <T> SegmentedControl(
     val shapes = MsritianTheme.shapes
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
     val position by animateFloatAsState(
-        targetValue = items.indexOf(selected).toFloat(),
+        targetValue = items.indexOfFirst { it == selected }.toFloat(),
         animationSpec = if (animatorsEnabled) tween(SegmentedSelectionMillis) else snap(),
         label = "Selection position",
     )

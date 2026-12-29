@@ -105,9 +105,10 @@ internal fun SwipeablePlan(
                         launch { pop.animateTo(1f, spring(.55f, 300f)) }
                         delay(80)
                     }
-                    launch { slide.animateTo(1f, spring(.85f, 200f)) }
-                    delay(120)
-                    height.animateTo(0f, spring(.85f, 200f))
+                    val exitEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
+                    launch { slide.animateTo(1f, tween(220, easing = exitEase)) }
+                    delay(80)
+                    height.animateTo(0f, tween(180, easing = exitEase))
                 }
                 completion.flush(toggle)
                 if (animated) delay(450)

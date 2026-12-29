@@ -85,7 +85,7 @@ internal fun ArchiveRow(
                     onClick = transition.complete,
                     modifier = Modifier.size(48.dp).testTag("planner_archive_unarchive_${item.id}"),
                 ) {
-                    Icon(painterResource(R.drawable.ic_plan_unarchive), "Unarchive ${item.title}", tint = colors.accent)
+                    Icon(painterResource(R.drawable.ic_plan_unarchive), "Unarchive ${item.title}", tint = colors.accentText)
                 }
             }
         }
@@ -99,6 +99,7 @@ internal fun ArchiveBar(
     all: List<String>,
     busy: Boolean,
     tagPrefix: String = "planner_archive",
+    showSelectionAction: Boolean = true,
     confirm: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -122,12 +123,21 @@ internal fun ArchiveBar(
                 }
             }
         }
-        Pill("${tagPrefix}_select_all", if (full) "Clear" else "Select all",
-            colors.accentContainer, colors.onAccentContainer, !busy) {
-            selection.update(if (full) emptyList() else all)
+        if (showSelectionAction) {
+            Pill("${tagPrefix}_select_all", if (full) "Clear" else "Select all",
+                colors.accentContainer, colors.onAccentContainer, !busy) {
+                selection.update(if (full) emptyList() else all)
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
-        Pill("${tagPrefix}_delete", if (full) "Delete all" else "Delete ${selection.ids.size}",
-            colors.errorContainer, colors.onErrorContainer, !busy && selection.ids.isNotEmpty(), confirm)
+        val deleteLabel = when {
+            !showSelectionAction -> "Delete (${selection.ids.size})"
+            full -> "Delete all"
+            else -> "Delete ${selection.ids.size}"
+        }
+        Pill("${tagPrefix}_delete", deleteLabel, colors.errorContainer, colors.onErrorContainer,
+            !busy && selection.ids.isNotEmpty(), confirm)
     }
 }
 

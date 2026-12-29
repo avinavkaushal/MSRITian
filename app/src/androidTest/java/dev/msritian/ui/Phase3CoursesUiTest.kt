@@ -69,6 +69,7 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -103,6 +104,7 @@ import dev.msritian.resources.ResourceLibrary
 import dev.msritian.resources.Syllabus
 import dev.msritian.resources.remove
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -167,6 +169,7 @@ class Phase3CoursesUiTest {
                 }
             }
             val months = listOf(YearMonth.of(2027, 2), YearMonth.of(2027, 3), YearMonth.of(2027, 5))
+            val lateJumps = mutableListOf<String>()
             for (dark in listOf(false, true)) for ((index, month) in months.withIndex()) {
                 assertEquals(index + 4, monthGridWeeks(month).size)
                 for (date in listOf(month.atDay(1), month.atEndOfMonth())) {
@@ -183,14 +186,17 @@ class Phase3CoursesUiTest {
                     check(daySelected) { "The fixture week did not select $date" }
                     val weekTop = currentTop()
                     click("Month")
-                    awaitLabel("Previous month")
+                    val previous = bounds(awaitNode("Previous month arrow") { it.contentDescription?.toString() == "Previous month" })
+                    val next = bounds(awaitNode("Next month arrow") { it.contentDescription?.toString() == "Next month" })
+                    check(previous.right <= next.left && previous.centerY() == next.centerY())
                     runner.uiAutomation.waitForIdle(350, 5000)
                     SystemClock.sleep(1650)
                     val monthTop = currentTop()
                     check(monthTop > weekTop) { "Month view did not expand for $date" }
-                    val positions = mutableListOf(monthTop)
+                    val positions = mutableListOf(0L to monthTop)
+                    val startMs = SystemClock.uptimeMillis()
                     val listener = ViewTreeObserver.OnPreDrawListener {
-                        decor.post { timetableTop()?.let(positions::add) }
+                        timetableTop()?.let { positions.add((SystemClock.uptimeMillis() - startMs) to it) }
                         true
                     }
                     runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(listener) }
@@ -200,25 +206,90 @@ class Phase3CoursesUiTest {
                     } finally {
                         runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(listener) }
                     }
-                    assertEquals("Timetable final top for $dark $date", weekTop, currentTop(), 1f)
-                    val samples = positions.toList()
-                    check(samples.distinct().size >= 5 && samples.zipWithNext().none { (a, b) -> b > a + 1f }) {
-                        "Uneven or reversed calendar collapse for $dark $date: $samples"
-                    }
-                    val late = samples.dropWhile { it > weekTop + (monthTop - weekTop) * .13f }
-                    val maxTailStep = with(app.resources.displayMetrics) { 5f * density }
-                    check(late.isNotEmpty() && late.zipWithNext().all { (a, b) -> a - b <= maxTailStep }) {
-                        "Late calendar height jump for $dark $date: $late"
-                    }
+                    val samples = positions.map { it.second }
                     if (InstrumentationRegistry.getArguments().getString("frames") == "true") {
                         val directory = File(app.cacheDir, "resource-ui-frames").apply { mkdirs() }
                         File(directory, "calendar-${if (dark) "dark" else "light"}-$date.csv")
-                            .writeText("frame,timetable_top_px\n" + samples.mapIndexed { n, top -> "$n,$top" }.joinToString("\n"))
+                            .writeText("frame,uptime_ms,timetable_top_px\n" + positions.mapIndexed { n, (ms, top) -> "$n,$ms,$top" }.joinToString("\n"))
+                    }
+                    assertEquals("Timetable final top for $dark $date", weekTop, currentTop(), 1f)
+                    check(samples.distinct().size >= 5 && samples.zipWithNext().none { (a, b) -> b > a + 1f }) {
+                        "Uneven or reversed calendar collapse for $dark $date: $samples"
+                    }
+                    val latePairs = positions.dropWhile { it.second > weekTop + (monthTop - weekTop) * .13f }
+                    val maxTailStep = with(app.resources.displayMetrics) { 5f * density }
+                    val frameInterval = 1000f / (decor.display?.refreshRate ?: 60f)
+                    // When pre-draw skips a frame, compare displacement to the elapsed display frames.
+                    val tailHasJump = latePairs.zipWithNext().any { (a, b) ->
+                        val elapsedFrames = ((b.first - a.first) / frameInterval).coerceAtLeast(1f)
+                        a.second - b.second > maxTailStep * elapsedFrames + 1f
+                    }
+                    if (latePairs.isEmpty() || tailHasJump) {
+                        lateJumps += "Late calendar height jump for $dark $date: $latePairs"
                     }
                 }
             }
+            check(lateJumps.isEmpty()) { lateJumps.joinToString("\n") }
         } finally {
             runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun subjectChartShowsEndSummaryOnlyAfterScrollingOverflow() {
+        val db = "test-subject-chart-scroll.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline chart fixture") }
+        val activity = launch() as MainActivity
+        val courses = (1..14).map { index ->
+            Course("chart-$index", "fixture", "CHART$index", "Synthetic subject $index", CourseType.THEORY,
+                reportedPercent = if (index <= 2) 70.0 else 90.0,
+                finalCie = if (index <= 3) 30.0 else 45.0, maxCie = 50.0)
+        }
+        val amount = mutableStateOf(2)
+        val marks = mutableStateOf(false)
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    key(amount.value, marks.value) {
+                        DashboardTheme(dark = marks.value) {
+                            Column(Modifier.fillMaxSize().padding(16.dp)) {
+                                SubjectComparisonChart(courses.take(amount.value), marks.value)
+                            }
+                        }
+                    }
+                }
+            }
+            awaitLabel("Attendance by subject")
+            assertNoLabel("All subjects shown · 0 below target")
+            assertNoLabel("All subjects shown · 2 below target")
+            runner.runOnMainSync { amount.value = courses.size }
+            for (marksMode in listOf(false, true)) {
+                runner.runOnMainSync { marks.value = marksMode }
+                awaitLabel(if (marksMode) "Final CIE by subject" else "Attendance by subject")
+                assertNoLabel("All subjects shown · ${if (marksMode) 3 else 2} below target")
+                val plot = bounds(awaitNode("Scrollable subject plot") { it.isScrollable })
+                val inset = plot.width() / 10
+                val from = plot.right - inset
+                val to = plot.left + inset
+                val y = plot.centerY()
+                repeat(4) {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        runner.uiAutomation.executeShellCommand("input swipe $from $y $to $y 220")
+                    ).use { it.readBytes() }
+                    runner.uiAutomation.waitForIdle(350, 5000)
+                }
+                awaitLabel("All subjects shown · ${if (marksMode) 3 else 2} below target")
+            }
+        } finally {
+            lateinit var modelJob: kotlinx.coroutines.Job
+            runner.runOnMainSync {
+                modelJob = ViewModelProvider(activity)[DashboardModel::class.java].viewModelScope.coroutineContext.job
+                activity.finish()
+            }
+            runBlocking { withTimeout(5_000) { modelJob.join() } }
             runner.waitForIdleSync()
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase(db)
@@ -336,7 +407,7 @@ class Phase3CoursesUiTest {
         clickNode("desc:$prefix") { it.contentDescription?.toString()?.startsWith(prefix) == true }
     }
 
-    private fun setEditableField(index: Int, value: String) {
+    private fun setEditableField(index: Int, value: String, keepKeyboard: Boolean = false) {
         val deadline = SystemClock.elapsedRealtime() + 25_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
@@ -354,6 +425,10 @@ class Phase3CoursesUiTest {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
                 }
                 if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
+                    if (keepKeyboard) {
+                        awaitNode("typed time") { it.isEditable && it.text?.toString() == value }
+                        return
+                    }
                     runner.uiAutomation.waitForIdle(300, 5000)
                     if (runner.uiAutomation.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
                         runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
@@ -685,8 +760,8 @@ class Phase3CoursesUiTest {
             awaitLabel("18 / 20 classes")
             awaitLabelContaining("2 of 4 recovered")
             click("Can you recover missed attendance?")
-            assertNoLabel("Recover absences")
             awaitLabel("16 / 20 classes")
+            assertNoLabel("Recover absences")
 
             // Back returns to Courses list
             click(app.getString(R.string.course_detail_back))
@@ -713,6 +788,7 @@ class Phase3CoursesUiTest {
             assertNoLabel("Targets & simulations unavailable")
             assertNoLabel("75% & 85% benchmarks")
             awaitLabel("82.5%")
+            awaitLabel("Portal shows 82.5%, your class count gives 80%")
             assertNoLabel("Count estimate · 8/10 (80%) vs 82.5% portal")
             awaitLabelContaining("Attend the next 4 classes to reach 85% (est.)")
             click("Can you recover missed attendance?")
@@ -979,7 +1055,7 @@ class Phase3CoursesUiTest {
         val store = PortalAccountStore(app)
         val file = File(app.filesDir, "syllabus/EIE-2-2025.pdf")
         val archive = ArchivePaper("synthetic2026x", "Synthetic Circuits", "TEST301", listOf(3),
-            "Jan–Mar 2026", "SEE", "circuits.pdf")
+            "Jan–Mar 2026", "SEE", "circuits.pdf", programmes = setOf("B.E."))
         val paper = File(app.filesDir, "syllabus/${archive.key}.pdf")
         val outsideCopy = File.createTempFile("resource-original-", ".pdf", app.cacheDir)
         val imports = PapersStore(app.filesDir)
@@ -1045,7 +1121,7 @@ class Phase3CoursesUiTest {
                 awaitLabel("Page 1 / 2")
                 click("Back")
                 awaitLabel("Semesters 3 & 4")
-                click("Back")
+                click("Back to Resources")
                 awaitLabel("Change branch and semester")
                 click("Question papers")
                 awaitLabel("Synthetic Circuits")
@@ -1104,7 +1180,7 @@ class Phase3CoursesUiTest {
                     awaitLabel("Remove imported PDF?")
                     click("Remove")
                     awaitLabel("Undo")
-                    click("Back")
+                    click("Back to Resources")
                     runBlocking {
                         withTimeout(15_000L) {
                             dev.msritian.resources.SavedRemovals.get(app).state.first { savedImport.key in it.deletedImports }
@@ -1125,7 +1201,7 @@ class Phase3CoursesUiTest {
                 check(removeId.first.performAction(removeId.second))
                 click("Undo")
                 awaitLabel("Synthetic Circuits")
-                click("Back")
+                click("Back to Resources")
                 awaitLabel("Recent files")
                 ResourceLibrary(app).setFavourite(archive.key, false)
             }
@@ -1202,6 +1278,20 @@ class Phase3CoursesUiTest {
                 }
                 click("Marks calculator")
                 assertTrailingDone("Marks target calculator")
+                val prefs = app.getSharedPreferences("home_display", android.content.Context.MODE_PRIVATE)
+                val batchKey = "lab_batch_${profile.id}"
+                for (batch in listOf("1", "2", "3")) {
+                    click("Lab batch")
+                    awaitLabel("All batches")
+                    for (option in 1..3) awaitLabel("Batch $option")
+                    click("Batch $batch")
+                    runner.waitForIdleSync()
+                    check(prefs.getString(batchKey, null) == batch)
+                }
+                click("Lab batch")
+                click("All batches")
+                runner.waitForIdleSync()
+                check(!prefs.contains(batchKey))
                 click("Lab batch")
                 assertTrailingDone("Lab batch")
                 click("Settings")
@@ -1479,6 +1569,117 @@ class Phase3CoursesUiTest {
             file.delete()
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun accentPickerSelectsEveryColourAndKeepsAppearanceIndependent() {
+        val db = "test-accent-picker.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline settings fixture") }
+        val store = PortalAccountStore(app)
+        var activity: MainActivity? = null
+        try {
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+            val account = store.configure("UIFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-5", "MIRA EXAMPLE", 5, branch = "EI")
+            val course = Course(courseKey(profile.id, "SYN501"), profile.id, "SYN501",
+                "Synthetic Systems", CourseType.THEORY, present = 8, absent = 2, conducted = 10)
+            runBlocking {
+                DashboardModel.sharedRepository(app).savePortalBatch(
+                    AcademicBatch(profile, listOf(CourseSnapshot(course, emptyList()))), System.currentTimeMillis(),
+                )
+            }
+            val screen = launch() as MainActivity
+            activity = screen
+            val model = ViewModelProvider(screen)[DashboardModel::class.java]
+            click("Profile")
+            click("Settings")
+            runner.uiAutomation.waitForIdle(400, 5000)
+            awaitLabel("Accent Colour")
+            captureResourceFrame("accent-initial")
+            val target = (48 * screen.resources.displayMetrics.density).toInt()
+            @Suppress("DEPRECATION") // isChecked also covers Android 11–15.
+            fun selected(colour: AccentColor) {
+                runBlocking {
+                    withTimeout(5000) {
+                        model.state.first { it.accent == colour }
+                        while (true) {
+                            if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                            val label = findNodes { it.contentDescription?.toString() == colour.label }.firstOrNull()
+                            val radio = generateSequence(label) { it.parent }.firstOrNull { it.isCheckable || it.isSelected }
+                            if (radio != null && (radio.isChecked || radio.isSelected)) {
+                                check(bounds(radio).width() >= target && bounds(radio).height() >= target)
+                                break
+                            }
+                            kotlinx.coroutines.delay(50)
+                        }
+                    }
+                }
+                awaitNode("visible colour name") { it.text?.toString() == colour.label }
+                assertEquals(colour, model.accent.value)
+            }
+            // Optional paired screenshots using identical fixture data on successive builds.
+            if (InstrumentationRegistry.getArguments().getString("accentTour") == "true") {
+                click("Dark")
+                runBlocking { withTimeout(5000) { model.state.first { it.appearance == Appearance.DARK } } }
+                clickNode("Pink") { it.contentDescription?.toString() == "Pink" }
+                selected(AccentColor.PINK)
+                captureResourceFrame("tour-settings")
+                click("Back to Profile")
+                awaitLabel("Mira Example")
+                captureResourceFrame("tour-profile")
+                click("Home")
+                awaitLabelContaining(app.expectedHomeGreeting())
+                captureResourceFrame("tour-home")
+                click("Academics")
+                awaitLabel("Attendance by subject")
+                captureResourceFrame("tour-attendance")
+                click("Synthetic Systems")
+                awaitLabel("Back to courses")
+                captureResourceFrame("tour-course")
+                click("Back to courses")
+                click("Marks")
+                awaitLabel("Credits & GPA")
+                captureResourceFrame("tour-marks")
+                click("Resources")
+                awaitLabel("Question papers")
+                captureResourceFrame("tour-resources")
+                click("Planner")
+                awaitLabel("To-do")
+                captureResourceFrame("tour-planner")
+                return
+            }
+            selected(AccentColor.BLUE)
+            for (mode in listOf(Appearance.LIGHT, Appearance.DARK)) {
+                click(mode.label)
+                runBlocking { withTimeout(5000) { model.state.first { it.appearance == mode } } }
+                runner.uiAutomation.waitForIdle(400, 5000)
+                for (colour in AccentColor.entries.drop(1) + AccentColor.BLUE) {
+                    if (model.accent.value != colour) {
+                        clickNode(colour.label) { it.contentDescription?.toString() == colour.label }
+                        runBlocking { withTimeout(5000) { model.accent.first { it == colour } } }
+                    }
+                    selected(colour)
+                    assertEquals(mode, model.appearance.value)
+                    if (colour in listOf(AccentColor.BLUE, AccentColor.PINK, AccentColor.YELLOW, AccentColor.MONOCHROME)) {
+                        captureResourceFrame("accent-${mode.name}-${colour.storageKey}")
+                    }
+                }
+            }
+            clickNode("Monochrome") { it.contentDescription?.toString() == "Monochrome" }
+            selected(AccentColor.MONOCHROME)
+            click("System")
+            runBlocking { withTimeout(5000) { model.appearance.first { it == Appearance.SYSTEM } } }
+            click("Back to Profile")
+            click("Settings")
+            selected(AccentColor.MONOCHROME)
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            store.forget()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
             PortalSyncEnvironment.clearTestEnvironment()
         }
     }
@@ -2363,7 +2564,7 @@ class Phase3CoursesUiTest {
             click("Planner")
             awaitLabel("Your agenda is clear")
             swipe(true)
-            awaitLabel("No weekly classes yet.")
+            awaitLabel("Nothing scheduled this week")
             swipe(false)
             awaitLabel("Your agenda is clear")
             click("Archive")
@@ -2443,6 +2644,16 @@ class Phase3CoursesUiTest {
             click("Add To-do")
             awaitLabel("New item")
             selectPlannerTypeWithKeyboard()
+            click("Time")
+            awaitNode("initial hour") { it.contentDescription?.toString() == "Hours" && it.stateDescription?.toString() == "9" }
+            click("Hours")
+            setEditableField(0, "12", keepKeyboard = true)
+            click("AM or PM")
+            awaitNode("PM selected") { it.contentDescription?.toString() == "AM or PM" && it.stateDescription?.toString() == "PM" }
+            click("Minutes")
+            setEditableField(0, "59", keepKeyboard = true)
+            click("Set time")
+            awaitLabel("12:59 PM")
             click("Course")
             awaitLabel("GEN101")
             click("General Subject")
@@ -2456,6 +2667,13 @@ class Phase3CoursesUiTest {
             awaitLabel("To-do")
             click("Revision")
             awaitLabel("Edit item")
+            awaitLabel("12:59 PM")
+            click("Time")
+            awaitNode("saved minute") { it.contentDescription?.toString() == "Minutes" && it.stateDescription?.toString() == "59" }
+            click("Minutes")
+            setEditableField(0, "03", keepKeyboard = true)
+            click("Cancel")
+            awaitLabel("12:59 PM")
             setEditableField(0, "Final revision")
             click("Save")
             awaitLabel("Final revision")
@@ -2465,6 +2683,7 @@ class Phase3CoursesUiTest {
             activity = launch()
             click("Planner")
             awaitLabel("Final revision")
+            awaitLabelContaining("12:59 PM")
             clickByContentDescriptionPrefix("Complete Final revision")
             awaitLabel("Your agenda is clear")
             clickByContentDescriptionPrefix("Archive")
@@ -2495,34 +2714,44 @@ class Phase3CoursesUiTest {
             cancelBack(dispatcher)
             awaitLabel("1 selected")
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-            awaitLabel("Back")
+            awaitLabel("Back to Planner")
             val unselected = awaitNode("still in Archive") { it.text?.contains(tasks.first()) == true }
             check(generateSequence(unselected) { it.parent }.first { it.isLongClickable }
+                .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
+            awaitLabel("1 selected")
+            click("Cancel")
+            awaitLabel("Back to Planner")
+            val stillArchived = awaitNode("task after Cancel") { it.text?.contains(tasks.first()) == true }
+            check(generateSequence(stillArchived) { it.parent }.first { it.isLongClickable }
                 .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
             awaitLabel("1 selected")
             clickNode("another task") { it.text?.contains(tasks[1]) == true }
             awaitLabel("2 selected")
             click("Select all")
             awaitLabel("3 selected")
-            click("Delete all")
+            assertNoLabel("Clear")
+            click("Delete (3)")
             awaitLabel("Delete 3 completed to-dos?")
             click("Cancel")
             awaitLabel("3 selected")
             tasks.forEach { awaitLabelContaining(it) }
-            click("Delete all")
+            assertNoLabel("Clear")
+            click("Delete (3)")
             click("Delete")
             awaitLabel("No archived items")
-            click("Back")
+            click("Back to Planner")
             click("Week")
-            awaitLabel("No weekly classes yet.")
+            awaitLabel("Nothing scheduled this week")
             click("Add class")
             awaitLabelContaining("General Subject")
             checkSheetBack { awaitLabelContaining("General Subject") }
-            awaitLabel("No weekly classes yet.")
+            awaitLabel("Nothing scheduled this week")
             click("Add class")
             awaitLabelContaining("General Subject")
             click("Save class")
             awaitLabel("09:00 – 09:55")
+            awaitLabel("Previous week")
+            awaitLabel("Next week")
             click("General Subject")
             awaitLabel(app.getString(R.string.smart_override_sheet_title))
             checkSheetBack { awaitLabel(app.getString(R.string.smart_override_sheet_title)) }
@@ -2533,7 +2762,7 @@ class Phase3CoursesUiTest {
             click("Delete class")
             awaitLabel("Delete class?")
             click("Delete")
-            awaitLabel("No weekly classes yet.")
+            awaitLabel("Nothing scheduled this week")
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
@@ -2566,6 +2795,7 @@ class Phase3CoursesUiTest {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "Revision")
             }
             check(title.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args))
+            automation.waitForIdle(350, 5000)
             val type = bounds(awaitNode("Type row with active keyboard") { it.text?.toString() == "Type" })
             pressAt(type.exactCenterX(), type.exactCenterY())
             val deadline = SystemClock.elapsedRealtime() + 5000L
@@ -2584,6 +2814,7 @@ class Phase3CoursesUiTest {
             pressAt(option.exactCenterX(), option.exactCenterY())
             awaitLabel("Exam")
             check(keyboardVisible() && titleField().isFocused) { "Type selection changed keyboard or focus" }
+            automation.waitForIdle(350, 5000)
             val selectedType = bounds(awaitNode("Type row after selection") { it.text?.toString() == "Type" })
             assertEquals("Type row position with keyboard", type.top, selectedType.top)
             runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)

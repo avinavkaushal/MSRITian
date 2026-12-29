@@ -193,7 +193,7 @@ internal fun benchmarkRingColor(
 ): Color = when (band) {
     AttendanceBenchmarkBand.BELOW_75 -> colors.error
     AttendanceBenchmarkBand.BETWEEN_75_85 -> colors.warning
-    AttendanceBenchmarkBand.AT_OR_ABOVE_85 -> if (belowOfficialThreshold) colors.warning else colors.accent
+    AttendanceBenchmarkBand.AT_OR_ABOVE_85 -> if (belowOfficialThreshold) colors.warning else colors.success
 }
 
 @OptIn(ExperimentalLayoutApi::class)

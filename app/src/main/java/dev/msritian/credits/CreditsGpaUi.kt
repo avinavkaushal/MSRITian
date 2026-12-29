@@ -16,7 +16,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.msritian.ui.BackChevronGlyph
 import dev.msritian.ui.GroupedCard
-import dev.msritian.ui.Title
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,7 +68,10 @@ internal fun ProfileGpa(profileId: String?) {
         val overall = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa
         var revealed by remember(profileId) { mutableStateOf(false) }
         LifecycleResumeEffect(profileId) { onPauseOrDispose { revealed = false } }
-        GroupedCard(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        GroupedCard(
+            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Published records", Modifier.weight(1f), style = MsritianTheme.typography.headline)
                 TextButton(
@@ -77,7 +79,7 @@ internal fun ProfileGpa(profileId: String?) {
                     modifier = Modifier.semantics {
                         contentDescription = if (revealed) "Hide GPA records" else "Show GPA records"
                     },
-                    colors = ButtonDefaults.textButtonColors(contentColor = colors.action),
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.accentText),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                 ) {
                     Icon(painterResource(if (revealed) R.drawable.ic_hide_gpa else R.drawable.ic_show_gpa),
@@ -157,12 +159,10 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
         ForecastCourse(if (preview == null) row.effectiveCredits else 4.0, grade)
     }
     val result = forecast(predictions, carried, previous)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to marks" }) {
-            BackChevronGlyph(colors.accent, Modifier.size(20.dp))
-        }
-        Title(stringResource(R.string.phase11_card_title))
-    }
+    dev.msritian.ui.DetailPageHeader(
+        stringResource(R.string.academics_segment_marks), stringResource(R.string.phase11_card_title),
+        stringResource(R.string.gpa_back_marks), onBack,
+    )
     Surface(shape = MsritianTheme.shapes.card, color = colors.accentContainer, contentColor = colors.onAccentContainer) {
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
             Metric("Est. SGPA", result.sgpa, Modifier.weight(1f))
@@ -262,13 +262,16 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
     val type = MsritianTheme.typography
     val colors = MsritianTheme.colors
     val grade = requireNotNull(predictGrade(cie, see))
-    val summary = "${formatCreditValue(see)} / 50 · Total ${formatCreditValue(cie + see)} · ${grade.letter}"
+    val score = "${formatCreditValue(see)}/50"
+    val gradeArticle = if (grade in listOf(AbsoluteGrade.O, AbsoluteGrade.A_PLUS, AbsoluteGrade.A)) "an" else "a"
+    val summary = if (grade == AbsoluteGrade.F) "At $score in SEE, you would fail"
+    else "Score $score in SEE for $gradeArticle ${grade.letter}"
     val context = LocalContext.current.applicationContext
     val hint = stringResource(R.string.gpa_set_credits_hint)
     val toast = remember(context, hint) { android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_SHORT) }
     DisposableEffect(hasCredits, toast) { onDispose { toast.cancel() } }
     Column(Modifier.tourAnchor(QuickTourStep.GPA)) {
-        Text("SEE $summary", style = type.headline, color = colors.accent)
+        Text(summary, style = type.headline, color = colors.accentText)
         Box {
             dev.msritian.ui.GlassSlider(
                 value = LocalTour.current?.let { 35f + it.motion.value * 8f } ?: see.toFloat(),
@@ -291,23 +294,30 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
             }
         }
     }
+    Text("SEE marks needed (out of 50)", style = type.captionMedium, color = colors.textSecondary)
+    val passMinimum = 17.5
+    val gradeRequirements = AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.map { it to it.requiredSee(cie) }
+    val highestGradeAtPass = gradeRequirements.firstOrNull { (_, need) -> need == passMinimum }?.first
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.forEach { target ->
-            val need = target.requiredSee(cie)
-            FilterChip(
-                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                    containerColor = MsritianTheme.colors.control,
-                    selectedContainerColor = MsritianTheme.colors.selectedTab,
-                ),
-                selected = grade == target,
-                enabled = need != null,
-                onClick = {
-                    if (!hasCredits) toast.show()
-                    else need?.let { onChange(it.toFloat()); finish() }
-                },
-                label = { Text("${target.letter}  ${need?.let(::formatCreditValue) ?: "—"}") },
-            )
-        }
+        gradeRequirements.filter { (target, need) -> need != passMinimum || target == highestGradeAtPass }
+            .forEach { (target, need) ->
+                FilterChip(
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                        containerColor = colors.control,
+                        selectedContainerColor = colors.selectedTab,
+                    ),
+                    selected = grade == target,
+                    enabled = need != null,
+                    onClick = {
+                        if (!hasCredits) toast.show()
+                        else need?.let { onChange(it.toFloat()); finish() }
+                    },
+                    label = {
+                        val value = need?.let(::formatCreditValue) ?: "—"
+                        Text("${target.letter} · $value" + if (need == passMinimum) " (pass)" else "")
+                    },
+                )
+            }
     }
 }
 
@@ -321,7 +331,7 @@ private fun CreditPicker(row: ResolvedCourseAcademicInfo, codes: Set<String>) {
     Box {
         TertiaryButton(enabled = !saving, onClick = { open = true }) {
             Text(row.effectiveCredits?.let { "${formatCreditValue(it)} cr" } ?: "Set credits")
-            BackChevronGlyph(MsritianTheme.colors.accent, Modifier.size(14.dp).rotate(-90f))
+            BackChevronGlyph(MsritianTheme.colors.accentText, Modifier.size(14.dp).rotate(-90f))
         }
         val colors = MsritianTheme.colors
         DropdownMenu(

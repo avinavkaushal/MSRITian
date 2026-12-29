@@ -1,6 +1,7 @@
 package dev.msritian.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
@@ -30,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -49,7 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
-import dev.msritian.data.ApplicableMarksComponent
+import dev.msritian.data.Assessment
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.CourseType
 import dev.msritian.data.MARKS_EPSILON
@@ -336,14 +340,12 @@ internal fun MarksCourseDetailScreen(
         hasActiveEstimateInput || pendingZeroIds.isNotEmpty()
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TertiaryButton(
-            onClick = onBack,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        DetailBackButton(
+            parent = AcademicsSection.MARKS.label,
+            backDescription = "Back to marks",
             modifier = Modifier.testTag("marks_detail_back_button"),
-        ) {
-            BackChevronGlyph(tint = colors.accent, modifier = Modifier.size(16.dp))
-            Text(AcademicsSection.MARKS.label, color = colors.accent, modifier = Modifier.padding(start = 6.dp))
-        }
+            onBack = onBack,
+        )
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
@@ -430,13 +432,12 @@ internal fun MarksCourseDetailScreen(
         }
     }
 
-    // Applicable Components List
-    MarksComponentsCard(
-        components = visibleComponents,
-    )
-
-    // Interactive Target Calculator
+    var calculatorExpanded by rememberSaveable(course.id) { mutableStateOf(false) }
+    val canCollapse = course.finalCie != null && LocalTour.current == null
     MarksTargetCalculatorCard(
+        components = visibleComponents.map { it.assessment },
+        expanded = !canCollapse || calculatorExpanded,
+        onToggleExpanded = if (canCollapse) { { calculatorExpanded = !calculatorExpanded } } else null,
         courseMaxCie = course.maxCie,
         scenarios = scenarios,
         selectedScenario = effectiveScenario,
@@ -476,98 +477,13 @@ internal fun MarksCourseDetailScreen(
     )
 }
 
-@Composable
-private fun MarksComponentsCard(
-    components: List<ApplicableMarksComponent>,
-) {
-    val colors = MsritianTheme.colors
-
-    GroupedCard(
-        modifier = Modifier.testTag("marks_detail_components_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = "Components",
-            style = MsritianTheme.typography.headline,
-            color = colors.text,
-        )
-
-        if (components.isEmpty()) {
-            Text(
-                text = "No applicable components recorded.",
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
-        } else {
-            components.forEachIndexed { index, item ->
-                if (index > 0) HairlineDivider()
-                val assessment = item.assessment
-                val subtitle = buildList {
-                    if (assessment.category.isNotBlank() &&
-                        !assessment.category.equals("CIE", ignoreCase = true) &&
-                        !assessment.category.equals(assessment.label, ignoreCase = true)
-                    ) {
-                        add(assessment.category)
-                    }
-                    assessment.average?.let { avg -> add("Class avg ${number(avg)}") }
-                }.joinToString(" · ")
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("marks_component_${assessment.key}")
-                        .semantics(mergeDescendants = true) {},
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = assessment.label,
-                            style = MsritianTheme.typography.subheadline,
-                            color = colors.text,
-                        )
-                        if (subtitle.isNotEmpty()) {
-                            Text(
-                                text = subtitle,
-                                style = MsritianTheme.typography.caption.tabularFigures(),
-                                color = colors.muted,
-                            )
-                        }
-                    }
-
-                    Column(horizontalAlignment = Alignment.End) {
-                        val isPublished = assessment.publication == Publication.PUBLISHED
-                        Text(
-                            text = if (isPublished) {
-                                score(assessment.marks, assessment.maximum)
-                            } else {
-                                assessment.publication.label
-                            },
-                            style = MsritianTheme.typography.numericBody,
-                            color = if (isPublished) colors.text else colors.muted,
-                            textAlign = TextAlign.End,
-                        )
-                        if (!isPublished && assessment.maximum != null) {
-                            Text(
-                                text = "Max ${number(assessment.maximum)}",
-                                style = MsritianTheme.typography.caption.tabularFigures(),
-                                color = colors.muted,
-                                textAlign = TextAlign.End,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
+internal fun MarksCalculatorHeader(
+    isModified: Boolean,
+    onReset: () -> Unit,
+    onCollapse: (() -> Unit)? = null,
+) {
     val colors = MsritianTheme.colors
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
@@ -580,11 +496,11 @@ internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Target calculator",
-                style = MsritianTheme.typography.headline,
-                color = colors.text,
-            )
+            if (onCollapse == null) {
+                Text("Target calculator", style = MsritianTheme.typography.headline, color = colors.text)
+            } else {
+                MarksCalculatorDisclosure(expanded = true, onClick = onCollapse)
+            }
             Surface(
                 shape = MsritianTheme.shapes.badge,
                 color = colors.accentContainer,
@@ -604,9 +520,31 @@ internal fun MarksCalculatorHeader(isModified: Boolean, onReset: () -> Unit) {
     }
 }
 
+@Composable
+private fun MarksCalculatorDisclosure(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    Row(
+        modifier.heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Target calculator", style = MsritianTheme.typography.headline, color = colors.text)
+        Spacer(Modifier.width(6.dp))
+        BackChevronGlyph(colors.accentText, Modifier.size(16.dp).rotate(if (expanded) 270f else 180f))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MarksTargetCalculatorCard(
+    components: List<Assessment>,
+    expanded: Boolean,
+    onToggleExpanded: (() -> Unit)?,
     courseMaxCie: Double?,
     scenarios: List<MarksScenario>,
     selectedScenario: MarksScenario,
@@ -623,15 +561,22 @@ private fun MarksTargetCalculatorCard(
     onReset: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
-    val parsedTarget = parseMarksNumber(targetInput)
-    val targetInvalid = targetInput.isNotBlank() && (parsedTarget == null || parsedTarget < 0.0)
-    val presets = remember(scenarioMax) { marksTargetPresets(scenarioMax) }
-
     GroupedCard(
         modifier = Modifier.testTag("marks_target_calculator"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MarksCalculatorHeader(isModified, onReset)
+        if (!expanded) {
+            MarksCalculatorDisclosure(
+                expanded = false,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = requireNotNull(onToggleExpanded),
+            )
+            HairlineDivider()
+            MarksComponentList(components, emptyList(), estimateInputs, evaluation, onToggleZero, onEstimateChange)
+            return@GroupedCard
+        }
+
+        MarksCalculatorHeader(isModified, onReset, onCollapse = onToggleExpanded)
 
         if (scenarios.singleOrNull() != MarksScenario.DIRECT_SUM) {
             FlowRow(
@@ -674,101 +619,11 @@ private fun MarksTargetCalculatorCard(
         }
 
         if (scenarioMax > 0.0) {
-            if (presets.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    presets.forEach { preset ->
-                        val selected = parsedTarget != null && abs(parsedTarget - preset) < 0.01
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                onTargetChange(
-                                    number(preset),
-                                    abs(preset - defaultMarksTarget(scenarioMax)) >= 0.01,
-                                )
-                            },
-                            modifier = Modifier
-                                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                                .testTag("marks_target_preset_${number(preset)}"),
-                            shape = MsritianTheme.shapes.small,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = colors.control,
-                                labelColor = colors.text,
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.onAccentContainer,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = colors.input,
-                                selectedBorderColor = colors.accent,
-                            ),
-                            label = {
-                                Text(
-                                    text = "${number(preset)}/${number(scenarioMax)}",
-                                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-
-            Column(Modifier.tourAnchor(QuickTourStep.MARKS)) {
-                if (LocalTour.current != null) {
-                    val needed = evaluation.singleOpenSlotRequired?.let { number(it) } ?: "—"
-                    Text("Example · Target $targetInput · Need $needed", style = MsritianTheme.typography.headline)
-                }
-                GlassSlider(
-                    value = LocalTour.current?.let { 35f + it.motion.value * 6f } ?: (parsedTarget ?: 0.0).coerceIn(0.0, scenarioMax).toFloat(),
-                    valueRange = 0f..scenarioMax.toFloat(),
-                    onValueChange = { onTargetChange(number(kotlin.math.round(it * 2.0) / 2), true) },
-                    modifier = Modifier.semantics { contentDescription = "CIE target" },
-                )
-            }
-            AppTextField(
-                value = targetInput,
-                onValueChange = { onTargetChange(it, true) },
-                modifier = Modifier.testTag("marks_target_input"),
-                label = { Text("Target (out of ${number(scenarioMax)})") },
-                placeholder = { Text(number(defaultMarksTarget(scenarioMax))) },
-                isError = targetInvalid,
-                supportingText = if (targetInvalid) {
-                    { Text("Enter a number of 0 or higher.") }
-                } else {
-                    null
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = ImeAction.Done,
-                ),
-            )
+            MarksTargetControl(scenarioMax, targetInput, evaluation, onTargetChange)
         }
 
-        if (slots.isNotEmpty()) {
-            val lastOpenSlotId = remember(slots) {
-                slots.lastOrNull { !it.isLocked && it.effectiveMax != null }?.id
-            }
-            HairlineDivider()
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                slots.forEach { slot ->
-                    if (slot.publishedMarks == 0.0 && slot.effectiveMax != null) {
-                        ZeroAssumption(slot, onToggleZero)
-                        if (slot.isLocked) return@forEach
-                    }
-                    CalculatorSlotItem(
-                        slot = slot,
-                        rawEstimate = estimateInputs[slot.id].orEmpty(),
-                        evaluation = evaluation,
-                        isLastOpenSlot = slot.id == lastOpenSlotId,
-                        onEstimateChange = { value -> onEstimateChange(slot.id, value) },
-                    )
-                }
-            }
-        }
+        HairlineDivider()
+        MarksComponentList(components, slots, estimateInputs, evaluation, onToggleZero, onEstimateChange)
 
         MarksCalculationResultBox(
             evaluation = evaluation,
@@ -797,6 +652,202 @@ private fun MarksTargetCalculatorCard(
 }
 
 @Composable
+private fun MarksTargetControl(
+    scenarioMax: Double,
+    targetInput: String,
+    evaluation: MarksTargetEvaluation,
+    onTargetChange: (String, Boolean) -> Unit,
+) {
+    val target = (parseMarksNumber(targetInput) ?: 0.0).coerceIn(0.0, scenarioMax)
+    val presets = remember(scenarioMax) { marksTargetPresets(scenarioMax) }
+    val colors = MsritianTheme.colors
+    val type = MsritianTheme.typography
+    Column(Modifier.fillMaxWidth().tourAnchor(QuickTourStep.MARKS)) {
+        if (LocalTour.current != null) {
+            val needed = evaluation.singleOpenSlotRequired?.let { number(it) } ?: "—"
+            Text("Example · Target $targetInput · Need $needed", style = type.headline)
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val decrease = (target - 1).coerceAtLeast(0.0)
+            val increase = (target + 1).coerceAtMost(scenarioMax)
+            SecondaryButton(
+                onClick = { onTargetChange(number(decrease), true) },
+                enabled = decrease < target,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Decrease CIE target" },
+            ) { Text("−", style = type.title2) }
+            Column(
+                Modifier.weight(1f, fill = false).padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("Target out of ${number(scenarioMax)}", style = type.caption, color = colors.muted,
+                    textAlign = TextAlign.Center)
+                Text(number(target), style = type.numericHero, color = colors.text, textAlign = TextAlign.Center)
+            }
+            SecondaryButton(
+                onClick = { onTargetChange(number(increase), true) },
+                enabled = increase > target,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(48.dp).semantics { contentDescription = "Increase CIE target" },
+            ) { Text("+", style = type.title2) }
+        }
+        GlassSlider(
+            value = LocalTour.current?.let { 35f + it.motion.value * 6f } ?: target.toFloat(),
+            valueRange = 0f..scenarioMax.toFloat(),
+            onValueChange = { onTargetChange(number(kotlin.math.round(it * 2.0) / 2), true) },
+            modifier = Modifier.semantics { contentDescription = "CIE target" },
+        )
+        if (presets.isNotEmpty()) {
+            SegmentedControl(
+                items = presets,
+                selected = presets.firstOrNull { abs(it - target) < 0.01 },
+                onSelect = { onTargetChange(number(it), abs(it - defaultMarksTarget(scenarioMax)) >= 0.01) },
+                label = ::number,
+                role = Role.RadioButton,
+                fitLabels = true,
+                modifier = Modifier.testTag("marks_target_presets"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarksComponentList(
+    components: List<Assessment>,
+    slots: List<MarksCalculatorSlot>,
+    estimateInputs: Map<String, String>,
+    evaluation: MarksTargetEvaluation,
+    onToggleZero: (String) -> Unit,
+    onEstimateChange: (String, String) -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    val assessments = components.associateBy { it.key }
+    val slotsById = slots.associateBy { it.id }
+    val ids = (assessments.keys + slotsById.keys).toList()
+    val lastOpenSlotId = ids.lastOrNull { id ->
+        slotsById[id]?.let { !it.isLocked && it.effectiveMax != null } == true
+    }
+    Column(Modifier.testTag("marks_detail_components_card"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Components", style = MsritianTheme.typography.headline, color = colors.text)
+        if (ids.isEmpty()) {
+            Text("No applicable components recorded.", style = MsritianTheme.typography.bodySecondary,
+                color = colors.muted)
+        }
+        ids.forEachIndexed { index, id ->
+            if (index > 0) HairlineDivider()
+            MarksComponentItem(
+                assessment = assessments[id],
+                slot = slotsById[id],
+                rawEstimate = estimateInputs[id].orEmpty(),
+                evaluation = evaluation,
+                isLastOpenSlot = id == lastOpenSlotId,
+                onToggleZero = { onToggleZero(id) },
+                onEstimateChange = { value -> onEstimateChange(id, value) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MarksComponentItem(
+    assessment: Assessment?,
+    slot: MarksCalculatorSlot?,
+    rawEstimate: String,
+    evaluation: MarksTargetEvaluation,
+    isLastOpenSlot: Boolean,
+    onToggleZero: () -> Unit,
+    onEstimateChange: (String) -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    val id = assessment?.key ?: requireNotNull(slot).id
+    val label = assessment?.label ?: requireNotNull(slot).label
+    val effectiveMax = slot?.effectiveMax
+    val editable = slot?.isLocked == false && effectiveMax != null
+    val zeroCanOpen = slot?.publishedMarks == 0.0 && effectiveMax != null
+    val published = assessment?.publication == Publication.PUBLISHED || slot?.isLocked == true
+    val parsed = parseMarksNumber(rawEstimate)
+    val invalid = editable && rawEstimate.isNotBlank() &&
+        (parsed == null || parsed < 0.0 || parsed > requireNotNull(effectiveMax) + MARKS_EPSILON)
+    val required = evaluation.singleOpenSlotRequired?.takeIf { evaluation.singleOpenSlotId == id && editable }
+    val subtitle = buildList {
+        assessment?.category?.takeIf {
+            it.isNotBlank() && !it.equals("CIE", ignoreCase = true) && !it.equals(label, ignoreCase = true)
+        }?.let { add(it) }
+        (assessment?.average ?: slot?.average)?.let { add("Class avg ${number(it)}") }
+    }.joinToString(" · ")
+
+    Column(Modifier.fillMaxWidth().testTag("marks_component_$id"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(label, style = MsritianTheme.typography.subheadline, color = colors.text)
+                if (subtitle.isNotEmpty()) {
+                    Text(subtitle, style = MsritianTheme.typography.caption.tabularFigures(), color = colors.muted)
+                }
+                when {
+                    slot?.isSimulatedSlot == true -> SlotBadge("Simulated")
+                    slot?.maxInferred == true && effectiveMax != null -> SlotBadge("Assumed /${number(effectiveMax)}")
+                }
+                if (editable) {
+                    val hint = if (required != null) "Need ${number(required)} / ${number(requireNotNull(effectiveMax))}"
+                    else "Max ${number(requireNotNull(effectiveMax))}"
+                    Text(hint, style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                        color = if (required != null) colors.accentText else colors.muted)
+                }
+            }
+
+            if (editable) {
+                AppTextField(
+                    value = rawEstimate,
+                    onValueChange = onEstimateChange,
+                    modifier = Modifier.weight(1f)
+                        .testTag("marks_slot_input_$id")
+                        .semantics { contentDescription = "$label estimate" },
+                    textStyle = MsritianTheme.typography.numericBody,
+                    placeholder = { Text("Estimate", style = MsritianTheme.typography.caption) },
+                    isError = invalid,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = if (isLastOpenSlot) ImeAction.Done else ImeAction.Next,
+                    ),
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.End) {
+                    val mark = if (published) {
+                        score(assessment?.marks ?: slot?.publishedMarks, assessment?.maximum ?: slot?.rawMaximum)
+                    } else assessment?.publication?.label
+                    if (mark != null) {
+                        Text(mark, style = MsritianTheme.typography.numericBody,
+                            color = if (published) colors.text else colors.muted, textAlign = TextAlign.End)
+                    }
+                    val note = when {
+                        slot != null && effectiveMax == null -> "Max unknown"
+                        !published && assessment?.maximum != null -> "Max ${number(assessment.maximum)}"
+                        else -> null
+                    }
+                    if (note != null) {
+                        Text(note, style = MsritianTheme.typography.caption.tabularFigures(),
+                            color = colors.muted, textAlign = TextAlign.End)
+                    }
+                }
+            }
+        }
+        if (invalid) {
+            Text("Enter 0 to ${number(requireNotNull(effectiveMax))}.",
+                style = MsritianTheme.typography.caption, color = colors.error)
+        }
+        if (zeroCanOpen) ZeroAssumption(requireNotNull(slot), onToggleZero)
+    }
+}
+
+@Composable
 private fun SlotBadge(text: String) {
     val colors = MsritianTheme.colors
     Surface(
@@ -813,177 +864,28 @@ private fun SlotBadge(text: String) {
 }
 
 @Composable
-private fun ZeroAssumption(slot: MarksCalculatorSlot, onToggle: (String) -> Unit) {
+private fun ZeroAssumption(slot: MarksCalculatorSlot, onToggle: () -> Unit) {
     val pending = !slot.isLocked
-    val maximum = slot.rawMaximum?.let { "/${number(it)}" }.orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(slot.label, style = MsritianTheme.typography.subheadline)
-        Text("Portal shows 0$maximum", style = MsritianTheme.typography.bodySecondary)
-        Text(
-            if (pending) "This estimate leaves the zero open. Your saved mark stays unchanged."
-            else "This estimate counts the zero. It could be a score or a mark awaiting upload.",
-            style = MsritianTheme.typography.caption,
-            color = MsritianTheme.colors.muted,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                .testTag("marks_zero_${slot.id}")
-                .toggleable(value = pending, role = Role.Checkbox, onValueChange = { onToggle(slot.id) }),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Checkbox(checked = pending, onCheckedChange = null)
-            Text("Treat as pending for this estimate", style = MsritianTheme.typography.bodySecondary)
-        }
+    if (pending) {
+        val maximum = slot.rawMaximum?.let { "/${number(it)}" }.orEmpty()
+        Text("Portal shows 0$maximum", style = MsritianTheme.typography.caption, color = MsritianTheme.colors.muted)
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CalculatorSlotItem(
-    slot: MarksCalculatorSlot,
-    rawEstimate: String,
-    evaluation: MarksTargetEvaluation,
-    isLastOpenSlot: Boolean,
-    onEstimateChange: (String) -> Unit,
-) {
-    val colors = MsritianTheme.colors
-
-    if (slot.isLocked) {
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("marks_slot_locked_${slot.id}"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = slot.label,
-                    style = MsritianTheme.typography.bodySecondary,
-                    color = colors.text,
-                )
-                if (slot.effectiveMax == null) {
-                    SlotBadge("Max unknown")
-                } else if (slot.maxInferred) {
-                    SlotBadge("Assumed /${number(slot.effectiveMax)}")
-                }
-            }
-            Text(
-                text = score(slot.publishedMarks, slot.rawMaximum),
-                style = MsritianTheme.typography.numericBody,
-                color = colors.text,
-                textAlign = TextAlign.End,
-            )
-        }
-        return
-    }
-
-    val effectiveMax = slot.effectiveMax
-    if (effectiveMax == null) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("marks_slot_unknown_${slot.id}"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = slot.label,
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
-            Text(
-                text = "Max unknown",
-                style = MsritianTheme.typography.caption,
-                color = colors.muted,
-            )
-        }
-        return
-    }
-
-    val parsed = parseMarksNumber(rawEstimate)
-    val invalid = rawEstimate.isNotBlank() &&
-        (parsed == null || parsed < 0.0 || parsed > effectiveMax + MARKS_EPSILON)
-    val hintText = when {
-        parsed != null && !invalid -> "Est. ${number(parsed)} / ${number(effectiveMax)}"
-        evaluation.singleOpenSlotId == slot.id && evaluation.singleOpenSlotRequired != null ->
-            "Need ${number(evaluation.singleOpenSlotRequired)} / ${number(effectiveMax)}"
-        else -> "Max ${number(effectiveMax)}"
-    }
-    val hintIsAccent = (parsed != null && !invalid) ||
-        (evaluation.singleOpenSlotId == slot.id && evaluation.singleOpenSlotRequired != null)
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("marks_slot_open_${slot.id}"),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Text(
+        if (pending) "This estimate leaves the zero open. Your saved mark stays unchanged."
+        else "This estimate counts the zero. It could be a score or a mark awaiting upload.",
+        style = MsritianTheme.typography.caption,
+        color = MsritianTheme.colors.muted,
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
+            .testTag("marks_zero_${slot.id}")
+            .toggleable(value = pending, role = Role.Checkbox, onValueChange = { onToggle() }),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = slot.label,
-                    style = MsritianTheme.typography.bodySecondary,
-                    color = colors.text,
-                )
-                if (slot.isSimulatedSlot || slot.maxInferred) {
-                    SlotBadge(
-                        text = if (slot.isSimulatedSlot) "Simulated" else "Assumed /${number(effectiveMax)}",
-                    )
-                }
-            }
-            Text(
-                text = hintText,
-                style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                color = if (hintIsAccent) colors.accent else colors.muted,
-            )
-        }
-
-        AppTextField(
-            value = rawEstimate,
-            onValueChange = onEstimateChange,
-            modifier = Modifier.testTag("marks_slot_input_${slot.id}"),
-            label = { Text("${slot.label} estimate (0–${number(effectiveMax)})") },
-            isError = invalid,
-            supportingText = if (invalid) {
-                { Text("Enter 0 to ${number(effectiveMax)}.") }
-            } else {
-                null
-            },
-            trailingIcon = if (rawEstimate.isNotEmpty()) {
-                {
-                    TertiaryButton(
-                        onClick = { onEstimateChange("") },
-                        modifier = Modifier.semantics { contentDescription = "Clear ${slot.label} estimate" },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) {
-                        Text("Clear")
-                    }
-                }
-            } else {
-                null
-            },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Decimal,
-                imeAction = if (isLastOpenSlot) ImeAction.Done else ImeAction.Next,
-            ),
-        )
+        Checkbox(checked = pending, onCheckedChange = null)
+        Text("Treat as pending for this estimate", style = MsritianTheme.typography.bodySecondary)
     }
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -101,7 +102,7 @@ internal fun ResourcesSection(
                 onClick = { choosingContext = true },
                 modifier = Modifier.semantics { contentDescription = "Change branch and semester" },
                 colors = ButtonDefaults.textButtonColors(
-                    contentColor = colors.action,
+                    contentColor = colors.accentText,
                 ),
             ) { Text("Change") }
         }
@@ -136,6 +137,7 @@ internal fun ResourcesSection(
             }
         }
     }
+    DownloadedPdfsCard(visible, opener.busyKey)
     if (clearing) AppAlertDialog(
         onDismissRequest = { clearing = false },
         title = { Text("Clear recent files?") },
@@ -156,15 +158,17 @@ internal fun ResourceDestinationScreen(
     bottomInset: Dp,
     saved: SavedResourcesUi,
     onBack: () -> Unit,
+    enrollment: ArchiveEnrollment,
+    emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
 ) {
     // Keep the scroll viewport behind the glass. The lists reserve dock clearance at their end.
     val insets = PaddingValues(top = topInset)
     Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
         when (destination) {
-            ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack)
-            ResourceDestination.PAPERS -> PapersDestination(selection.value, bottomInset, onBack)
-            ResourceDestination.SAVED -> FavouritesDestination(saved, bottomInset, onBack)
+            ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack, emptyMotion)
+            ResourceDestination.PAPERS -> PapersDestination(selection.value, enrollment, bottomInset, onBack)
+            ResourceDestination.SAVED -> FavouritesDestination(saved, bottomInset, onBack, emptyMotion)
         }
     }
 }
@@ -172,18 +176,36 @@ internal fun ResourceDestinationScreen(
 @Composable
 internal fun ResourceTopBar(
     title: String, onBack: () -> Unit, subtitle: String? = null,
+    parent: String? = null,
     action: @Composable RowScope.() -> Unit = {},
 ) {
+    if (parent != null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            DetailBackButton(parent = parent, backDescription = "Back to $parent", onBack = onBack)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Title(title)
+                    if (subtitle != null) {
+                        Text(subtitle, style = MsritianTheme.typography.caption,
+                            color = MsritianTheme.colors.textSecondary)
+                    }
+                }
+                action()
+            }
+        }
+        return
+    }
     Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onBack) {
-            BackChevronGlyph(MsritianTheme.colors.action,
+            BackChevronGlyph(MsritianTheme.colors.accentText,
                 Modifier.size(22.dp).semantics { contentDescription = "Back" })
         }
         Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
             Text(title, Modifier.semantics { heading() },
-                style = MsritianTheme.typography.headline, color = MsritianTheme.colors.textPrimary)
+                style = MsritianTheme.typography.headline, color = MsritianTheme.colors.textPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) Text(subtitle, style = MsritianTheme.typography.caption,
                 color = MsritianTheme.colors.textSecondary)
         }
@@ -355,8 +377,13 @@ private fun LibraryDocument.recentLabel(): String = when {
 internal data class ResourceFile(
     val key: String, val title: String, val subtitle: String, val page: Int? = null,
     val indexedPage: Boolean = false, val examSession: String? = null,
+    val archiveFormat: ArchiveFormat? = null,
 )
-internal fun LibraryDocument.resourceFile(page: Int? = null) = ResourceFile(key, title, subtitle, page, examSession = examSession)
+internal fun LibraryDocument.resourceFile(page: Int? = null) =
+    ResourceFile(key, title, subtitle, page, examSession = examSession, archiveFormat = archiveFormat)
+internal fun ResourceFile.opensInDrive(context: Context): Boolean = archiveViewUrl(key) != null &&
+    (archiveFormat?.external ?: (page == null && !resourceFile(context, key).isFile))
+
 internal fun resourceFile(context: Context, key: String) = File(context.filesDir, "syllabus/$key.pdf")
 
 private val readerSaver = listSaver<MutableState<ResourceFile?>, Any>(
@@ -372,13 +399,15 @@ internal fun rememberResourceOpener(): ResourceOpener {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val reader = rememberSaveable(saver = readerSaver) { mutableStateOf<ResourceFile?>(null) }
-    return remember(context, scope, reader) { ResourceOpener(context, scope, reader) }
+    val uriHandler = LocalUriHandler.current
+    return remember(context, scope, reader, uriHandler) { ResourceOpener(context, scope, reader, uriHandler::openUri) }
 }
 
 internal class ResourceOpener(
     private val context: Context,
     private val scope: CoroutineScope,
     private val reader: MutableState<ResourceFile?>,
+    private val openUri: (String) -> Unit,
 ) {
     private var downloading by mutableStateOf<ResourceFile?>(null)
     val busyKey get() = downloading?.key
@@ -391,12 +420,17 @@ internal class ResourceOpener(
         val file = resourceFile(context, source.key)
         failed = null
         message = null
+        val drive = archiveViewUrl(source.key)
+        if (drive != null && source.opensInDrive(context)) {
+            openDrive(source, drive)
+            return
+        }
         if (file.isFile && !refresh) {
             reader.value = source
             return
         }
         val syllabus = catalogue.firstOrNull { it.key == source.key }
-        if (syllabus == null && archiveId(source.key) == null) {
+        if (syllabus == null && drive == null) {
             message = "This PDF is no longer on this device."
             return
         }
@@ -415,6 +449,15 @@ internal class ResourceOpener(
             } finally {
                 downloading = null
             }
+        }
+    }
+
+    private fun openDrive(source: ResourceFile, url: String) {
+        try {
+            openUri(url)
+        } catch (_: Exception) {
+            failed = source
+            message = "Couldn’t open Google Drive. Check that a browser or Drive app is available."
         }
     }
 

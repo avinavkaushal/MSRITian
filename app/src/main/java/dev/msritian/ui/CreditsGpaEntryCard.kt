@@ -22,6 +22,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.msritian.R
 
+internal const val DarkCardTint = 0.12f
+internal const val DarkCardHighlight = 0.14f
+
 @Composable
 internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MsritianTheme.colors
@@ -45,7 +48,7 @@ internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modif
                 ambientColor = colors.accent,
                 spotColor = colors.accent,
             ),
-        containerColor = colors.accentContainer.copy(alpha = 0.78f),
+        containerColor = if (colors.isDark) colors.accentContainer else colors.accentContainer.copy(alpha = 0.78f),
         border = BorderStroke(1.dp, rim),
         contentPadding = PaddingValues(0.dp),
     ) {
@@ -53,11 +56,11 @@ internal fun CreditsGpaEntryCard(onClick: () -> Unit, modifier: Modifier = Modif
             modifier = Modifier.fillMaxWidth()
                 .drawWithCache {
                     val tint = Brush.linearGradient(
-                        listOf(colors.accent.copy(alpha = 0.20f), colors.surface.copy(alpha = 0.42f)),
+                        listOf(colors.accent.copy(alpha = if (colors.isDark) DarkCardTint else 0.20f), colors.surface.copy(alpha = 0.42f)),
                     )
                     val highlight = Brush.radialGradient(
                         colors = listOf(
-                            (if (colors.isDark) colors.accent else GlassWhite).copy(alpha = 0.30f),
+                            if (colors.isDark) colors.accent.copy(alpha = DarkCardHighlight) else GlassWhite.copy(alpha = 0.30f),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * 0.18f, 0f),

@@ -15,7 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import dev.msritian.data.homeBatchEntries
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +36,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
@@ -65,7 +63,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -141,7 +138,6 @@ private object HomeSpacing {
     val ProgressHeight = 8.dp
     val IndicatorSize = 8.dp
     val IconSize = 20.dp
-    val DateHeight = 56.dp
     val CourseHeight = 64.dp
 }
 
@@ -295,13 +291,6 @@ internal fun HomeScreen(
             onOpenOriginalEntry = onEditClass,
         )
     }
-}
-
-// The dark accent only reaches 4.06:1 against the card surface for small text.
-@Composable
-private fun homeActionTextColor(): Color {
-    val colors = MsritianTheme.colors
-    return if (colors.surface.luminance() < 0.5f) colors.onAccentContainer else colors.accent
 }
 
 @androidx.annotation.StringRes
@@ -827,15 +816,45 @@ private fun CalendarScheduleCard(
                 verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = monthTitle,
-                    style = MsritianTheme.typography.headline,
-                    color = colors.text,
-                    modifier = Modifier
-                        .padding(end = 8.dp)
-                        .testTag("home_calendar_month_label")
-                        .semantics { heading() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (monthExpanded) {
+                        DayStepButton(
+                            forward = false,
+                            label = "Previous month",
+                            enabled = monthPagerState.currentPage > 0,
+                            modifier = Modifier.testTag("home_month_prev_button"),
+                            onClick = {
+                                val target = monthPagerState.currentPage - 1
+                                scope.launch {
+                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
+                                    else monthPagerState.scrollToPage(target)
+                                }
+                            },
+                        )
+                    }
+                    Text(
+                        text = monthTitle,
+                        style = MsritianTheme.typography.headline,
+                        color = colors.text,
+                        modifier = Modifier.weight(1f, fill = false)
+                            .testTag("home_calendar_month_label").semantics { heading() },
+                    )
+                    if (monthExpanded) {
+                        DayStepButton(
+                            forward = true,
+                            label = "Next month",
+                            enabled = monthPagerState.currentPage < MONTH_PAGE_COUNT - 1,
+                            modifier = Modifier.testTag("home_month_next_button"),
+                            onClick = {
+                                val target = monthPagerState.currentPage + 1
+                                scope.launch {
+                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
+                                    else monthPagerState.scrollToPage(target)
+                                }
+                            },
+                        )
+                    }
+                }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
                     verticalAlignment = Alignment.CenterVertically,
@@ -859,7 +878,7 @@ private fun CalendarScheduleCard(
                         Text(
                             text = stringResource(R.string.home_calendar_today),
                             style = MsritianTheme.typography.action,
-                            color = if (todayEnabled) colors.action else colors.muted,
+                            color = if (todayEnabled) colors.accentText else colors.muted,
                             maxLines = 1,
                         )
                     }
@@ -878,13 +897,13 @@ private fun CalendarScheduleCard(
                                 stringResource(R.string.home_calendar_month_toggle)
                             },
                             style = MsritianTheme.typography.action,
-                            color = colors.action,
+                            color = colors.accentText,
                             maxLines = 1,
                         )
                         Spacer(Modifier.width(4.dp))
                         ExpandChevronGlyph(
                             expanded = monthExpanded,
-                            tint = colors.accent,
+                            tint = colors.accentText,
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -949,52 +968,10 @@ private fun CalendarScheduleCard(
                             }
                         }
                     }
-                    Column(
+                    Box(
                         Modifier.fillMaxWidth().testTag("home_month_grid_container")
                             .then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {}),
-                        verticalArrangement = Arrangement.spacedBy(HomeSpacing.ItemGap),
                     ) {
-                        HairlineDivider()
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TertiaryButton(
-                                onClick = {
-                                    val target = (monthPagerState.currentPage - 1).coerceAtLeast(0)
-                                    scope.launch {
-                                        if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                        else monthPagerState.scrollToPage(target)
-                                    }
-                                },
-                                enabled = monthPagerState.currentPage > 0,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .testTag("home_month_prev_button")
-                                    .semantics { contentDescription = "Previous month" },
-                            ) {
-                                Text("<", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
-                            }
-                            TertiaryButton(
-                                onClick = {
-                                    val target = (monthPagerState.currentPage + 1).coerceAtMost(MONTH_PAGE_COUNT - 1)
-                                    scope.launch {
-                                        if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                        else monthPagerState.scrollToPage(target)
-                                    }
-                                },
-                                enabled = monthPagerState.currentPage < MONTH_PAGE_COUNT - 1,
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .testTag("home_month_next_button")
-                                    .semantics { contentDescription = "Next month" },
-                            ) {
-                                Text(">", style = MsritianTheme.typography.action, modifier = Modifier.semantics { hideFromAccessibility() })
-                            }
-                        }
-                    }
-                    Box(Modifier.then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {})) {
                         HorizontalPager(
                             state = monthPagerState,
                             userScrollEnabled = monthExpanded,
@@ -1018,7 +995,7 @@ private fun CalendarScheduleCard(
                                                 Spacer(
                                                     Modifier
                                                         .weight(1f)
-                                                        .height(56.dp),
+                                                        .height(MsritianButtonDefaults.MinTouchHeight),
                                                 )
                                             } else {
                                                 CalendarDayCell(
@@ -1043,19 +1020,14 @@ private fun CalendarScheduleCard(
             ) { children, constraints ->
                 val measure = constraints.copy(minHeight = 0)
                 val week = children[0].measure(measure)
-                val arrows = children[1].measure(measure)
-                val month = children[2].measure(measure)
-                val gap = HomeSpacing.ItemGap.roundToPx()
+                val month = children[1].measure(measure)
                 val rowGap = HomeSpacing.LabelGap.roundToPx()
-                val fullMonthTop = arrows.height + gap
-                val monthHeight = fullMonthTop + month.height
                 val rowStep = (month.height + rowGap).toFloat() / gridWeeks.size
                 val frame = calendarCollapseFrame(
-                    week.height, monthHeight, fullMonthTop, rowStep * selectedWeek, expandedFraction,
+                    week.height, month.height, rowStep * selectedWeek, expandedFraction,
                 )
                 layout(constraints.maxWidth, constraints.constrainHeight(frame.height)) {
                     if (expandedFraction > 0f) {
-                        arrows.placeRelativeWithLayer(0, 0) { alpha = expandedFraction }
                         month.placeRelativeWithLayer(0, frame.monthTop) { alpha = expandedFraction }
                     }
                     if (expandedFraction < 1f) {
@@ -1092,12 +1064,11 @@ internal data class CalendarCollapseFrame(val height: Int, val monthTop: Int)
 internal fun calendarCollapseFrame(
     weekHeight: Int,
     monthHeight: Int,
-    fullMonthTop: Int,
     selectionTop: Float,
     expandedFraction: Float,
 ): CalendarCollapseFrame = CalendarCollapseFrame(
     (weekHeight + (monthHeight - weekHeight) * expandedFraction).roundToInt(),
-    (fullMonthTop * expandedFraction - selectionTop * (1f - expandedFraction)).roundToInt(),
+    (-selectionTop * (1f - expandedFraction)).roundToInt(),
 )
 
 @Composable
@@ -1114,27 +1085,6 @@ internal fun CalendarDayCell(
 ) {
     val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
-    val maxPillWidth = 48.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val backgroundColor = when {
-        isSelected -> colors.accent
-        isToday -> colors.accentContainer
-        else -> Color.Transparent
-    }
-    val textColor = when {
-        isSelected -> colors.onAccent
-        isToday -> colors.onAccentContainer
-        else -> colors.text
-    }
-    val dotColor = when {
-        isSelected -> colors.onAccent
-        isHoliday -> colors.warning
-        else -> colors.accent
-    }
-    val borderModifier = if (isToday && !isSelected) {
-        Modifier.border(1.dp, colors.accent, CircleShape)
-    } else {
-        Modifier
-    }
     val description = buildString {
         append(DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date))
         if (isToday) append(", today")
@@ -1143,50 +1093,21 @@ internal fun CalendarDayCell(
         if (hasPlans) append(", has events")
     }
 
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
+    CalendarDateButton(
+        day = date.dayOfMonth,
+        isSelected = isSelected,
+        isToday = isToday,
+        description = description,
+        modifier = modifier.testTag("${tagPrefix}_$date"),
+        onClick = onClick,
     ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = maxPillWidth)
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = HomeSpacing.DateHeight)
-                .clip(CircleShape)
-                .background(backgroundColor)
-                .then(borderModifier)
-                .testTag("${tagPrefix}_$date")
-                .semantics { contentDescription = description }
-                .selectable(selected = isSelected, role = Role.Tab, onClick = onClick)
-                .padding(vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = date.dayOfMonth.toString(),
-                modifier = Modifier.semantics { hideFromAccessibility() },
-                // Fit only the date within its seventh of the row. Keep the gap between dates.
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = 12.sp,
-                    maxFontSize = MsritianTheme.typography.numericBody.fontSize,
-                    stepSize = 0.5.sp,
-                ),
-                style = MsritianTheme.typography.numericBody,
-                color = textColor,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-            )
-            Spacer(Modifier.height(4.dp))
-            if (hasPlans || isHoliday) {
-                Box(
-                    modifier = Modifier
-                        .size(4.dp)
-                        .clip(CircleShape)
-                        .background(dotColor),
-                )
-            } else {
-                Spacer(Modifier.size(4.dp))
-            }
+        val dotColor = when {
+            isSelected -> colors.onAccent
+            isHoliday -> colors.warning
+            else -> colors.accent
+        }
+        if (hasPlans || isHoliday) {
+            Box(Modifier.size(4.dp).background(dotColor, CircleShape))
         }
     }
 }
@@ -1301,35 +1222,9 @@ private fun TimetableCard(
                     .padding(horizontal = 8.dp, vertical = 2.dp)
                     .testTag("home_add_date_class_button"),
             ) {
-                Text(stringResource(R.string.smart_add_for_date_action), color = MsritianTheme.colors.action)
+                Text(stringResource(R.string.smart_add_for_date_action), color = MsritianTheme.colors.accentText)
             }
         }
-    }
-}
-
-@Composable
-private fun DayStepButton(
-    forward: Boolean,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .size(MsritianButtonDefaults.MinTouchHeight)
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_chevron),
-            contentDescription = null,
-            tint = homeActionTextColor(),
-            modifier = Modifier
-                .size(HomeSpacing.IconSize)
-                .graphicsLayer { rotationZ = if (forward) 0f else 180f },
-        )
     }
 }
 

@@ -67,8 +67,12 @@ class Phase4MarksUiTest {
                     }
                 }
                 awaitLabel("Target calculator")
+                assertNoLabel("Estimate")
+                awaitLabel("T1")
+                awaitLabel("A/Q1")
+                click("Target calculator")
                 awaitLabelContaining("Target met at 45/50")
-                click("50/50")
+                click("50")
                 awaitLabelContaining("Max 45/50")
                 assertNoLabel("Avg 2 tests")
                 assertNoLabel("Best 2 of 3")
@@ -377,9 +381,12 @@ class Phase4MarksUiTest {
             awaitLabel(app.getString(R.string.credits_gpa_entry_subtitle))
 
             click("Synthetic Algorithms")
-            awaitLabel("Portal shows 0/10")
+            awaitLabel("0 / 10")
+            click("Target calculator")
             awaitLabel("Max 31/50 counting zero.")
             click("Treat as pending for this estimate")
+            awaitLabel("Portal shows 0/10")
+            awaitLabel("Need 9 / 10")
             awaitLabel("Need 9/10 if pending.")
             assertNoLabel("31 earned + 9 needed = 40 target")
             click("Show math")
@@ -389,7 +396,8 @@ class Phase4MarksUiTest {
             click("Hide math")
             awaitLabel("Show math")
             assertNoLabel("31 earned + 9 needed = 40 target")
-            setEditableField(0, "42")
+            click("Increase CIE target")
+            click("Increase CIE target")
             awaitLabel("Max 41/50 if pending.")
             click("Show math")
             awaitLabel("41/50 maximum < 42 target")
@@ -401,7 +409,7 @@ class Phase4MarksUiTest {
             click("Reset")
             awaitLabel("Max 31/50 counting zero.")
             assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
-            click("Marks")
+            click("Back to marks")
 
             // Open CS401 detail page: default 2 tests, hides CIE3/CIE4/A3/A4/Extra
             click("Synthetic Operating Systems")
@@ -427,12 +435,12 @@ class Phase4MarksUiTest {
             assertNoLabel("Sum")
             awaitLabel("Need 21 points combined.")
 
-            // Enter hypothetical 9/10 in Assignment 2 (editable index 2: 0=target, 1=CIE2, 2=Assignment2)
-            setEditableField(2, "9")
+            // Enter hypothetical 9/10 in Assignment 2.
+            setEditableField(1, "9")
             awaitLabel("Need 24/30 in CIE 2 with estimates.")
 
             // Enter impossible target 45/50 (max possible is 43/50 with Assignment 2 = 9)
-            click("45/50")
+            click("45")
             awaitLabel("Max 43/50 with estimates.")
 
             // Switch to Avg 3 tests: CIE 3 now becomes visible and recalculates
@@ -446,7 +454,7 @@ class Phase4MarksUiTest {
             // Deliberately pin the current default before changing Profile.
             click("Avg 2 tests")
             awaitLabel("Reset")
-            click("Marks")
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
 
             // Open CS402: CIE3 has published score 0/30 -> visible by default and preserved as 0 / 30
@@ -454,6 +462,8 @@ class Phase4MarksUiTest {
             awaitLabel("47 / 50")
             awaitLabel("T3")
             awaitLabel("0 / 30")
+            assertNoLabel("Avg 3 tests")
+            click("Target calculator")
             awaitLabel("Avg 3 tests")
             // Preserves source final 47 / 50 even though Avg 3 scenario evaluates to (24+26+0)/3 + 19 = 35.67
             awaitLabel("Max 35.67/50 counting zero.")
@@ -461,7 +471,7 @@ class Phase4MarksUiTest {
             awaitLabel("Target met at 44/50 counting zero.")
             click("Avg 3 tests")
             awaitLabel("Max 35.67/50 counting zero.")
-            click("Marks")
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
 
             // Open CSL403 Lab: preserves / 40 max and Direct sum scenario
@@ -474,7 +484,7 @@ class Phase4MarksUiTest {
             awaitLabel("Target calculator")
             assertNoLabelContaining("Direct sum")
             assertNoLabel("Sum")
-            click("Marks")
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
 
             click("Profile")
@@ -498,18 +508,20 @@ class Phase4MarksUiTest {
             awaitLabel("31 / 40")
             awaitLabel("0 / 20")
             click("Synthetic Compilers")
+            click("Target calculator")
             awaitLabel("Max 35.67/50 counting zero.")
             click("Reset")
             awaitLabel("Target met at 44/50 counting zero.")
             assertEquals(null, display.getString("marks_method_$cs402Id", null))
             assertNoLabel("Sum")
-            click("Marks")
+            click("Back to marks")
             click("Synthetic Operating Systems")
             awaitLabel("Need 21 points combined.")
             awaitLabel("Reset")
             assertEquals("AVG_2_TESTS", display.getString("marks_method_$cs401Id", null))
-            click("Marks")
+            click("Back to marks")
             click("Synthetic Compilers")
+            click("Target calculator")
             awaitLabel("Target met at 44/50 counting zero.")
         } finally {
             display.edit().apply { previous.forEach { (key, value) -> putString(key, value) } }.commit()

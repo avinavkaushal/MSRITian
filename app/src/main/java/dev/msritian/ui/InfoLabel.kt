@@ -1,15 +1,16 @@
 package dev.msritian.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import dev.msritian.R
 import kotlinx.coroutines.delay
 
 @Composable
@@ -22,11 +23,12 @@ internal fun InfoLabel(title: String, explanation: String, modifier: Modifier = 
             IconButton(onClick = { open = !open }, modifier = Modifier.semantics {
                 contentDescription = "About $title"
             }) {
-                Surface(shape = CircleShape, color = colors.accentContainer) {
-                    Box(Modifier.size(19.dp), contentAlignment = Alignment.Center) {
-                        Text("i", style = MsritianTheme.typography.captionMedium, color = colors.onAccentContainer)
-                    }
-                }
+                Icon(
+                    painter = painterResource(R.drawable.ic_info_outline),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.muted.copy(alpha = 0.78f),
+                )
             }
             if (open) {
                 LaunchedEffect(Unit) { delay(5_000); open = false }

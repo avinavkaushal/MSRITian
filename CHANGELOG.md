@@ -1,5 +1,14 @@
 # Changes
 
+## 1.0.41 · Accent colours, dashboard and Question Papers
+
+- Choose an accent colour in Settings. The app remembers accent and appearance independently across restarts.
+- Dashboard details show the parent page in the Back button. Planner Archive has inline selection controls and a counted delete confirmation.
+- Home and attendance calendars use consistent date circles and clearer navigation. Attendance and Marks charts show when more subjects are available.
+- Marks combines published components and editable estimates. Published finals have a collapsible target calculator. Credits & GPA explains the SEE scores needed for each grade.
+- Question Papers adds subject recommendations, broader archive browsing and offline listing recovery. Favourites retain file formats so external documents open in Drive.
+- The shared date picker supports strict typed entry and adapts to shorter screens. Planner has a time picker, and the PDF reader keeps zoom anchored to the page.
+
 ## 1.0.40 · Planner, PDF reader and Resources
 
 - Planner uses new To-do, Week and Archive illustrations. An empty To-do list shows a sample row and swipe hints, then gives the row to your first task.

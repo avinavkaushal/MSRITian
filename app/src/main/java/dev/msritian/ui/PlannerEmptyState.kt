@@ -3,9 +3,10 @@ package dev.msritian.ui
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -41,7 +42,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -62,15 +62,47 @@ import kotlin.math.sin
 private const val DrawDuration = 700
 private val Handwriting = FontFamily(Font(R.font.caveat))
 private val InkEaseOut = CubicBezierEasing(.21f, .71f, .24f, 1f)
+private val EmptyFadeEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
 internal val LocalPlannerPageCoordinates = staticCompositionLocalOf<(() -> LayoutCoordinates?)?> { null }
 
 internal class PlannerEmptyMotion {
-    private val shown = mutableSetOf<PlannerView>()
+    private val shown = mutableSetOf<String>()
     var agendaTop by mutableStateOf<Pair<Dp, Dp>?>(null)
 
-    fun hasPlayed(view: PlannerView) = view in shown
-    fun markPlayed(view: PlannerView) { shown.add(view) }
+    fun hasPlayed(key: String) = key in shown
+    fun markPlayed(key: String) { shown.add(key) }
+    fun hasPlayed(view: PlannerView) = hasPlayed(view.name)
+    fun markPlayed(view: PlannerView) = markPlayed(view.name)
 }
+
+internal class VectorDrawIn(private val inkState: State<Float>, private val copyState: State<Float>) {
+    val ink get() = inkState.value
+    val copy get() = copyState.value
+}
+
+@Composable
+internal fun rememberVectorDrawIn(
+    key: String,
+    motion: PlannerEmptyMotion,
+    animateCopy: Boolean = true,
+    ready: Boolean = true,
+): VectorDrawIn {
+    val animate = remember(key, motion) { ValueAnimator.areAnimatorsEnabled() && !motion.hasPlayed(key) }
+    val ink = remember(key, motion) { Animatable(if (animate) 0f else 1f) }
+    val copy = remember(key, motion) { Animatable(if (animate && animateCopy) 0f else 1f) }
+    LaunchedEffect(key, motion, ready) {
+        if (!ready) return@LaunchedEffect
+        motion.markPlayed(key)
+        if (animate) {
+            ink.animateTo(1f, tween(DrawDuration, easing = InkEaseOut))
+            if (animateCopy) copy.animateTo(1f, tween(170, easing = InkEaseOut))
+        }
+    }
+    return remember(ink, copy) { VectorDrawIn(ink.asState(), copy.asState()) }
+}
+
+private val EmptyArtAccentSource = Color(0xFF4A74E0)
+private val EmptyArtStrokeSource = Color(0xFFD6D6DB)
 
 private val emptyTitles = mapOf(
     PlannerView.AGENDA to "Your agenda is clear",
@@ -84,23 +116,49 @@ private val emptySubtitles = mapOf(
 
 @Composable
 internal fun PlannerEmptyState(view: PlannerView, bottomClearance: Dp, motion: PlannerEmptyMotion) {
+    val resource = when (view) {
+        PlannerView.AGENDA -> R.drawable.empty_todo
+        PlannerView.WEEK -> R.drawable.empty_week
+        PlannerView.ARCHIVE -> R.drawable.empty_archive
+    }
+    EmptyStateGroup(
+        resource = resource,
+        title = emptyTitles.getValue(view),
+        subtitle = emptySubtitles[view],
+        motionKey = view.name,
+        bottomClearance = bottomClearance,
+        motion = motion,
+        testTag = "planner_empty_${view.name.lowercase()}",
+        artTestTag = "planner_empty_art",
+        budgetTitles = emptyTitles.values,
+        budgetSubtitles = emptySubtitles.values,
+        recordAgendaTop = view == PlannerView.AGENDA,
+    )
+}
+
+@Composable
+internal fun EmptyStateGroup(
+    resource: Int,
+    title: String,
+    subtitle: String?,
+    motionKey: String,
+    bottomClearance: Dp,
+    motion: PlannerEmptyMotion,
+    testTag: String,
+    artTestTag: String = "planner_empty_art",
+    budgetTitles: Collection<String> = listOf(title),
+    budgetSubtitles: Collection<String> = listOfNotNull(subtitle),
+    recordAgendaTop: Boolean = false,
+) {
     val colors = MsritianTheme.colors
     val typography = MsritianTheme.typography
     val density = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val pageCoordinates = LocalPlannerPageCoordinates.current
     val textMeasurer = rememberTextMeasurer()
-    var top by remember(view, window, density) { mutableStateOf<Float?>(null) }
-    val animate = remember(view, motion) { ValueAnimator.areAnimatorsEnabled() && !motion.hasPlayed(view) }
-    val ink = remember(view, motion) { Animatable(if (animate) 0f else 1f) }
-    val copy = remember(view, motion) { Animatable(if (animate) 0f else 1f) }
-    LaunchedEffect(view, motion) {
-        motion.markPlayed(view)
-        if (animate) {
-            ink.animateTo(1f, tween(DrawDuration, easing = InkEaseOut))
-            copy.animateTo(1f, tween(170, easing = InkEaseOut))
-        }
-    }
+    var top by remember(motionKey, window, density) { mutableStateOf<Float?>(null) }
+    val ready = top != null
+    val drawIn = rememberVectorDrawIn(motionKey, motion, ready = ready)
 
     val viewport = with(density) { window.height.toDp() }
     BoxWithConstraints(
@@ -113,21 +171,21 @@ internal fun PlannerEmptyState(view: PlannerView, bottomClearance: Dp, motion: P
                     page.localPositionOf(it, Offset.Zero).y
                 }
                 top = y
-                if (view == PlannerView.AGENDA) motion.agendaTop = viewport to with(density) { y.toDp() }
+                if (recordAgendaTop) motion.agendaTop = viewport to with(density) { y.toDp() }
             }
         },
         contentAlignment = Alignment.TopCenter,
     ) {
         val space = with(density) { Constraints(maxWidth = maxWidth.roundToPx()) }
-        val titleHeight = emptyTitles.values.maxOf {
+        val titleHeight = budgetTitles.maxOf {
             textMeasurer.measure(it, typography.headline, constraints = space).size.height
         }
-        val supportHeight = emptySubtitles.values.maxOf {
+        val supportHeight = budgetSubtitles.maxOfOrNull {
             textMeasurer.measure(it, typography.bodySecondary, constraints = space).size.height
-        }
+        } ?: 0
         val copyHeight = with(density) { (titleHeight + supportHeight).toDp() } + 13.dp
         val viewportEnd = viewport - bottomClearance
-        // Use the same window-relative centre and copy budget for all three views.
+        // Use the same window-relative centre and copy budget for all empty states.
         val center = (viewportEnd + (268.dp + 48.dp * (density.fontScale - 1f).coerceAtLeast(0f))) / 2f
         val agendaTop = motion.agendaTop?.takeIf { it.first == viewport }?.second ?: 0.dp
         val artSize = minOf((viewportEnd - center) * 2f - copyHeight - 24.dp, viewportEnd - agendaTop - copyHeight)
@@ -136,19 +194,26 @@ internal fun PlannerEmptyState(view: PlannerView, bottomClearance: Dp, motion: P
         val contentTop = top?.let { with(density) { it.toDp() } } ?: groupTop
         val leading = (groupTop - contentTop).coerceAtLeast(0.dp)
         Column(
-            Modifier.fillMaxWidth().padding(top = leading).testTag("planner_empty_${view.name.lowercase()}"),
+            // Keep the first unmeasured pass invisible so it never flashes at leading = 0.dp.
+            Modifier.fillMaxWidth().padding(top = leading).graphicsLayer { alpha = if (ready) 1f else 0f }.testTag(testTag),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            PlannerEmptyArt(view, artSize) { ink.value }
+            VectorStrokeArt(
+                resource = resource,
+                width = artSize,
+                height = artSize,
+                progress = { drawIn.ink },
+                modifier = Modifier.testTag(artTestTag),
+            )
             Column(
-                Modifier.fillMaxWidth().padding(top = 8.dp).graphicsLayer { alpha = copy.value },
+                Modifier.fillMaxWidth().padding(top = 8.dp).graphicsLayer { alpha = drawIn.copy },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(emptyTitles.getValue(view), Modifier.semantics { heading() }, color = colors.textPrimary,
+                Text(title, Modifier.semantics { heading() }, color = colors.textPrimary,
                     style = typography.headline, textAlign = TextAlign.Center)
-                emptySubtitles[view]?.let { subtitle ->
-                    Text(subtitle, color = colors.textSecondary, style = typography.bodySecondary, textAlign = TextAlign.Center)
+                subtitle?.let { text ->
+                    Text(text, color = colors.textSecondary, style = typography.bodySecondary, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -156,31 +221,28 @@ internal fun PlannerEmptyState(view: PlannerView, bottomClearance: Dp, motion: P
 }
 
 @Composable
-private fun PlannerEmptyArt(view: PlannerView, size: Dp, progress: () -> Float) {
-    val resource = when (view) {
-        PlannerView.AGENDA -> R.drawable.empty_todo
-        PlannerView.WEEK -> R.drawable.empty_week
-        PlannerView.ARCHIVE -> R.drawable.empty_archive
-    }
+internal fun VectorStrokeArt(
+    resource: Int,
+    width: Dp,
+    height: Dp,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
     val colors = MsritianTheme.colors
     val artwork = ImageVector.vectorResource(resource)
     val paths = remember(artwork) { emptyArtStrokes(artwork.root) }
     val length = remember(paths) { paths.sumOf { it.length.toDouble() }.toFloat() }
 
-    if (colors.isDark && progress() >= 1f) {
-        Image(painterResource(resource), contentDescription = null, Modifier.size(size).testTag("planner_empty_art"))
-        return
-    }
-    Canvas(Modifier.size(size).testTag("planner_empty_art")) {
+    Canvas(modifier.size(width, height)) {
         var distance = length * progress()
         scale(this.size.width / artwork.viewportWidth, this.size.height / artwork.viewportHeight, pivot = Offset.Zero) {
             for (stroke in paths) {
                 if (distance <= 0f) break
                 val visible = stroke.reveal(distance)
-                val color = when {
-                    colors.isDark -> stroke.color
-                    stroke.color == Color(0xFF4A74E0) -> colors.action
-                    else -> colors.textSecondary
+                val color = when (stroke.color) {
+                    EmptyArtStrokeSource -> colors.emptyArtStroke
+                    EmptyArtAccentSource -> colors.accentText
+                    else -> stroke.color
                 }
                 rotate(stroke.rotation, stroke.pivot) {
                     drawPath(visible, color, style = Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -286,7 +348,7 @@ internal fun PlannerExampleCard() {
 
 @Composable
 private fun SwipeHint(text: String, right: Boolean, modifier: Modifier) {
-    val color = MsritianTheme.colors.action
+    val color = MsritianTheme.colors.accentText
     Row(modifier, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, if (right) Alignment.End else Alignment.Start)) {
         if (right) HandwrittenHint(text, Modifier.weight(1f, fill = false), TextAlign.End)
@@ -301,19 +363,27 @@ private fun SwipeHint(text: String, right: Boolean, modifier: Modifier) {
 
 @Composable
 private fun HandwrittenHint(text: String, modifier: Modifier = Modifier, alignment: TextAlign = TextAlign.Start) {
-    Text(text, modifier, color = MsritianTheme.colors.action, fontFamily = Handwriting,
+    Text(text, modifier, color = MsritianTheme.colors.accentText, fontFamily = Handwriting,
         fontSize = 18.sp, lineHeight = 20.sp, textAlign = alignment)
 }
 
 @Composable
 internal fun PlannerAddWithHint(content: @Composable (Modifier) -> Unit) {
-    val color = MsritianTheme.colors.action
+    val color = MsritianTheme.colors.accentText
     var target by remember { mutableStateOf<Rect?>(null) }
     var arrowOrigin by remember { mutableStateOf<Offset?>(null) }
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val ready = target != null && arrowOrigin != null
+    val hintAlpha by animateFloatAsState(
+        targetValue = if (ready) 1f else 0f,
+        animationSpec = if (ValueAnimator.areAnimatorsEnabled()) tween(180, easing = EmptyFadeEase) else snap(),
+        label = "addHintAlpha",
+    )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        HandwrittenHint("start here", Modifier.weight(1f, fill = false).widthIn(max = 76.dp))
-        Canvas(Modifier.size(35.dp, 32.dp).onGloballyPositioned { arrowOrigin = it.positionInRoot() }) {
+        HandwrittenHint("start here", Modifier.weight(1f, fill = false).widthIn(max = 76.dp)
+            .graphicsLayer { alpha = hintAlpha })
+        Canvas(Modifier.size(35.dp, 32.dp).onGloballyPositioned { arrowOrigin = it.positionInRoot() }
+            .graphicsLayer { alpha = hintAlpha }) {
             val rect = target ?: return@Canvas
             val origin = arrowOrigin ?: return@Canvas
             val inset = 3.dp.toPx()
@@ -323,6 +393,37 @@ internal fun PlannerAddWithHint(content: @Composable (Modifier) -> Unit) {
             curvedArrow(color, Offset(if (rtl) size.width - inset else inset, size.height * .74f), end, 6.dp.toPx())
         }
         content(Modifier.onGloballyPositioned { target = it.boundsInRoot() })
+    }
+}
+
+@Composable
+internal fun BelowAddHint(label: String, target: Rect?, modifier: Modifier = Modifier) {
+    val color = MsritianTheme.colors.accentText
+    var arrowOrigin by remember { mutableStateOf<Offset?>(null) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val ready = target != null && arrowOrigin != null
+    val hintAlpha by animateFloatAsState(
+        targetValue = if (ready) 1f else 0f,
+        animationSpec = if (ValueAnimator.areAnimatorsEnabled()) tween(180, easing = EmptyFadeEase) else snap(),
+        label = "belowAddHintAlpha",
+    )
+    Row(
+        modifier.fillMaxWidth().padding(horizontal = 10.dp).graphicsLayer { alpha = hintAlpha },
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        HandwrittenHint(label, Modifier.padding(bottom = 2.dp, end = 2.dp), TextAlign.End)
+        Canvas(Modifier.size(44.dp, 30.dp).onGloballyPositioned { arrowOrigin = it.positionInRoot() }) {
+            val rect = target ?: return@Canvas
+            val origin = arrowOrigin ?: return@Canvas
+            val inset = 3.dp.toPx()
+            val end = Offset(
+                (rect.center.x - origin.x).coerceIn(inset, size.width - inset),
+                inset,
+            )
+            val start = Offset(if (rtl) size.width - inset else inset, size.height - 8.dp.toPx())
+            curvedArrow(color, start, end, 6.dp.toPx())
+        }
     }
 }
 

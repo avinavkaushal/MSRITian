@@ -128,8 +128,8 @@ private fun PlanSummary(
     val date = runCatching { LocalDate.parse(item.date) }.getOrElse { today }
     val days = ChronoUnit.DAYS.between(today, date)
     val timeLabel = item.minute?.let { start ->
-        item.endMinute?.let { end -> "${formatTimeMinute(start)} – ${formatTimeMinute(end)}" }
-            ?: formatTimeMinute(start)
+        item.endMinute?.let { end -> "${plannerClock(start)} – ${plannerClock(end)}" }
+            ?: plannerClock(start)
     }
     val details = listOfNotNull(
         item.kind.label,
@@ -161,7 +161,7 @@ private fun PlanSummary(
             color = { lerp(when {
                 item.completed -> colors.muted
                 days < 0 && item.kind in setOf(PlanKind.DEADLINE, PlanKind.STUDY) -> colors.error
-                days in 0L..1L -> colors.accent
+                days in 0L..1L -> colors.accentText
                 else -> colors.muted
             }, colors.muted, strike()) },
         )
@@ -500,22 +500,51 @@ internal fun PlannerScreen(
     }
     if (view == PlannerView.ARCHIVE) {
         val selecting = selection.ids.isNotEmpty()
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween) {
-            if (selecting) Text("${selection.ids.size} selected", style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite })
-            else Title("Archive")
-            TertiaryButton(onClick = onArchiveBack, enabled = !selection.deleting) {
-                Text(if (selecting) "Cancel" else "Back")
+        DetailBackButton(
+            parent = "Planner",
+            backDescription = "Back to Planner",
+            cancelling = selecting,
+            enabled = !selection.deleting,
+            onBack = onArchiveBack,
+        )
+        if (selecting) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${selection.ids.size} selected",
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
+                )
+                TertiaryButton(
+                    onClick = { selection.update(archived.asReversed().map { it.id }) },
+                    enabled = !busy && !planSaving && !selection.deleting && selection.ids.size < archived.size,
+                    modifier = Modifier.testTag("planner_archive_select_all"),
+                ) {
+                    Text("Select all")
+                }
             }
+        } else {
+            Title("Archive")
         }
         if (error != null) NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
-        if (archived.isEmpty()) PlannerEmptyState(view, emptyBottomClearance, emptyMotion)
-        Column {
-            archived.asReversed().forEach { item ->
-                key(item.id) {
-                    ArchiveRow(item, selection, busy || planSaving, { onToggleCompleted(item) }) {
-                        PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
+        Crossfade(
+            archived.isEmpty(),
+            animationSpec = if (animatorsEnabled) tween(180, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
+            label = "Archive empty",
+        ) { empty ->
+            if (empty) {
+                PlannerEmptyState(view, emptyBottomClearance, emptyMotion)
+            } else {
+                Column {
+                    archived.asReversed().forEach { item ->
+                        key(item.id) {
+                            ArchiveRow(item, selection, busy || planSaving, { onToggleCompleted(item) }) {
+                                PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
+                            }
+                        }
                     }
                 }
             }
@@ -609,9 +638,16 @@ internal fun PlannerScreen(
         } else {
             val items = state.plans.filter { planDestination(it) == PlannerView.AGENDA }
             val guide = items.isEmpty() && LocalTour.current?.step != QuickTourStep.SWIPE
-            Crossfade(guide, animationSpec = if (animatorsEnabled) tween(140) else snap(), label = "Agenda example") { showGuide ->
+            Crossfade(
+                guide,
+                animationSpec = if (animatorsEnabled) tween(180, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
+                label = "Agenda example",
+            ) { showGuide ->
                 if (showGuide) {
-                    PlannerExampleCard()
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        PlannerExampleCard()
+                        PlannerEmptyState(page, emptyBottomClearance, emptyMotion)
+                    }
                 } else {
                     Column {
                         items.forEach { item ->
@@ -672,7 +708,6 @@ internal fun PlannerScreen(
                     }
                 }
             }
-            if (guide) PlannerEmptyState(page, emptyBottomClearance, emptyMotion)
         }
     }
     if (view == PlannerView.WEEK) return
@@ -751,7 +786,7 @@ private fun PlanEditor(
         val selectedMinute = minute
         val note = when {
             selectedMinute == null -> stringResource(R.string.planner_editor_untimed_note)
-            reminders.isActive -> stringResource(R.string.planner_editor_timed_on_note, formatTimeMinute(selectedMinute))
+            reminders.isActive -> stringResource(R.string.planner_editor_timed_on_note, plannerClock(selectedMinute))
             reminders.needsSystemSettings -> stringResource(R.string.planner_editor_timed_paused_note)
             else -> stringResource(R.string.planner_editor_timed_off_note)
         }
@@ -762,7 +797,7 @@ private fun PlanEditor(
             SheetDivider()
             SheetRow("Date", value = planDate(day, today), enabled = !busy, onClick = { pickingDate = true })
             SheetDivider()
-            SheetRow("Time", value = selectedMinute?.let(::formatTimeMinute) ?: "All day",
+            SheetRow(stringResource(R.string.picker_time_title), value = selectedMinute?.let { plannerClock(it) } ?: "All day",
                 enabled = !busy, onClick = { pickingTime = true }, trailing = if (selectedMinute == null) null else ({
                     TextButton(onClick = { minute = null }, enabled = !busy) { Text("All day") }
                 }),
@@ -793,7 +828,7 @@ private fun PlanEditor(
             )
         }
     }
-    if (pickingTime) DashboardTimeSheet(minute ?: 540, "Time", dismiss = { pickingTime = false }) {
+    if (pickingTime) DashboardTimeSheet(minute ?: DefaultPlannerTime, stringResource(R.string.picker_time_title), dismiss = { pickingTime = false }) {
         minute = it
         pickingTime = false
     }
@@ -872,24 +907,24 @@ private fun PlannerWeekScheduleSection(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TertiaryButton(
+        DayStepButton(
+            forward = false,
+            label = "Previous week",
             onClick = { selectedWeekIso = selectedWeek.minusWeeks(1).toString() },
             modifier = Modifier.testTag("planner_week_prev"),
-        ) {
-            Text("<")
-        }
+        )
         Text(
             text = weekRangeLabel,
             style = MsritianTheme.typography.headline,
             color = colors.text,
             modifier = Modifier.testTag("planner_week_range_label"),
         )
-        TertiaryButton(
+        DayStepButton(
+            forward = true,
+            label = "Next week",
             onClick = { selectedWeekIso = selectedWeek.plusWeeks(1).toString() },
             modifier = Modifier.testTag("planner_week_next"),
-        ) {
-            Text(">")
-        }
+        )
     }
 
     var renderedAny = false
@@ -904,7 +939,7 @@ private fun PlannerWeekScheduleSection(
         Text(
             text = "${dayOfWeekFullName(day)} · ${date.format(DateTimeFormatter.ofPattern("d MMM"))}",
             style = MsritianTheme.typography.headline,
-            color = if (date == today) colors.accent else colors.text,
+            color = if (date == today) colors.accentText else colors.text,
             modifier = Modifier.semantics { heading() },
         )
         CollegeEvents(events, today)
@@ -943,10 +978,10 @@ private fun PortalPlanDetailSheet(
     val dateText = remember(parsedDate, today) {
         parsedDate?.let { planDate(it, today) } ?: item.date
     }
-    val timeText = remember(item.minute, item.endMinute) {
+    val timeText = run {
         item.minute?.let { start ->
-            item.endMinute?.let { end -> "${formatTimeMinute(start)} – ${formatTimeMinute(end)}" }
-                ?: formatTimeMinute(start)
+            item.endMinute?.let { end -> "${plannerClock(start)} – ${plannerClock(end)}" }
+                ?: plannerClock(start)
         }
     }
 

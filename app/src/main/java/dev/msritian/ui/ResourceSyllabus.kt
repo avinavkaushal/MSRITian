@@ -1,6 +1,5 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -11,13 +10,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -37,7 +32,12 @@ internal fun resourceListPadding(dockClearance: Dp) =
 internal val resourceListSpacing = Arrangement.spacedBy(12.dp)
 
 @Composable
-internal fun ColumnScope.SyllabusDestination(context: ResourceContext, dockClearance: Dp, onBack: () -> Unit) {
+internal fun ColumnScope.SyllabusDestination(
+    context: ResourceContext,
+    dockClearance: Dp,
+    onBack: () -> Unit,
+    emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
+) {
     val app = LocalContext.current
     val scope = rememberCoroutineScope()
     val browser = LocalUriHandler.current
@@ -68,13 +68,13 @@ internal fun ColumnScope.SyllabusDestination(context: ResourceContext, dockClear
             .sortedBy { if (it.schemeSemester == context.semester) 0 else 1 }
     }
 
-    ResourceTopBar("Syllabus", onBack, subtitle = context.label)
+    ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
     if (courses.isNotEmpty()) ResourceSearch(query, { query = it }, "Search courses",
         Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 6.dp))
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = resourceListPadding(dockClearance)) {
         if (source != null && item != null) {
             item {
-                SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true })
+                SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
             }
             item { opener.Feedback() }
             if (courses.isNotEmpty()) {
@@ -156,39 +156,37 @@ internal fun ColumnScope.SyllabusDestination(context: ResourceContext, dockClear
 }
 
 @Composable
-private fun SyllabusCoverCard(item: Syllabus, downloading: Boolean, open: () -> Unit, options: () -> Unit) {
+private fun SyllabusCoverCard(
+    item: Syllabus,
+    downloading: Boolean,
+    open: () -> Unit,
+    options: () -> Unit,
+    emptyMotion: PlannerEmptyMotion,
+) {
     val colors = MsritianTheme.colors
+    val drawIn = rememberVectorDrawIn("syllabus_cover_art", emptyMotion, animateCopy = false)
     ResourceCard(Modifier.padding(bottom = 12.dp)) {
         Box(Modifier.fillMaxWidth().height(124.dp).clipToBounds()
             .combinedClickable(role = Role.Button, enabled = !downloading, onClick = open,
                 onLongClick = options, onLongClickLabel = "Syllabus options")) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(start = 16.dp, end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Scheme & syllabus", color = colors.textPrimary, fontSize = 21.sp,
-                        fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(item.semesterLabel, color = colors.textSecondary, style = MsritianTheme.typography.caption,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(item.label, color = colors.textSecondary, style = MsritianTheme.typography.caption,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Canvas(Modifier.width(108.dp).fillMaxHeight().clipToBounds()) {
-                    val page = Size(41.dp.toPx(), 78.dp.toPx())
-                    val corner = CornerRadius(4.dp.toPx())
-                    listOf(-14f, -2f, 11f).forEachIndexed { index, rotation ->
-                        val origin = Offset((12 + index * 19).dp.toPx(), size.height * .55f)
-                        rotate(rotation, origin + Offset(page.width / 2f, page.height / 2f)) {
-                            drawRoundRect(colors.control, origin, page, corner)
-                            drawRoundRect(colors.cardBorder, origin, page, corner, style = Stroke(1.dp.toPx()))
-                            repeat(3) { line ->
-                                val y = origin.y + (13 + line * 7).dp.toPx()
-                                drawLine(colors.textSecondary.copy(alpha = .42f), Offset(origin.x + 8.dp.toPx(), y),
-                                    Offset(origin.x + (31 - line * 3).dp.toPx(), y), 1.dp.toPx())
-                            }
-                        }
-                    }
-                }
+            Column(
+                Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(start = 16.dp, end = 116.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text("Scheme & syllabus", color = colors.textPrimary, fontSize = 21.sp,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.semesterLabel, color = colors.textSecondary, style = MsritianTheme.typography.caption,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(item.label, color = colors.textSecondary, style = MsritianTheme.typography.caption,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            VectorStrokeArt(
+                resource = R.drawable.syllabus_pages_line,
+                width = 100.dp,
+                height = 65.dp,
+                progress = { drawIn.ink },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).testTag("syllabus_cover_art"),
+            )
             if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
         }
     }
@@ -214,7 +212,7 @@ internal fun ResourceStar(saved: Boolean, title: String, onChange: (Boolean) -> 
     IconToggleButton(checked = saved, onCheckedChange = onChange) {
         Icon(painterResource(if (saved) R.drawable.ic_resource_star_filled else R.drawable.ic_resource_star),
             if (saved) "Remove $title from Favourites" else "Add $title to Favourites", Modifier.size(21.dp),
-            tint = if (saved) MsritianTheme.colors.accent else MsritianTheme.colors.textSecondary)
+            tint = if (saved) MsritianTheme.colors.accentText else MsritianTheme.colors.textSecondary)
     }
 }
 

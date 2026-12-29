@@ -14,14 +14,13 @@ class ReaderAndCalendarLayoutTest {
 
     @Test fun collapseForAllRowCountsAndSelectionEdgesEndsAtTheWeekHeight() {
         for (rows in 4..6) for (selected in listOf(0, rows - 1)) {
-            val week = 56
-            val rowStep = 62f
-            val arrows = 58
-            val month = arrows + rows * 62 - 6
+            val week = 48
+            val rowStep = 54f
+            val month = rows * 54 - 6
             val positions = (100 downTo 0).map { fraction ->
-                calendarCollapseFrame(week, month, arrows, rowStep * selected, fraction / 100f)
+                calendarCollapseFrame(week, month, rowStep * selected, fraction / 100f)
             }
-            assertEquals(CalendarCollapseFrame(month, arrows), positions.first())
+            assertEquals(CalendarCollapseFrame(month, 0), positions.first())
             assertEquals(CalendarCollapseFrame(week, -(rowStep * selected).toInt()), positions.last())
             assertTrue(positions.zipWithNext().all { (a, b) -> a.height - b.height in 0..4 })
         }

@@ -49,7 +49,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,6 +72,7 @@ import dev.msritian.data.computeWhatIfProjection
 import dev.msritian.data.dayOfWeekShortName
 import dev.msritian.data.formatTimeMinute
 import dev.msritian.data.groupCourseSlotsByDate
+import dev.msritian.data.hasConsistentPositiveCounts
 import dev.msritian.data.initialCourseCalendarDate
 import dev.msritian.data.isBelowTarget
 import dev.msritian.data.meetsTargetCounts
@@ -83,6 +83,8 @@ import dev.msritian.data.partitionAttendance
 import dev.msritian.data.simulationBaseline
 import dev.msritian.data.validateManualWhatIfCounts
 import dev.msritian.portal.PortalSyncEnvironment
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -110,17 +112,12 @@ internal fun CourseDetailScreen(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TertiaryButton(
-            onClick = onBack,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            modifier = Modifier
-                .testTag("course_detail_back_button")
-                .semantics { contentDescription = "Back to courses" },
-        ) {
-            BackChevronGlyph(tint = colors.accent, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.course_detail_back), color = colors.accent)
-        }
+        DetailBackButton(
+            parent = stringResource(R.string.course_detail_back),
+            backDescription = "Back to courses",
+            modifier = Modifier.testTag("course_detail_back_button"),
+            onBack = onBack,
+        )
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
@@ -192,6 +189,7 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
         belowTarget -> "Below ${number(course.threshold)}% target"
         else -> "Meets ${number(course.threshold)}% target"
     }
+    val mismatch = attendanceCountMismatch(partition.portalCourse)
     val provenanceLabel = when {
         course.attendanceIssue != null -> "Reported by portal · history incomplete"
         course.conducted == 0 && !partition.hasAdvanceEntries -> "No classes conducted yet"
@@ -199,10 +197,8 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
             "Reported by portal · ${partition.advanceCount} in advance excluded"
         course.reportedPercent != null && partition.hasAdvanceEntries && eligibility == AttendanceEligibilityReason.ZERO_CONDUCTED ->
             "Reported by portal · ${partition.advanceCount} in advance"
-        course.reportedPercent != null && eligibility == AttendanceEligibilityReason.COMPATIBLE ->
-            "Reported by portal"
-        course.reportedPercent != null ->
-            "Reported by portal · counts differ from %"
+        mismatch != null -> mismatch
+        course.reportedPercent != null -> "Reported by portal"
         course.calculatedPercent != null ->
             "Calculated from counts"
         course.conducted == 0 ->
@@ -320,6 +316,20 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
     }
 }
 
+internal fun attendanceCountMismatch(course: Course): String? {
+    val reported = course.reportedPercent?.takeIf { it.isFinite() } ?: return null
+    if (!course.hasConsistentPositiveCounts()) return null
+    val present = requireNotNull(course.present)
+    val conducted = requireNotNull(course.conducted)
+    val count = 100.0 * present / conducted
+    val portalLabel = number(reported)
+    val countLabel = number(count)
+    val reportedDecimal = BigDecimal.valueOf(reported).stripTrailingZeros()
+    val roundedCount = BigDecimal.valueOf(count).setScale(reportedDecimal.scale().coerceAtLeast(0), RoundingMode.HALF_UP)
+    return if (portalLabel == countLabel || roundedCount.compareTo(reportedDecimal) == 0) null
+    else "Portal shows $portalLabel%, your class count gives $countLabel%"
+}
+
 @Composable
 private fun CountTile(
     label: String,
@@ -433,14 +443,12 @@ private fun CourseCalendarCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TertiaryButton(
+            DayStepButton(
+                forward = false,
+                label = "Previous month",
+                modifier = Modifier.testTag("course_calendar_prev_month"),
                 onClick = { showMonth(displayedMonth.minusMonths(1)) },
-                modifier = Modifier
-                    .testTag("course_calendar_prev_month")
-                    .semantics { contentDescription = "Previous month" },
-            ) {
-                Text("<")
-            }
+            )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = monthTitle,
@@ -465,14 +473,12 @@ private fun CourseCalendarCard(
                     modifier = Modifier.testTag("course_calendar_month_summary"),
                 )
             }
-            TertiaryButton(
+            DayStepButton(
+                forward = true,
+                label = "Next month",
+                modifier = Modifier.testTag("course_calendar_next_month"),
                 onClick = { showMonth(displayedMonth.plusMonths(1)) },
-                modifier = Modifier
-                    .testTag("course_calendar_next_month")
-                    .semantics { contentDescription = "Next month" },
-            ) {
-                Text(">")
-            }
+            )
         }
 
         Row(
@@ -638,29 +644,8 @@ private fun CourseCalendarDayCell(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
     val status = dayAttendance?.status ?: DayAttendanceStatus.NONE
-
-    val backgroundColor = when {
-        isSelected -> colors.accent
-        isToday -> colors.accentContainer
-        isAdvance -> colors.accentContainer.copy(alpha = 0.35f)
-        else -> Color.Transparent
-    }
-    val textColor = when {
-        isSelected -> colors.onAccent
-        isToday -> colors.onAccentContainer
-        isAdvance -> colors.onAccentContainer
-        else -> colors.text
-    }
-    val borderModifier = when {
-        isToday && !isSelected ->
-            Modifier.border(1.dp, colors.accent.copy(alpha = 0.55f), MsritianTheme.shapes.small)
-        isAdvance && !isSelected ->
-            Modifier.border(1.dp, colors.accent.copy(alpha = 0.4f), MsritianTheme.shapes.small)
-        else -> Modifier
-    }
 
     val description = buildString {
         append(DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date))
@@ -677,34 +662,16 @@ private fun CourseCalendarDayCell(
         if (isSelected) append(", selected")
     }
 
-    Column(
-        modifier = modifier
-            .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-            .clip(MsritianTheme.shapes.small)
-            .background(backgroundColor)
-            .then(borderModifier)
-            .testTag("course_calendar_day_$date")
-            .semantics {
-                selected = isSelected
-                contentDescription = description
-            }
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    CalendarDateButton(
+        day = date.dayOfMonth,
+        isSelected = isSelected,
+        isToday = isToday,
+        description = description,
+        modifier = modifier.testTag("course_calendar_day_$date"),
+        isAdvance = isAdvance,
+        onClick = onClick,
     ) {
-        Text(
-            text = date.dayOfMonth.toString(),
-            style = MsritianTheme.typography.numericBody,
-            color = textColor,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(4.dp))
-        DayStatusGlyph(
-            status = status,
-            selected = isSelected,
-        )
+        DayStatusGlyph(status = status, selected = isSelected)
     }
 }
 
@@ -1053,7 +1020,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             Text(
                 text = "${number(personalGoal)}%",
                 style = MsritianTheme.typography.numericTitle,
-                color = colors.accent,
+                color = colors.accentText,
                 modifier = Modifier.testTag("goal_value_label"),
             )
         }
@@ -1237,7 +1204,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 ) {
                     Text(
                         "Local prediction · $recovered of $limit recovered",
-                        style = MsritianTheme.typography.captionMedium, color = colors.accent,
+                        style = MsritianTheme.typography.captionMedium, color = colors.accentText,
                     )
                     Text(
                         "${number(100.0 * originalPresent / activeConducted)}% → " +

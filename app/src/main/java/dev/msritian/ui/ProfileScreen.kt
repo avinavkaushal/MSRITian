@@ -69,7 +69,7 @@ internal fun ProfileScreen(
             val angle by animateFloatAsState(if (pressed) 32f else 0f, tween(90), label = "Gear press")
             IconButton(onClick = onOpenSettings, interactionSource = gear) {
                 Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.profile_settings_title),
-                    modifier = Modifier.rotate(angle), tint = colors.accent)
+                    modifier = Modifier.rotate(angle), tint = colors.accentText)
             }
         }
     }
@@ -122,7 +122,7 @@ internal fun ProfileScreen(
                 Text(
                     stringResource(if (syncing) R.string.profile_syncing else R.string.profile_sync_again),
                     style = MsritianTheme.typography.action,
-                    color = if (syncAgainEnabled) colors.action else colors.muted,
+                    color = if (syncAgainEnabled) colors.accentText else colors.muted,
                 )
             }
         }
@@ -171,6 +171,7 @@ internal fun ProfileSettingsScreen(
     error: String?,
     onBack: () -> Unit,
     onAppearance: (Appearance) -> Unit,
+    onAccent: (AccentColor) -> Unit,
     onReplayTour: () -> Unit,
     onCheckUpdates: () -> Unit,
     onToggleReminders: (Boolean) -> Unit,
@@ -188,14 +189,8 @@ internal fun ProfileSettingsScreen(
     val account = state.account
     var confirmSignOut by remember { mutableStateOf(false) }
 
-    Column {
-        IconButton(onClick = onBack, modifier = Modifier.semantics { contentDescription = "Back to Profile" }) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-                BackChevronGlyph(colors.accent, Modifier.size(20.dp))
-            }
-        }
-        Title(stringResource(R.string.profile_settings_title))
-    }
+    DetailPageHeader(stringResource(R.string.profile_title), stringResource(R.string.profile_settings_title),
+        "Back to Profile", onBack)
     if (error != null) ErrorText(error)
 
     SettingsSection(stringResource(R.string.profile_appearance_title)) {
@@ -209,6 +204,7 @@ internal fun ProfileSettingsScreen(
             role = Role.RadioButton,
             fitLabels = true,
         )
+        AccentPicker(state.accent, enabled = !busy, onSelect = onAccent)
     }
     if (account != null) {
         SettingsSection(stringResource(R.string.profile_notifications_title)) {
@@ -362,4 +358,3 @@ private fun openFeedbackIssue(context: Context) {
         Toast.makeText(context, R.string.profile_no_feedback_app, Toast.LENGTH_SHORT).show()
     }
 }
-

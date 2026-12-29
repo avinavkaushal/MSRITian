@@ -268,7 +268,7 @@ internal fun SheetRow(
     val ink = when {
         !enabled -> colors.textSecondary
         destructive -> colors.error
-        action -> colors.accent
+        action -> colors.accentText
         else -> colors.textPrimary
     }
     Row(
@@ -402,7 +402,7 @@ internal fun CompactMenu(
 @Composable
 private fun SheetCheck() {
     Icon(painterResource(R.drawable.ic_sheet_check), null,
-        Modifier.size(18.dp), tint = MsritianTheme.colors.accent)
+        Modifier.size(18.dp), tint = MsritianTheme.colors.accentText)
 }
 
 @Composable
@@ -437,30 +437,4 @@ internal fun SheetField(
 internal fun ClassTimeSheet(initial: Int, start: Boolean, dismiss: () -> Unit, onSelect: (Int) -> Unit) {
     val title = androidx.compose.ui.res.stringResource(if (start) R.string.timetable_start_label else R.string.timetable_end_label)
     DashboardTimeSheet(initial, title, dismiss, allowEndOfDay = !start, onSelect = onSelect)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun DashboardTimeSheet(initial: Int, title: String, dismiss: () -> Unit, allowEndOfDay: Boolean = false,
-    onSelect: (Int) -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    val state = rememberTimePickerState((initial / 60) % 24, initial % 60, is24Hour = true)
-    GroupedSheet(
-        title = title, dismiss = dismiss, closeLabel = "Cancel",
-        action = "Set time", onAction = { onSelect(state.hour * 60 + state.minute) },
-    ) {
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            TimeInput(state, colors = TimePickerDefaults.colors(
-                containerColor = colors.surfaceElevated,
-                timeSelectorSelectedContainerColor = colors.accentContainer,
-                timeSelectorUnselectedContainerColor = colors.control,
-                timeSelectorSelectedContentColor = colors.onAccentContainer,
-                timeSelectorUnselectedContentColor = colors.textPrimary,
-            ))
-        }
-        if (allowEndOfDay) SheetGroup {
-            SheetRow("Midnight at end of day", action = true, trailing = {}, onClick = { onSelect(1440) })
-        }
-    }
 }

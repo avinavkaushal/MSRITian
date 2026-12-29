@@ -13,8 +13,10 @@ class AppearanceTest {
             val scheme = msritianMaterialColorScheme(dark)
             assertEquals(if (dark) Color.Black else Color(0xFFF2F2F7), scheme.background)
             assertEquals(if (dark) Color(0xFF1C1C1E) else Color.White, scheme.surface)
-            assertEquals(if (dark) Color(0xFF346BF1) else Color(0xFF1B4ED8), scheme.primary)
+            assertEquals(if (dark) Color(0xFF5C90FF) else Color(0xFF1B4ED8), scheme.primary)
             assertEquals(palette.action, scheme.primary)
+            assertEquals(palette.onAccent, scheme.onPrimary)
+            assertEquals(palette.onAccent, palette.onAction)
             assertEquals(palette.text, scheme.onSurface)
             assertEquals(palette.muted, scheme.onSurfaceVariant)
             assertEquals(palette.border, scheme.outlineVariant)
@@ -23,13 +25,14 @@ class AppearanceTest {
             assertEquals(Color(0xFFFE9A00), palette.warning)
             for ((foreground, background) in listOf(
                 scheme.onPrimary to scheme.primary,
+                palette.accentText to palette.surfaceElevated,
                 scheme.onSurfaceVariant to scheme.surface,
                 scheme.onSurfaceVariant to scheme.background,
                 scheme.onBackground to scheme.background,
             )) {
                 val a = foreground.luminance()
                 val b = background.luminance()
-                assertTrue((maxOf(a,b) + .05f) / (minOf(a,b) + .05f) >= 4.5f)
+                assertTrue((maxOf(a, b) + .05) / (minOf(a, b) + .05) >= 4.5)
             }
         }
     }

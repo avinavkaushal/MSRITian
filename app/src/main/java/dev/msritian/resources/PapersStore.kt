@@ -213,3 +213,14 @@ internal suspend fun removeArchivePdf(filesDir: File, key: String) = withContext
     requireNotNull(archiveId(key))
     papersLock.withLock { Files.deleteIfExists(File(filesDir, "syllabus/$key.pdf").toPath()) }
 }
+
+// Only PDFs that can be fetched again. Imported papers share this folder and must never be listed.
+internal fun downloadedPdfs(filesDir: File): List<File> =
+    File(filesDir, "syllabus").listFiles().orEmpty().filter { file ->
+        val key = file.nameWithoutExtension
+        file.isFile && file.extension == "pdf" && (archiveId(key) != null || catalogue.any { it.key == key })
+    }
+
+internal suspend fun clearDownloadedPdfs(filesDir: File) = withContext(Dispatchers.IO) {
+    papersLock.withLock { downloadedPdfs(filesDir).forEach { Files.deleteIfExists(it.toPath()) } }
+}

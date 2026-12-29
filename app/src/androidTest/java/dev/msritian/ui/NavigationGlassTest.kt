@@ -41,6 +41,8 @@ class NavigationGlassTest {
         val activity = runner.startActivitySync(Intent(app, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)) as MainActivity
         try {
+            val motion = DockMotion()
+            val positions = LinkedBlockingQueue<Float>()
             var selected by mutableStateOf(Tab.HOME)
             var dark by mutableStateOf(false)
             // Start on the first probe so the layout frame it publishes is the
@@ -86,7 +88,14 @@ class NavigationGlassTest {
                                 // The dock starts 8dp below the bar container.
                                 sample = it.positionInWindow() + Offset(it.size.width / 2f, 12f * density)
                             }) {
-                                TabBar(selected, layer) { selected = it }
+                                // Recreate the host exactly at the Profile boundary.
+                                key(selected == Tab.PROFILE) {
+                                    TabBar(selected, layer, motion = motion) { selected = it }
+                                }
+                                LaunchedEffect(motion, sample) {
+                                    if (sample == Offset.Zero) return@LaunchedEffect
+                                    snapshotFlow { motion.position(0f).value }.collect { positions.offer(it) }
+                                }
                             }
                         }
                     }
@@ -167,6 +176,28 @@ class NavigationGlassTest {
             touch(MotionEvent.ACTION_UP, academics)
             awaitRim(academics, false)
             runner.runOnMainSync { assertEquals(Tab.ACADEMICS, selected) }
+            if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                fun glide(from: Tab, to: Tab) {
+                    val start = (from.ordinal + .5f) * slot
+                    val end = (to.ordinal + .5f) * slot
+                    positions.clear()
+                    runner.runOnMainSync { selected = to }
+                    var intermediate = false
+                    val deadline = SystemClock.uptimeMillis() + 4000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        val x = positions.poll(500, TimeUnit.MILLISECONDS) ?: continue
+                        val progress = (x - start) / (end - start)
+                        if (progress in 0.03f..0.97f) intermediate = true
+                        if (kotlin.math.abs(x - end) < 2f) {
+                            assertTrue("Missing intermediate frame from $from to $to", intermediate)
+                            return
+                        }
+                    }
+                    fail("Pill did not reach $to")
+                }
+                glide(Tab.ACADEMICS, Tab.PROFILE)
+                glide(Tab.PROFILE, Tab.HOME)
+            }
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()

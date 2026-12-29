@@ -29,8 +29,7 @@ internal fun ProfilePreferences(
     var editTarget by rememberSaveable { mutableStateOf(false) }
     var editBatch by rememberSaveable(state.profile?.id) { mutableStateOf(false) }
     val groups = remember(state.timetable, batch) {
-        (state.timetable.filter { it.source == EntrySource.PORTAL }.mapNotNull { labBatchId(it.batch) } +
-            listOfNotNull(batch)).distinct().sortedWith(compareBy<String> { it.length }.thenBy { it })
+        labBatchOptions(state.timetable.filter { it.source == EntrySource.PORTAL }.map { it.batch }, batch)
     }
     SettingsSectionLabel("Preferences")
     GroupedListCard {
@@ -58,7 +57,7 @@ internal fun ProfilePreferences(
     if (editTarget) AttendanceTargetDialog(target, { onTarget(it); editTarget = false }, { editTarget = false })
     if (editBatch) GroupedSheet("Lab batch", dismiss = { editBatch = false }, trailingDismiss = true) {
         SheetGroup(footer = "Home and your widget show your batch. Planner Week shows all batches.") {
-            (listOf<String?>(null) + groups.ifEmpty { listOf("1", "2", "3") }).forEachIndexed { index, group ->
+            (listOf<String?>(null) + groups).forEachIndexed { index, group ->
                 if (index > 0) SheetDivider()
                 SheetChoiceRow(group?.let { "Batch $it" } ?: "All batches", checked = batch == group) {
                     onBatch(group)
@@ -83,4 +82,9 @@ private fun PreferenceRow(title: String, value: String, tag: String, onClick: ()
             }
         },
     )
+}
+
+internal fun labBatchOptions(labels: List<String?>, saved: String?): List<String> {
+    val discovered = labels.mapNotNull(::labBatchId).ifEmpty { listOf("1", "2", "3") }
+    return (discovered + listOfNotNull(saved)).distinct().sortedWith(compareBy<String> { it.length }.thenBy { it })
 }

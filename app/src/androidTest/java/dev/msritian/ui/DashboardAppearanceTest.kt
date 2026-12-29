@@ -2,6 +2,10 @@ package dev.msritian.ui
 
 import android.app.Application
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.msritian.portal.PortalSyncEnvironment
@@ -24,6 +28,7 @@ class DashboardAppearanceTest {
         PortalSyncEnvironment.configureTestEnvironment(dbName) {
             error("Offline appearance test")
         }
+        val jobs = mutableListOf<Job>()
         try {
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase(dbName)
@@ -32,20 +37,36 @@ class DashboardAppearanceTest {
 
             lateinit var firstModel: DashboardModel
             instrumentation.runOnMainSync {
-                firstModel = DashboardModel(app)
+                firstModel = DashboardModel(app).also { jobs += it.viewModelScope.coroutineContext.job }
                 firstModel.chooseAppearance(Appearance.LIGHT)
+                firstModel.chooseAccent(AccentColor.TEAL)
             }
             assertEquals(Appearance.LIGHT, PortalSyncEnvironment.cachedAppearance(app))
+            assertEquals(AccentColor.TEAL, PortalSyncEnvironment.cachedAccent(app))
             assertEquals(Appearance.LIGHT, firstModel.appearance.value)
+            assertEquals(AccentColor.TEAL, firstModel.accent.value)
 
             lateinit var reopenedModel: DashboardModel
             instrumentation.runOnMainSync {
-                reopenedModel = DashboardModel(app)
+                reopenedModel = DashboardModel(app).also { jobs += it.viewModelScope.coroutineContext.job }
             }
             assertEquals(Appearance.LIGHT, reopenedModel.appearance.value)
             assertEquals(Appearance.LIGHT, reopenedModel.state.value.appearance)
+            assertEquals(AccentColor.TEAL, reopenedModel.accent.value)
+            assertEquals(AccentColor.TEAL, reopenedModel.state.value.accent)
             assertFalse(resolveDarkTheme(reopenedModel.appearance.value, systemDark = true))
+
+            // Changing accent independently must preserve appearance:
+            instrumentation.runOnMainSync {
+                reopenedModel.chooseAccent(AccentColor.MONOCHROME)
+            }
+            assertEquals(Appearance.LIGHT, reopenedModel.appearance.value)
+            assertEquals(AccentColor.MONOCHROME, reopenedModel.accent.value)
+            assertEquals(AccentColor.MONOCHROME, PortalSyncEnvironment.cachedAccent(app))
+            assertEquals(Appearance.LIGHT, PortalSyncEnvironment.cachedAppearance(app))
         } finally {
+            // These manually constructed models have no Activity to cancel their collectors.
+            runBlocking { jobs.forEach { it.cancelAndJoin() } }
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase(dbName)
             runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
