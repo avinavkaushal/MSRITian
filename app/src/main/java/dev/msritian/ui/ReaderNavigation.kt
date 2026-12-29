@@ -104,7 +104,8 @@ internal fun ReaderNavigation(
                 select(number)
             }
         }
-        Column(Modifier.fillMaxWidth().fillMaxHeight().imePadding()) {
+        SearchFocusArea { dismissFocus ->
+        Column(dismissFocus.fillMaxWidth().fillMaxHeight().imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -158,6 +159,7 @@ internal fun ReaderNavigation(
                     }
                 }
             }
+        }
         }
     }
 }

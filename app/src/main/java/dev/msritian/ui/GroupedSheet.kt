@@ -101,7 +101,8 @@ internal fun GroupedSheet(
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         BackHandler(enabled = page != null) { back() }
-        Column(Modifier.fillMaxWidth().then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
+        SearchFocusArea { dismissFocus ->
+        Column(dismissFocus.fillMaxWidth().then(if (fullHeight) Modifier.fillMaxHeight() else Modifier)
             .navigationBarsPadding().imePadding()) {
             // Reserve the wider action on both sides so long labels never shift the title.
             Layout(
@@ -186,6 +187,7 @@ internal fun GroupedSheet(
                 stage.settled = true
             }
             guide()
+        }
         }
     }
 }
@@ -418,7 +420,7 @@ internal fun SheetField(
     val colors = MsritianTheme.colors
     BasicTextField(
         value = value, onValueChange = onValueChange, enabled = enabled, singleLine = true,
-        modifier = modifier.fillMaxWidth().heightIn(min = 50.dp).semantics { contentDescription = label },
+        modifier = modifier.searchFocus().fillMaxWidth().heightIn(min = 50.dp).semantics { contentDescription = label },
         keyboardOptions = keyboardOptions, visualTransformation = visualTransformation,
         textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
         cursorBrush = SolidColor(colors.accent),
