@@ -1,5 +1,7 @@
 package dev.msritian.portal
 
+import dev.msritian.diagnostics.AppLogs
+import dev.msritian.diagnostics.RequestTrace
 import dev.msritian.ui.PrimaryButton
 import dev.msritian.ui.SecondaryButton
 import dev.msritian.ui.TertiaryButton
@@ -813,7 +815,7 @@ open class PortalSyncActivity : ComponentActivity() {
             if (target is PortalBridgePolicy.LivePortalTarget) {
                 val wait = FailedSync.waitSeconds(application, account.id, PortalSyncEnvironment.clock().millis())
                 if (wait > 0) {
-                    android.widget.Toast.makeText(application, getString(R.string.sync_cooldown, wait / 60, wait % 60),
+                    android.widget.Toast.makeText(application, cooldownText(application, account.id, wait),
                         android.widget.Toast.LENGTH_SHORT).show()
                     closeToDashboard()
                     return@launch
@@ -1002,6 +1004,12 @@ open class PortalSyncActivity : ComponentActivity() {
             statusIsError = false,
             statusIsWarning = false,
         )
+        attemptStart = SystemClock.elapsedRealtime()
+        trace = null
+        if (sessionTarget is PortalBridgePolicy.LivePortalTarget) {
+            liveAttempt = capturedAccount?.id
+            liveAttempt?.let { FailedSync.record(application, it, SyncOutcome.INTERRUPTED) }
+        }
         activeSession.loadUri(sessionTarget.initialUrl)
     }
 
@@ -1680,6 +1688,27 @@ open class PortalSyncActivity : ComponentActivity() {
         )
     }
 
+    private var attemptStart = 0L
+    private var trace: RequestTrace? = null
+    private var liveAttempt: String? = null
+    private var confirmedAbsent = emptySet<String>()
+    private var degradedRead = false
+    private var retryAfterSeconds = 0
+
+    private fun finishAttempt(result: SyncOutcome, failure: FailureReason? = null,
+                              saved: Boolean = false, partial: Boolean = false, warning: String? = null) {
+        if (attemptStart == 0L) return
+        val duration = SystemClock.elapsedRealtime() - attemptStart
+        attemptStart = 0L
+        val limit = liveAttempt?.let { FailedSync.record(application, it, result, retryAfterSeconds) }
+            ?: SyncLimit(outcome = result, seconds = 0)
+        liveAttempt = null
+        if (AppLogs.enabled(this)) AppLogs.sync(this, intent.getBooleanExtra("automatic_sync", false),
+            duration, limit, trace, failure, saved, partial, retryAfterSeconds, warning)
+        retryAfterSeconds = 0
+        degradedRead = false
+    }
+
     private fun handleReadErrorMessage(json: JSONObject) {
         val reason = PortalBridgePolicy.mapReadErrorCode(json.optString("code"))
         val hasReadId = json.has("readId")
@@ -1736,6 +1765,16 @@ open class PortalSyncActivity : ComponentActivity() {
             return
         }
 
+        trace = RequestTrace.from(json)
+        confirmedAbsent = json.optJSONArray("absent")?.let { list ->
+            (0 until minOf(3, list.length())).mapNotNull { i ->
+                list.optString(i).takeIf { it in setOf("Timetable", "Events", "Exam History") }
+            }.toSet()
+        }.orEmpty()
+        degradedRead = json.optBoolean("degraded") || preview.warning?.let {
+            it.endsWith("(NETWORK)") || it.endsWith("(TIMEOUT)")
+        } == true
+        retryAfterSeconds = json.optInt("retryAfter").coerceAtLeast(0)
         autoSaveCompleteBatch(preview)
     }
 
@@ -1825,6 +1864,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 .put("type", "readSemester")
                 .put("readId", readId)
                 .put("includeSchedule", true)
+                .put("diagnostics", AppLogs.enabled(this))
                 .put("pairCourseReads", true)
                 .put("pairScheduleReads", true)
                 .put("pairTimetableWeeks", true)
@@ -1850,6 +1890,7 @@ open class PortalSyncActivity : ComponentActivity() {
         ) {
             return
         }
+        finishAttempt(SyncOutcome.INTERRUPTED)
         val cancelledId = pendingReadId
         val wasReading = readingInProgress
         clearSignInTimeout()
@@ -1930,6 +1971,16 @@ open class PortalSyncActivity : ComponentActivity() {
             if (isFinishing || isDestroyed) return@launch
             when (outcome) {
                 is SaveOutcome.Success -> {
+                    val restriction = deferredFailure?.takeIf {
+                        it == FailureReason.ACCESS_DENIED || it == FailureReason.RATE_LIMITED
+                    }
+                    val result = when {
+                        restriction != null -> SyncOutcome.failure(restriction, 0)
+                        degradedRead -> SyncOutcome.NETWORK
+                        else -> SyncOutcome.SAVED
+                    }
+                    finishAttempt(result, restriction, saved = true,
+                        partial = outcome.partial > 0 || preview.warning != null, warning = preview.warning)
                     if (outcome.partial > 0) {
                         android.widget.Toast.makeText(applicationContext,
                             "${preview.courses.size - outcome.partial} of ${preview.courses.size} courses fully updated. Check Academics for details.",
@@ -2048,6 +2099,8 @@ open class PortalSyncActivity : ComponentActivity() {
                 profileId = savedBatch.profile.id,
                 syncedAt = PortalSyncEnvironment.clock().millis(),
             )
+            // Reuse hints are expendable and must never turn a committed import into a failure.
+            runCatching { SectionCache.remember(app, savedBatch.profile.id, preview, confirmedAbsent) }
             SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester,
                 savedBatch.courses.count { it.course.attendanceIssue != null || it.course.marksStale })
         } catch (cancelled: CancellationException) {
@@ -2452,6 +2505,7 @@ open class PortalSyncActivity : ComponentActivity() {
             if (s.isOpen) s.stop()
         }
         if (uiState.saving) {
+            retryAfterSeconds = maxOf(retryAfterSeconds, source?.optInt("retryAfter") ?: 0)
             deferredFailure = reason
             updateContentVisibility(showReviewOrFailure = true)
             uiState = uiState.copy(
@@ -2465,8 +2519,14 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun showFailureScreen(reason: FailureReason, recoveryRes: Int = failureRecoveryRes(reason), source: JSONObject? = null) {
-        if (sessionTarget is PortalBridgePolicy.LivePortalTarget && reason != FailureReason.SEMESTER_UNRESOLVED) {
-            capturedAccount?.let { FailedSync.record(application, it.id) }
+        retryAfterSeconds = maxOf(retryAfterSeconds, source?.optInt("retryAfter") ?: 0)
+        if (source != null) trace = RequestTrace.from(source) ?: trace
+        // A verified semester awaiting local selection can still commit without another read.
+        if (reason != FailureReason.SEMESTER_UNRESOLVED) {
+            val cause = deferredFailure?.takeIf {
+                it == FailureReason.ACCESS_DENIED || it == FailureReason.RATE_LIMITED
+            } ?: reason
+            finishAttempt(SyncOutcome.failure(cause, source?.optInt("http") ?: 0), cause)
         }
         deferredFailure = null
         trustedStudentName = null
@@ -2655,6 +2715,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        finishAttempt(SyncOutcome.INTERRUPTED)
         backgroundSync.close(application)
         refresh?.cancel = null
         backCallback.remove()

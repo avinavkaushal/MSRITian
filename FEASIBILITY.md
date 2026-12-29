@@ -1,5 +1,23 @@
 # Portal feasibility and decision log
 
+### Sync safeguards and optional diagnostics · 29 December 2026
+
+**Decision after participant approval.** Supersede the earlier hold on request changes. Retain the existing two-read ceiling, 400 ms group spacing and full attendance and CIE reads. No additional network retry. Record an interrupted attempt before live navigation. Apply a 15-minute success wait, a five-minute interruption or ordinary failure wait and 30, 60 or 120 minutes for successive connection problems within a day. Explicit denial and rate limiting require at least an hour and pause automatic attempts pending successful manual recovery. Longer observed Retry-After values take precedence. These are local policy choices. No server threshold was measured.
+
+**Implementation.** The foreground opportunity is tied to India midnight and noon windows and a rolling 12-hour interval. The device-wide toggle starts enabled. Scoped timetable hints use imported date ranges and matching course rosters. Current and upcoming coverage lasts 12 hours. Previous week evidence lasts up to seven days. Missing attendance timing bypasses timetable hints. Complete in-scope events and history use 24 hours. Explicit whole-page absence messages can suppress optional reads for six hours or until India midnight. There is no negative cache for transport failures, ambiguous pages or blank HTML. The recognized wording is synthetic and unverified against live pages.
+
+**Offline observation.** An isolated HTTP 500 on an adjacent week should preserve completed data and allow independent events. A regression test caught a broader stop rule. Optional connection loss, timeouts, gateway failures, service unavailability and explicit server delay instructions now stop subsequent optional reads. Hard access denials, rate limits and redirects remain fatal. In-app diagnostics are opt-in and sanitized. A stall marker cannot identify a rendering defect on its own.
+
+### Portal sync warning · 29 December 2026
+
+**Participant report.** On 1.0.40 a completed sync reportedly showed a timetable network warning followed by loss of portal access. Exact wording and server response are unknown.
+
+**Device observation.** Two sync service runs ended within milliseconds of Toast events. The event records did not establish the message text. The main log no longer covered the first run. No live reproduction was attempted.
+
+**Offline evidence.** The 48 JavaScript tests passed. Additional synthetic paired reads using the unchanged 1.0.40 bridge produced the same Timetable (NETWORK) warning for a rejected fetch and an interrupted response body. A blank HTML fixture produced no warning, HTTP 503 produced HTTP_ERROR, and visible 403 and 429 responses stopped the read. These results do not establish the cause of the reported access loss.
+
+**Decision.** Leave request behavior unchanged pending better evidence. Future opt-in diagnostics could distinguish fetch from body failures, record coarse status and timing, and allow review before sharing without retaining portal content or identifiers.
+
 ### Accent colours · Final remediation
 
 Phase 6 reported a cache miss after force-stop despite a successful DataStore edit. The original temporary harness was removed, so its precise cause is unconfirmed. Completed selections now wait for outstanding cache writes on the IO dispatcher outside the field lock. The immediate in-memory selection is unchanged. Three isolated process-restart checks on API 37 restored both values and their matching write IDs before collection. Abrupt termination before a save finishes can still interrupt it.

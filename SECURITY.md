@@ -4,6 +4,12 @@
 
 The sync window blocks screen capture until the dedicated error screen has rendered with the browser hidden. Retrying restores protection before reopening the browser. Semester confirmation and cancellation remain protected. Error messages use app resources. **Copy error details** writes only diagnostic codes, the stage, course position and total when available, and app and Android versions to the system clipboard. The app does not send the report. Never include portal text, exceptions, account details, course names or verification data.
 
+## Optional local diagnostics
+
+Recording starts disabled and applies across accounts on this installation. The report contains UTC timestamps, build and Android versions, fixed event categories, numeric request timings, HTTP status where available, portal section names, cooldowns and completion flags. Crash summaries use a coarse exception category and at most one app class and line number. Foreground stalls use a delayed main-thread heartbeat. A manual glitch mark stores only a timestamp and category. Android may provide an earlier ANR or native crash reason on restart.
+
+No Logcat collection, screenshots, portal page bodies, URLs, exception messages, credentials, account or course identifiers, or academic results are requested for diagnostics. Private diagnostic preferences are separate from the academic backup. The newest complete entries fit within 96,000 characters. Entries at least seven days old are pruned at startup, append and report access. No upload runs in the background. Copy puts the preview on the system clipboard and Share opens the Android chooser. Clearing local history cannot retract copies.
+
 ## App updates
 
 Starting at v1.0.24, production APKs use a dedicated signing certificate. The expected public SHA-256 fingerprint is `ccc886e90ca9daf988bb270e5bf894bbe2a1ea34dea8dc3f7afe32a3cad8dffb`. The earlier debug certificate is deliberately excluded. There is no certificate lineage or transition build. The [local release process](RELEASE.md) checks the pinned fingerprint before and after signing. The production key and its encrypted backups are kept outside the checkout. GitHub Actions receives no signing credentials.

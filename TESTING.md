@@ -1,5 +1,17 @@
 # Testing MSRITian
 
+## Local sync safeguards and diagnostics · 29 December 2026
+
+**Host checks.** Offline Gradle wrapper checks passed 300 JVM tests in 55 suites, debug and instrumentation assembly and release Kotlin compilation. All 50 Node tests and 11 Python tests passed. Debug lint reported 0 errors, 57 warnings and 3 hints. The debug APK at `app/build/outputs/apk/debug/app-debug.apk` contains the matching bridge and parser and extension 2.30. Instrumentation output is `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No signed release was produced for this change.
+
+**Synthetic comparison.** A local in-memory bridge harness used ten synthetic courses, five linked optional pages and 100 ms simulated responses. With identical 400 ms group pauses, the interval from first to last request start was 6,085 ms on the parent revision, 6,080 ms with the new bridge and 6,080 ms with diagnostics on. Each read started 25 requests, peaked at two, and produced equal payloads excluding the read timestamp. With all optional hints present the new bridge started 20 requests in 4,544 ms and produced identical course data. This is one controlled comparison of request scheduling, excluding browser login, Room saves and real network variability.
+
+**Offline emulator.** Nineteen distinct scenarios passed across two runs on an isolated Pixel 6 API 37 emulator with airplane mode enabled, mobile data and Wi-Fi disabled and zero network routes. Tests used local synthetic fixtures. The ten PortalImportTest cases covered corrections, replay, partial recovery, account isolation, protected handoff and reopening. Nine PortalDashboardTest cases covered denial, safe error copying, timetable and events, background continuation, notification cancellation, semester refresh and reopening, restriction persistence, diagnostic field filtering and Settings. The diagnostic UI test verified opt-in, a synthetic sync trace, an explicit glitch mark, a simulated error without its message, matching preview and clipboard, visibility of Share logs and confirmed deletion.
+
+**Final rerun.** After switching preference writes to AndroidX helpers, the five affected settings, diagnostic, schedule and cooldown checks passed again. The disposable emulator was shut down.
+
+**Limits.** No portal access, external sharing, user phone, API 30, genuine process crash or induced ANR. The test invoked the crash formatter with a synthetic exception. App diagnostics are limited to instrumented events and cannot reconstruct a past session. Changes to cached optional data can be delayed. Portal limits, exact absence wording and the reported incident remain unconfirmed.
+
 ## v1.0.41 (71) · Production release checks
 
 **Offline host checks.** Passed 296 JVM tests in 53 suites, 48 JavaScript tests and 11 Python tests with zero skips. The wrapper assembled the debug, instrumentation and compact release APKs. Debug lint reported 0 errors, 58 warnings and 3 hints. Release lint reported 0 errors, 54 warnings and 3 hints. The APK verifier checked package isolation, bundled assets, version 71 and 16 KB alignment.

@@ -542,6 +542,14 @@
     return url;
   }
 
+  function retryDelay(response) {
+    const raw = response.headers?.get?.("retry-after")?.trim();
+    if (!raw) return 0;
+    const seconds = /^\d+$/.test(raw) ? Number(raw) :
+      (/GMT$/i.test(raw) ? Math.ceil((Date.parse(raw) - Date.now()) / 1000) : 0);
+    return Number.isFinite(seconds) ? Math.min(2147483647, Math.max(0, seconds)) : 0;
+  }
+
   async function fetchDetailDoc(url, stage, run) {
     if (run.inFlight >= (run.paired ? 2 : 1)) {
       throw new ReadFailure("INCOMPLETE_DATA", stage);
@@ -560,6 +568,10 @@
     }, FETCH_TIMEOUT_MS);
 
     run.inFlight++;
+    run.peak = Math.max(run.peak, run.inFlight);
+    const started = performance.now();
+    const sample = run.trace ? { stage, start: Math.round(started - run.started), phase: "fetch" } : null;
+    if (sample) run.trace.push(sample);
     try {
       const response = await fetch(url.href, {
         method: "GET",
@@ -568,8 +580,17 @@
         cache: "no-store",
         signal: fetchController.signal,
       });
+      if (sample) {
+        sample.http = response.status;
+        sample.phase = response.ok ? "body" : "http";
+      }
+      if (!response.ok && (response.status === 429 || response.status === 403 || response.status >= 500)) {
+        run.retryAfter = Math.max(run.retryAfter || 0, retryDelay(response));
+      }
       // Keep timeout and cancellation active until the full response body arrives.
-      return await readDetailDoc(response, url, stage, run);
+      const value = await readDetailDoc(response, url, stage, run, sample);
+      if (sample) sample.phase = "done";
+      return value;
     } catch (err) {
       if (err instanceof ReadFailure) throw err;
       if (run.cancelled) {
@@ -580,6 +601,11 @@
       }
       throw new ReadFailure("REDIRECT_OR_NETWORK", stage, "NETWORK");
     } finally {
+      if (sample) {
+        sample.ms = Math.round(performance.now() - started);
+        if (fetchTimedOut) sample.phase = "timeout";
+        else if (fetchController.signal.aborted && sample.phase !== "done") sample.phase = "cancelled";
+      }
       run.inFlight--;
       clearTimeout(timer);
       run.controller.signal.removeEventListener("abort", onRunAbort);
@@ -609,7 +635,7 @@
     }
   }
 
-  async function readDetailDoc(response, url, stage, run) {
+  async function readDetailDoc(response, url, stage, run, sample) {
     if (run.cancelled) {
       throw new ReadFailure("CANCELLED", stage);
     }
@@ -640,13 +666,16 @@
       if (response.status === 429) {
         throw new ReadFailure("RATE_LIMITED", stage);
       }
-      throw new ReadFailure("HTTP_ERROR", stage);
+      const failure = new ReadFailure("HTTP_ERROR", stage);
+      failure.http = response.status;
+      throw failure;
     }
     const contentType = response.headers?.get?.("content-type") ?? "";
     if (!contentType.toLowerCase().includes("text/html")) {
       throw new ReadFailure(stage === "Attendance" ? "ATT_CONTENT_TYPE" : "INCOMPLETE_DATA", stage);
     }
     const html = await response.text();
+    if (sample) sample.phase = "parse";
     if (run.cancelled) {
       throw new ReadFailure("CANCELLED", stage);
     }
@@ -848,12 +877,21 @@
       if (!active || run.cancelled || currentRun !== run) {
         throw new ReadFailure("CANCELLED", stageName);
       }
+      // Only an explicit section-specific absence can be cached. Blank or unfamiliar HTML is not evidence.
+      const text = (doc.body?.innerText || doc.body?.textContent || "").trim();
+      const absence = {
+        Timetable: /^no (?:time ?table|classes) (?:available|published|scheduled)[.!]?$/i,
+        Events: /^no events (?:available|published|scheduled)[.!]?$/i,
+        "Exam History": /^no (?:exam history|exam results) (?:available|published)[.!]?$/i,
+      }[stageName];
+      if (absence?.test(text)) run.absent.push(stageName);
       return { ok: true, doc };
     } catch (err) {
       if (!(err instanceof ReadFailure) || run.cancelled || run.timedOut) throw err;
       const transport = err.detail === "NETWORK" || err.code === "TIMEOUT";
       if (transport || err.code === "HTTP_ERROR" || err.code === "INCOMPLETE_DATA") {
-        if (transport) {
+        if (transport || [502, 503, 504].includes(err.http) || run.retryAfter > 0) {
+          run.degraded = true;
           // End optional traffic, including a pending peer. Keep completed reads.
           run.offline = true;
           run.controller.abort();
@@ -942,6 +980,8 @@
     const weekUrls = [];
     for (const weekUrl of [weekLinks.nextUrl, weekLinks.previousUrl]) {
       if (!weekUrl) continue;
+      if (!run.needsTiming && ((weekUrl === weekLinks.previousUrl && run.cache.previous === true) ||
+          (weekUrl === weekLinks.nextUrl && run.cache.next === true))) continue;
       const key = weekUrl.origin + weekUrl.pathname + weekUrl.search;
       if (visited.has(key)) continue;
       visited.add(key);
@@ -1014,12 +1054,16 @@
     return run.totalCourses ?? 1;
   }
 
-  async function runCourseRead(mode, requestedCodes, readId, includeSchedule = false, pairCourseReads = false, pairScheduleReads = false, pairTimetableWeeks = false) {
+  async function runCourseRead(mode, requestedCodes, readId, includeSchedule = false, pairCourseReads = false, pairScheduleReads = false, pairTimetableWeeks = false, diagnostics = false) {
     if (!active || currentRun || stoppedFatally) return;
     const run = {
       readId: readId ?? null,
       mode,
       cache: {},
+      absent: [],
+      trace: diagnostics ? [] : null,
+      started: performance.now(),
+      peak: 0,
       paired: mode === "semester" && pairCourseReads,
       pairScheduleReads: mode === "semester" && pairCourseReads && pairScheduleReads,
       pairTimetableWeeks: mode === "semester" && pairCourseReads && pairScheduleReads && pairTimetableWeeks,
@@ -1184,7 +1228,8 @@
         const cache = run.cache;
         const links = discoverScheduleLinks();
         // Timing repairs may need fresh timetable evidence.
-        const timetableUrls = cache.timetable === true && !records.some(r => r.unresolved?.length)
+        run.needsTiming = records.some(r => r.unresolved?.length);
+        const timetableUrls = cache.timetable === true && !run.needsTiming
           ? [] : links.timetableUrls;
         const eventsUrls = cache.events === true ? [] : links.eventsUrls;
         const examUrls = cache.history === true ? [] : links.examUrls;
@@ -1317,6 +1362,10 @@
         inIncognitoContext: true,
         isTopWindow: true,
         // GeckoView cannot marshal mixed-type slot and mark arrays directly.
+        ...(run.absent.length ? { absent: run.absent } : {}),
+        ...(run.degraded ? { degraded: true } : {}),
+        ...(run.trace ? { trace: run.trace, peak: run.peak } : {}),
+        ...(run.retryAfter ? { retryAfter: run.retryAfter } : {}),
         payload: encodedPayload,
       });
     } catch (err) {
@@ -1335,6 +1384,9 @@
         inIncognitoContext: true,
         isTopWindow: true,
         stage: errStage,
+        ...(err?.http ? { http: err.http } : {}),
+        ...(run.trace ? { trace: run.trace, peak: run.peak } : {}),
+        ...(run.retryAfter ? { retryAfter: run.retryAfter } : {}),
         ...(err?.detail ? { detail: err.detail } : {}),
         code,
       });
@@ -1410,6 +1462,7 @@
         msg.pairCourseReads === true,
         msg.pairScheduleReads === true,
         msg.pairTimetableWeeks === true,
+        msg.diagnostics === true,
       );
     }
   });

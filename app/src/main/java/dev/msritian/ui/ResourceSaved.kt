@@ -126,6 +126,11 @@ internal fun FavouritesDestination(
     var readingFailed by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
 
+    LaunchedEffect(error, ui.error, readingFailed) {
+        if (error != null || ui.error != null || readingFailed) {
+            dev.msritian.diagnostics.AppLogs.event(app, dev.msritian.diagnostics.AppEvent.RESOURCE_ERROR)
+        }
+    }
     LaunchedEffect(store, revision, removals.deletedImports) {
         readingFailed = false
         try {

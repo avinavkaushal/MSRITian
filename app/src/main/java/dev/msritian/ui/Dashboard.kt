@@ -1,5 +1,8 @@
 package dev.msritian.ui
 
+import dev.msritian.diagnostics.AppLogs
+import dev.msritian.diagnostics.AppEvent
+
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import android.Manifest
@@ -146,6 +149,13 @@ fun Dashboard(
     LaunchedEffect(dark) { systemBars(dark) }
 
     val context = LocalContext.current
+    LaunchedEffect(error, timetableError, state.loadError, state.accountLoadError, updates.state is UpdateState.Failure) {
+        if (error != null) AppLogs.event(context, AppEvent.DASHBOARD_ERROR)
+        if (timetableError != null) AppLogs.event(context, AppEvent.TIMETABLE_ERROR)
+        if (state.loadError) AppLogs.event(context, AppEvent.RECORDS_LOAD_ERROR)
+        if (state.accountLoadError) AppLogs.event(context, AppEvent.ACCOUNT_LOAD_ERROR)
+        if (updates.state is UpdateState.Failure) AppLogs.event(context, AppEvent.UPDATE_ERROR)
+    }
     var profileSyncWait by remember(state.account?.id) { mutableStateOf<Int?>(null) }
     val dashboardClock = rememberDashboardClock(profileSyncWait)
     val currentDate = dashboardClock.toLocalDate()
@@ -443,7 +453,6 @@ fun Dashboard(
         openNotificationSettings(context)
     }
 
-    val syncResources = androidx.compose.ui.platform.LocalResources.current
     val syncScope = rememberCoroutineScope()
     var pendingWindow by remember { mutableStateOf<Long?>(null) }
     var launchingSync by rememberSaveable { mutableStateOf(false) }
@@ -501,19 +510,22 @@ fun Dashboard(
             try {
                 if (foregroundWindow != null) {
                     val success = state.lastSyncAt ?: return@launch
+                    if (!ForegroundSyncWindow.eligible(context, accountId, PortalSyncEnvironment.clock().millis())) return@launch
                     if (!model.claimForegroundSync(accountId, foregroundWindow, success)) return@launch
                 }
                 val wait = model.remainingSyncWait(accountId, freshLogin)
                 if (foregroundWindow != null && (
                     lifecycleOwner.lifecycle.currentState != Lifecycle.State.RESUMED ||
+                        !ForegroundSyncWindow.eligible(context, accountId, PortalSyncEnvironment.clock().millis()) ||
                         state.account?.id != accountId || busy ||
                         ForegroundSyncWindow.current(PortalSyncEnvironment.clock()) != foregroundWindow
                     )
                 ) return@launch
                 if (wait > 0) {
+                    AppLogs.event(context, AppEvent.SYNC_COOLDOWN, wait * 1000L)
                     cooldownToast?.cancel()
                     cooldownToast = Toast.makeText(
-                        context, syncResources.getString(R.string.sync_cooldown, wait / 60, wait % 60),
+                        context, dev.msritian.portal.cooldownText(context, accountId, wait),
                         Toast.LENGTH_SHORT,
                     ).also { it.show() }
                     editingPortalAccount = false
@@ -524,12 +536,14 @@ fun Dashboard(
                 val target = if (inApp) PortalRefreshActivity::class.java else PortalSyncActivity::class.java
                 refresh = if (inApp) RefreshHandle() else null
                 syncLauncher.launch(Intent(context, target)
+                    .putExtra("automatic_sync", foregroundWindow != null)
                     .apply { refresh?.let { putExtras(android.os.Bundle().apply { putBinder(RefreshHandle.KEY, it) }) } }
                     .putExtra(PortalSyncActivity.EXTRA_DARK, dark))
                 launched = true
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                AppLogs.event(context, AppEvent.SYNC_LAUNCH_ERROR)
                 Toast.makeText(context, R.string.sync_start_failed, Toast.LENGTH_SHORT).show()
             } finally {
                 if (!launched) {

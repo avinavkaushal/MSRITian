@@ -2984,3 +2984,73 @@ test("fresh section flags skip only linked optional requests and redirects remai
     }
   }
 });
+
+test("paired reads honour overload, retry timing, explicit absence and week reuse", async () => {
+  const origin = "http://127.0.0.1:43210";
+  const { dashboardTable, docs, htmlByUrl, url, links } = schedulePairFixtures(origin);
+  for (const mode of [429, 503, "blank", "absent", "reuse", "body"]) {
+    const requests = [];
+    docs.set("EMPTY", { body: { textContent: mode === "absent" ? "No timetable available" : "" },
+      querySelector: () => null, querySelectorAll: () => [] });
+    const session = runBridge({
+      origin, pathname: "/newparents/index.php", tables: [dashboardTable], links, domParserDocs: docs,
+      fetchImpl: async target => {
+        requests.push(target);
+        const tt = target === url("/timetable");
+        if (tt && typeof mode === "number") return { ok:false, status:mode,
+          headers: { get: key => key === "retry-after" ? "8100" : null } };
+        return { ok:true, status:200, url:target, headers:{get:()=>"text/html"}, text:async () => {
+          if (tt && mode === "body") throw new TypeError("synthetic");
+          return tt && mode !== "reuse" ? "EMPTY" : htmlByUrl.get(target);
+        }};
+      },
+    });
+    const read = session.sendPortMessage({ type:"readSemester", readId:14, includeSchedule:true,
+      pairCourseReads:true, pairScheduleReads:true, pairTimetableWeeks:true, codes:["24CS31"] }, 60);
+    if (mode === "reuse") await session.sendPortMessage({type:"sectionCache",readId:14,
+      cache:{previous:true, next:true}});
+    await read;
+    const result = session.portMessages.find(m => ["semesterPayload","readError"].includes(m.type));
+    assert.equal(requests.length, [429,503,"body"].includes(mode) ? 4 : 5);
+    assert.equal(result.type, mode === 429 ? "readError" : "semesterPayload");
+    if (typeof mode === "number") assert.equal(result.retryAfter, 8100);
+    assert.equal(result.degraded === true, mode === 503 || mode === "body");
+    assert.equal(result.absent?.[0], mode === "absent" ? "Timetable" : undefined);
+    if (mode !== 429) assert.equal(JSON.parse(result.payload).courses.length, 1);
+  }
+});
+
+test("diagnostics are opt-in and distinguish response-body interruption without page data", async () => {
+  const origin = "http://127.0.0.1:43210";
+  const { dashboardTable, docs, htmlByUrl, url, links } = schedulePairFixtures(origin);
+  for (const mode of ["off", "body", "fetch", "date"]) {
+    const session = runBridge({
+      origin, pathname: "/newparents/index.php", tables: [dashboardTable], links, domParserDocs: docs,
+      fetchImpl: async target => {
+        const tt = target === url("/timetable");
+        if (tt && mode === "fetch") throw new Error("DO_NOT_EXPORT");
+        if (tt && mode === "date") return { ok: false, status: 429,
+          headers: { get: () => new Date(Date.now() + 7200000).toUTCString() } };
+        return { ok: true, status: 200, url: target, headers: { get: () => "text/html" },
+          text: async () => {
+            if (tt) throw new Error("DO_NOT_EXPORT");
+            return htmlByUrl.get(target);
+          } };
+      },
+    });
+    await session.sendPortMessage({ type: "readSemester", readId: 15, includeSchedule: true,
+      pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true,
+      diagnostics: mode !== "off", codes: ["24CS31"] }, 100);
+    const result = session.portMessages.find(m => ["semesterPayload", "readError"].includes(m.type));
+    if (mode === "off") {
+      assert.equal(result.trace, undefined);
+      continue;
+    }
+    assert.equal(result.peak, 2);
+    assert.equal(result.trace.length, 4);
+    const sample = result.trace.find(row => row.stage === "Timetable");
+    assert.equal(sample.phase, mode === "date" ? "http" : mode);
+    if (mode === "date") assert.ok(result.retryAfter >= 7198 && result.retryAfter <= 7200);
+    assert.doesNotMatch(JSON.stringify(result.trace), /24CS31|DO_NOT_EXPORT|127\.0\.0\.1/);
+  }
+});

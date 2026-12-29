@@ -207,6 +207,9 @@ internal fun ProfileSettingsScreen(
         Box(Modifier.padding(top = 6.dp)) { AccentPicker(state.accent, enabled = !busy, onSelect = onAccent) }
     }
     if (account != null) {
+        SettingsSection("Portal sync") {
+            key(account.id) { PortalSyncSettings(account.id, state.lastSyncAt, busy) }
+        }
         SettingsSection(stringResource(R.string.profile_notifications_title)) {
             GroupedListCard {
                 key(account.id) { AcademicAlertSettings(account.id) }
@@ -245,6 +248,7 @@ internal fun ProfileSettingsScreen(
             }
         }
     }
+    SettingsSection("Diagnostics") { DiagnosticsSettings() }
     SettingsSection(stringResource(R.string.profile_about_title)) {
         GroupedListCard {
             GroupedRow(stringResource(R.string.quick_tour_replay), role = Role.Button, onClick = onReplayTour)

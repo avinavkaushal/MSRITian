@@ -1,6 +1,9 @@
 package dev.msritian.portal
 
 import dev.msritian.ui.expectedHomeGreeting
+import dev.msritian.diagnostics.AppLogs
+import dev.msritian.diagnostics.AppEvent
+import dev.msritian.diagnostics.RequestTrace
 
 import android.app.Application
 import android.content.Intent
@@ -510,7 +513,13 @@ class PortalDashboardTest {
     }
 
     private fun advanceSyncWindow() {
-        PortalSyncEnvironment.setTestClock(Clock.offset(PortalSyncEnvironment.clock(), java.time.Duration.ofMinutes(5)))
+        // Age the local cooldown without invalidating the fixture's wall-clock payload.
+        val account = requireNotNull(PortalAccountStore(app).forSync())
+        runBlocking {
+            PortalSyncEnvironment.preferences(app).edit {
+                it[dev.msritian.ui.lastPortalSyncKey(account.id)] = PortalSyncEnvironment.clock().millis() - 900_000
+            }
+        }
     }
 
     private fun pullToRefresh() {
@@ -783,7 +792,7 @@ class PortalDashboardTest {
             runBlocking {
                 PortalSyncEnvironment.preferences(app).edit { prefs ->
                     val key = dev.msritian.ui.lastPortalSyncKey(account.id)
-                    prefs[key] = PortalSyncEnvironment.clock().millis() - 300_000
+                    prefs[key] = PortalSyncEnvironment.clock().millis() - 900_000
                 }
             }
             click("Sync semester")
@@ -1221,6 +1230,100 @@ class PortalDashboardTest {
             reset()
             PortalSyncEnvironment.clearTestEnvironment()
         }
+    }
+
+    @Test fun offlineDiagnosticsAndSyncControls() {
+        val db = "test-diagnostics.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) {
+            FixtureTarget(SyntheticFixtureServer(runner.context.assets, SyntheticFixture.SEMESTER_CORRECTION) {})
+        }
+        val account = PortalAccountStore(app)
+        val initialAuto = ForegroundSyncWindow.enabled(app)
+        val initialLogging = AppLogs.enabled(app)
+        AppLogs.enable(app, false)
+        AppLogs.clear(app)
+        AppLogs.event(app, AppEvent.GLITCH_MARKED)
+        assertTrue(AppLogs.report(app).isEmpty())
+        AppLogs.enable(app, true)
+        ForegroundSyncWindow.setEnabled(app, true)
+        DashboardModel.closeSharedDatabase()
+        app.deleteDatabase(db)
+        runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+        account.configure("1MS24ZZ000", LocalDate.of(2000, 1, 1))
+        val activity = launch()
+        try {
+            click("Sync semester")
+            eventually { AppLogs.report(app).contains("saved=true") }
+            assertTrue(AppLogs.report(app).contains("requests="))
+            awaitLabel(app.expectedHomeGreeting())
+            click("Profile")
+            click("Settings")
+            click("Automatic sync")
+            eventually { !ForegroundSyncWindow.enabled(app) }
+            click("Record diagnostics")
+            eventually { !AppLogs.enabled(app) }
+            click("Record diagnostics")
+            click("Mark a glitch")
+            AppLogs.crash(app, IllegalStateException("DO_NOT_EXPORT"))
+            val report = AppLogs.report(app)
+            assertTrue(report.contains("GLITCH_MARKED"))
+            assertTrue(report.contains("CRASH state"))
+            assertFalse(report.contains("DO_NOT_EXPORT"))
+            assertFalse(report.contains("1MS24ZZ000"))
+            assertFalse(report.contains("CS301"))
+            click("View and share logs")
+            awaitLabel("Share logs")
+            click("Copy logs")
+            val clipboard = app.getSystemService(android.content.ClipboardManager::class.java)
+            eventually { clipboard.primaryClip?.getItemAt(0)?.text.toString() == report }
+            click("Clear logs")
+            click("Clear")
+            eventually { AppLogs.report(app).isEmpty() }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            account.forget()
+            AppLogs.clear(app)
+            AppLogs.enable(app, initialLogging)
+            ForegroundSyncWindow.setEnabled(app, initialAuto)
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            runBlocking { PortalSyncEnvironment.preferences(app).edit { it.clear() } }
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun automaticSyncStaysPausedUntilManualRecovery() {
+        val account = java.util.UUID.randomUUID().toString()
+        val auto = ForegroundSyncWindow.enabled(app)
+        try {
+            ForegroundSyncWindow.setEnabled(app, true)
+            val limited = FailedSync.record(app, account, SyncOutcome.LIMITED, 8_000)
+            assertEquals(8_000, FailedSync.waitSeconds(app, account, limited.at))
+            assertFalse(ForegroundSyncWindow.eligible(app, account, limited.at + 120_000_000))
+            assertTrue(ForegroundSyncWindow.eligible(app, "other", limited.at))
+            val recovered = FailedSync.record(app, account, SyncOutcome.SAVED)
+            assertFalse(ForegroundSyncWindow.eligible(app, account, recovered.at + AUTO_INTERVAL - 1))
+            assertTrue(ForegroundSyncWindow.eligible(app, account, recovered.at + 120_000_000))
+            ForegroundSyncWindow.setEnabled(app, false)
+            assertFalse(ForegroundSyncWindow.eligible(app, account, recovered.at + 120_000_000))
+        } finally {
+            ForegroundSyncWindow.setEnabled(app, auto)
+            val prefs = app.getSharedPreferences("failed_sync", 0)
+            val edit = prefs.edit()
+            prefs.all.keys.filter { it.endsWith(account) }.forEach { edit.remove(it) }
+            edit.apply()
+        }
+    }
+
+    @Test fun rejectsUntrustedDiagnosticFields() {
+        val row = org.json.JSONObject().put("stage", "Attendance").put("phase", "done")
+            .put("start", 12).put("ms", 100).put("http", 200).put("url", "DO_NOT_EXPORT")
+        val source = org.json.JSONObject().put("trace", org.json.JSONArray().put(row)).put("peak", 1)
+        assertFalse(requireNotNull(RequestTrace.from(source)).summary.contains("DO_NOT_EXPORT"))
+        assertNull(RequestTrace.from(source.put("peak", 3)))
+        row.put("stage", "private")
+        assertNull(RequestTrace.from(source.put("peak", 1)))
     }
 
     @Test fun profileUsnFallbackThemeSignOutAndOfflineIsolation() {

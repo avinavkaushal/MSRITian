@@ -1,5 +1,8 @@
 package dev.msritian.ui
 
+import dev.msritian.diagnostics.AppEvent
+import dev.msritian.diagnostics.AppLogs
+
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -228,8 +231,8 @@ internal fun syncWaitSeconds(lastSuccess: Long?, now: Long, freshLogin: Boolean 
     if (lastSuccess == null || lastSuccess <= 0L) return 0
     val elapsed = now - lastSuccess
     // A clock correction must not lock out an account indefinitely.
-    if (elapsed !in 0L until 300_000L) return 0
-    return ((300_000L - elapsed + 999) / 1000).toInt()
+    if (elapsed !in 0L until 900_000L) return 0
+    return ((900_000L - elapsed + 999) / 1000).toInt()
 }
 
 internal fun effectiveLastSyncAt(
@@ -761,6 +764,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLogs.event(getApplication(), AppEvent.BACKUP_EXPORT_ERROR)
                 result = Result.failure(e)
             } finally {
                 passphrase.fill('\u0000')
@@ -827,6 +831,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLogs.event(getApplication(), AppEvent.RESTORE_ERROR)
                 result = Result.failure(e)
             } finally {
                 passphrase.fill('\u0000')
@@ -876,6 +881,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLogs.event(getApplication(), AppEvent.PDF_EXPORT_ERROR)
                 result = Result.failure(e)
             } finally {
                 _busy.value = false
