@@ -36,7 +36,7 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
     if (downloads.count == 0) return
     val size = Formatter.formatShortFileSize(context, downloads.bytes)
     HairlineDivider(startIndent = 16.dp)
-    GroupedRow("Downloaded PDFs",
+    GroupedRow("Downloaded PDF cache",
         subtitle = "${downloads.count} ${if (downloads.count == 1) "file" else "files"} · $size",
         enabled = enabled, onClick = { confirming = true },
         trailing = {
@@ -45,7 +45,7 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
         })
     if (confirming) AppAlertDialog(
         onDismissRequest = { confirming = false },
-        title = { Text("Clear downloaded PDFs?") },
+        title = { Text("Clear downloaded PDF cache?") },
         text = {
             Text("This frees $size. Imported PDFs, favourites and bookmarks are kept. " +
                 "You’ll need a connection to download files again.")
