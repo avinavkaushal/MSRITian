@@ -276,6 +276,7 @@ internal fun Phase12ToolsSection(
             role = if (activeProfile != null) Role.Button else null,
             modifier = Modifier.tourEntry(QuickTourStep.PDF).testTag("profile_pdf_row"),
         )
+        DownloadedPdfsRow(!busy)
     }
 
     if (showWidgetSheet || LocalTour.current?.let { it.step == QuickTourStep.WIDGET && !it.entering } == true) {

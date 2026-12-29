@@ -137,7 +137,6 @@ internal fun ResourcesSection(
             }
         }
     }
-    DownloadedPdfsCard(visible, opener.busyKey)
     if (clearing) AppAlertDialog(
         onDismissRequest = { clearing = false },
         title = { Text("Clear recent files?") },

@@ -21,13 +21,13 @@ private data class Downloads(val count: Int, val bytes: Long)
 
 /** Storage used by re-downloadable PDFs, hidden when there are none. */
 @Composable
-internal fun DownloadedPdfsCard(visible: Boolean, busyKey: String?) {
+internal fun DownloadedPdfsRow(enabled: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
-    // Recounts when the page reappears, a download finishes or the files are cleared.
-    val downloads by produceState(Downloads(0, 0), visible, busyKey, revision) {
+    // Recount when Settings opens or the files are cleared.
+    val downloads by produceState(Downloads(0, 0), revision) {
         value = withContext(Dispatchers.IO) {
             val files = downloadedPdfs(context.filesDir)
             Downloads(files.size, files.sumOf { it.length() })
@@ -35,25 +35,10 @@ internal fun DownloadedPdfsCard(visible: Boolean, busyKey: String?) {
     }
     if (downloads.count == 0) return
     val size = Formatter.formatShortFileSize(context, downloads.bytes)
-    val colors = MsritianTheme.colors
-    Column {
-        ResourceSectionLabel("Storage", Modifier.padding(start = 12.dp))
-        ResourceCard {
-            ResourceRow(
-                "Downloaded PDFs",
-                "${downloads.count} ${if (downloads.count == 1) "file" else "files"} · $size",
-                leading = {
-                    Icon(painterResource(R.drawable.ic_pdf_download), null, Modifier.size(19.dp), tint = colors.textSecondary)
-                },
-                accessory = {
-                    TextButton(onClick = { confirming = true }, modifier = Modifier.padding(end = 8.dp)) {
-                        Text("Clear", color = colors.accentText)
-                    }
-                },
-                onClick = { confirming = true },
-            )
-        }
-    }
+    HairlineDivider(startIndent = 16.dp)
+    GroupedRow("Downloaded PDFs",
+        subtitle = "${downloads.count} ${if (downloads.count == 1) "file" else "files"} · $size",
+        enabled = enabled, onClick = { confirming = true })
     if (confirming) AppAlertDialog(
         onDismissRequest = { confirming = false },
         title = { Text("Clear downloaded PDFs?") },
