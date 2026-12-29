@@ -1,5 +1,7 @@
 package dev.msritian.ui
 
+import dev.msritian.resources.canSearchPdfOnExtension
+import dev.msritian.resources.pdfExtensionPages
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -490,7 +492,7 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                             exports = exports,
                             search = {
                                 if (search) endSearch()
-                                else if (index != null || Build.VERSION.SDK_INT >= 35) { clearSelection(); search = true }
+                                else if (index != null || Build.VERSION.SDK_INT >= 35 || canSearchPdfOnExtension()) { clearSelection(); search = true }
                                 else searchUnavailable = true
                             },
                         )
@@ -527,7 +529,9 @@ private fun ReaderSearch(
             val job = coroutineContext.job
             pdfResult {
                 if (index != null) assets.open("syllabus/${index.id}.idx").bufferedReader().useLines { searchPages(it, query) }
-                else if (Build.VERSION.SDK_INT >= 35) file.readPdf { pdf ->
+                else if (Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()) {
+                    file.pdfExtensionPages(query.trim()) { job.ensureActive() }
+                } else if (Build.VERSION.SDK_INT >= 35) file.readPdf { pdf ->
                     val term = query.trim()
                     var searched = 0
                     val matches = buildList {

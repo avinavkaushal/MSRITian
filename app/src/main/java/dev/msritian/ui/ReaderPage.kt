@@ -9,6 +9,10 @@ import android.graphics.Point
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ext.SdkExtensions
+import dev.msritian.resources.pdfExtensionMatches
+import dev.msritian.resources.canSearchPdfOnExtension
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.RectF
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -64,14 +68,25 @@ internal fun PdfPage(
     var failed by remember(index) { mutableStateOf(false) }
     val selectText by rememberUpdatedState(select)
     val followLink by rememberUpdatedState(follow)
-    LaunchedEffect(index, pixels, highlight) {
+    val highlightColor = MsritianTheme.colors.accent.copy(alpha = .32f).toArgb()
+    LaunchedEffect(index, pixels, highlight, highlightColor) {
         failed = false
         if (rendered != null) delay(120)
         val page = withContext(Dispatchers.IO) {
             renderLock.withLock {
+                // Searched before rendering, so only one renderer has the file open at a time.
+                val words = highlight.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct().take(8)
+                val matches = if (words.isNotEmpty() && Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()) {
+                    pdfResult { file.pdfExtensionMatches(index, words) }.orEmpty()
+                } else emptyList()
                 pdfResult {
                     file.readPdf { pdf ->
-                        pdf.openPage(index).use { RenderedPage(it.renderBitmap(pixels, highlight), it.width, it.height) }
+                        pdf.openPage(index).use {
+                            val found = if (Build.VERSION.SDK_INT >= 35) words.flatMap { word ->
+                                pdfResult { it.searchText(word) }.orEmpty().flatMap { match -> match.bounds }
+                            } else matches
+                            RenderedPage(it.renderBitmap(pixels, found, highlightColor), it.width, it.height)
+                        }
                     }
                 }
             }
@@ -176,10 +191,14 @@ private fun pdfPoint(position: Offset, width: Int, height: Int, page: RenderedPa
 }
 
 internal suspend fun renderPdfThumbnail(file: File, index: Int): Bitmap? = renderLock.withLock {
-    pdfResult { file.readPdf { pdf -> pdf.openPage(index).use { it.renderBitmap(216, "") } } }
+    pdfResult { file.readPdf { pdf -> pdf.openPage(index).use { it.renderBitmap(216) } } }
 }
 
-private fun PdfRenderer.Page.renderBitmap(pixels: Int, highlight: String): Bitmap {
+private fun PdfRenderer.Page.renderBitmap(
+    pixels: Int,
+    matches: List<RectF> = emptyList(),
+    matchColor: Int = 0,
+): Bitmap {
     val pageWidth = width.toDouble()
     val pageHeight = height.toDouble()
     check(pageWidth > 0 && pageHeight > 0)
@@ -190,15 +209,11 @@ private fun PdfRenderer.Page.renderBitmap(pixels: Int, highlight: String): Bitma
     return createBitmap(bitmapWidth, bitmapHeight).apply {
         eraseColor(Color.WHITE)
         render(this, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-        if (Build.VERSION.SDK_INT >= 35 && highlight.isNotEmpty()) {
+        if (matches.isNotEmpty()) {
             val canvas = Canvas(this)
             canvas.concat(transform)
-            val paint = Paint().apply { color = 0x65FFBC00 }
-            for (word in highlight.split(Regex("\\s+")).distinct().take(8)) {
-                pdfResult { searchText(word) }?.forEach { match ->
-                    match.bounds.forEach { canvas.drawRect(it, paint) }
-                }
-            }
+            val paint = Paint().apply { color = matchColor }
+            matches.forEach { canvas.drawRect(it, paint) }
         }
     }
 }
