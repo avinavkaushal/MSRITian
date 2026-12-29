@@ -38,7 +38,11 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
     HairlineDivider(startIndent = 16.dp)
     GroupedRow("Downloaded PDFs",
         subtitle = "${downloads.count} ${if (downloads.count == 1) "file" else "files"} · $size",
-        enabled = enabled, onClick = { confirming = true })
+        enabled = enabled, onClick = { confirming = true },
+        trailing = {
+            Text("Clear", style = MsritianTheme.typography.bodySecondary,
+                color = if (enabled) MsritianTheme.colors.accentText else MsritianTheme.colors.muted)
+        })
     if (confirming) AppAlertDialog(
         onDismissRequest = { confirming = false },
         title = { Text("Clear downloaded PDFs?") },
