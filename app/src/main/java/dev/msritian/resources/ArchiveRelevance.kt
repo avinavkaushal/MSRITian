@@ -34,7 +34,7 @@ internal data class ArchiveEnrollment(val context: ResourceContext, val courses:
     }
 }
 
-internal enum class PaperScope { MY_SUBJECTS, BRANCH, ALL }
+internal enum class PaperScope { BRANCH, ALL }
 internal enum class PaperMatch { ENROLLED, PRIOR_SUBJECT, CURRICULUM, ARCHIVE }
 
 internal class ArchiveCurriculum(lines: Sequence<String>) {
@@ -115,7 +115,6 @@ internal class ArchiveRelevance(
         val sciences = enrolled.keys.mapNotNull { it.cycle() }.distinct()
         if (sciences.isEmpty()) curriculum.cycle(branch, semester) else sciences.singleOrNull()
     } else null
-    val defaultScope = if (enrolled.isEmpty()) PaperScope.BRANCH else PaperScope.MY_SUBJECTS
 
     // A reviewed file-to-code link establishes the historical subject. A conflicting
     // portal title still disqualifies it from personal recommendations.
@@ -202,7 +201,7 @@ internal class ArchiveRelevance(
     }
 
     fun select(
-        papers: List<ArchivePaper>, scope: PaperScope = defaultScope,
+        papers: List<ArchivePaper>, scope: PaperScope = PaperScope.BRANCH,
     ): List<ArchivePaper> {
         val selected = papers.filter {
             semester in it.semesters && (programme in it.programmes || it.programmes.isEmpty()) &&
@@ -213,9 +212,7 @@ internal class ArchiveRelevance(
         return buildList {
             addAll(ranked[PaperMatch.ENROLLED].orEmpty())
             addAll(ranked[PaperMatch.PRIOR_SUBJECT].orEmpty())
-            if (scope == PaperScope.BRANCH) {
-                addAll(ranked[PaperMatch.CURRICULUM].orEmpty())
-            }
+            addAll(ranked[PaperMatch.CURRICULUM].orEmpty())
         }
     }
 }
@@ -234,7 +231,7 @@ internal class ArchiveResults(
 
 internal fun ArchiveCurriculum.results(
     papers: List<ArchivePaper>, context: ResourceContext, programme: String, enrollment: ArchiveEnrollment,
-    scope: PaperScope? = null,
+    scope: PaperScope = PaperScope.BRANCH,
 ): ArchiveResults {
     val year = requireNotNull(context.year)
     val branch = requireNotNull(context.branch)
@@ -243,28 +240,24 @@ internal fun ArchiveCurriculum.results(
     val fallback = mutableSetOf<Int>()
     val terms = (year * 2 - 1..year * 2).associateWith { semester ->
         val engine = ArchiveRelevance(this, context.copy(semester = semester), programme, enrollment)
-        val matches = engine.select(papers, scope ?: engine.defaultScope)
-        if (scope == PaperScope.MY_SUBJECTS || (scope == null && matches.isNotEmpty())) {
-            matches
-        } else {
-            // Keep browsing distinct from recommendations, including pre-upgrade primary cache rows.
-            val archive = papers.filter {
-                (it.source?.department == primary || programme == "B.Arch" && programme in it.programmes) &&
-                    semester in it.semesters &&
-                    (programme in it.programmes || it.programmes.isEmpty()) &&
-                    (it.namedBranches.isEmpty() || branch.code in it.namedBranches)
-            }
-            if (matches.isEmpty() && archive.isNotEmpty()) fallback += semester
-            // Rank relevant groups first without splitting a subject across two cards.
-            // Both subsets contain the original row objects. Identity keeps duplicate IDs distinct.
-            val rank = java.util.IdentityHashMap<ArchivePaper, Int>(matches.size)
-            matches.forEachIndexed { index, paper -> rank[paper] = index }
-            val primaryRows = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ArchivePaper, Boolean>())
-            primaryRows.addAll(archive)
-            papers.filter { it in rank || it in primaryRows }.archiveSubjects()
-                .sortedBy { group -> group.papers.minOf { rank[it] ?: Int.MAX_VALUE } }
-                .flatMap { it.papers }
+        val matches = engine.select(papers, scope)
+        // Keep browsing distinct from recommendations, including pre-upgrade primary cache rows.
+        val archive = papers.filter {
+            (it.source?.department == primary || programme == "B.Arch" && programme in it.programmes) &&
+                semester in it.semesters &&
+                (programme in it.programmes || it.programmes.isEmpty()) &&
+                (it.namedBranches.isEmpty() || branch.code in it.namedBranches)
         }
+        if (matches.isEmpty() && archive.isNotEmpty()) fallback += semester
+        // Rank relevant groups first without splitting a subject across two cards.
+        // Both subsets contain the original row objects. Identity keeps duplicate IDs distinct.
+        val rank = java.util.IdentityHashMap<ArchivePaper, Int>(matches.size)
+        matches.forEachIndexed { index, paper -> rank[paper] = index }
+        val primaryRows = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<ArchivePaper, Boolean>())
+        primaryRows.addAll(archive)
+        papers.filter { it in rank || it in primaryRows }.archiveSubjects()
+            .sortedBy { group -> group.papers.minOf { rank[it] ?: Int.MAX_VALUE } }
+            .flatMap { it.papers }
     }
     return ArchiveResults(papers, terms, fallback)
 }

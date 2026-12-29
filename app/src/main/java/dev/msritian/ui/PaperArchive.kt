@@ -56,9 +56,8 @@ internal fun ColumnScope.PapersDestination(
     val enrolled = if (branch?.supportingDepartment == true) emptySet() else enrollment.forSelection(context).keys
     val discovery = remember(app) { ArchiveDiscovery(app.getSharedPreferences("archive-discovery", 0)) }
     var metadata by remember { mutableStateOf<Pair<ArchiveIndex, ArchiveCurriculum>?>(null) }
-    val scopes = if (enrolled.isNotEmpty()) PaperScope.entries else listOf(PaperScope.BRANCH, PaperScope.ALL)
-    var requestedScope by rememberSaveable(context, enrolled.isNotEmpty()) { mutableStateOf(scopes.first()) }
-    val selectedScope = requestedScope.takeIf { it in scopes } ?: PaperScope.BRANCH
+    val scopes = PaperScope.entries
+    var selectedScope by rememberSaveable(context) { mutableStateOf(PaperScope.BRANCH) }
     var period by rememberSaveable(context) { mutableStateOf(PaperPeriod.current(context.semester)) }
     val extra = period.takeIf { selectedScope == PaperScope.ALL &&
         (it == PaperPeriod.UNCLASSIFIED || it == PaperPeriod.HISTORICAL_MCA) }
@@ -97,8 +96,7 @@ internal fun ColumnScope.PapersDestination(
                 else -> studyYear.toString()
             }
             val all = selectedScope == PaperScope.ALL
-            val codes = if (selectedScope == PaperScope.MY_SUBJECTS) enrolled
-                else enrolled + curriculum.requiredCodes(branch.code, studyYear)
+            val codes = enrolled + curriculum.requiredCodes(branch.code, studyYear)
             val initial = withContext(Dispatchers.IO) {
                 discovery.known(selection, yearKey, branch, codes, all)
             }
@@ -157,10 +155,10 @@ internal fun ColumnScope.PapersDestination(
 
     val refresh = { request += 1 }
     val selectScope: (PaperScope) -> Unit = { next ->
-        if (next == PaperScope.MY_SUBJECTS || (extra != null && next != PaperScope.ALL)) {
+        if (extra != null && next != PaperScope.ALL) {
             period = PaperPeriod.current(context.semester)
         }
-        requestedScope = next
+        selectedScope = next
     }
     ResourceTopBar("Question papers", onBack, subtitle = context.label) {
         IconButton(onClick = refresh, enabled = context.ready && !loading,
@@ -171,9 +169,6 @@ internal fun ColumnScope.PapersDestination(
     PullToRefreshBox(modifier = Modifier.weight(1f), isRefreshing = loading && papers != null, indicator = {}, onRefresh = { if (context.ready && !loading) refresh() }) {
         PaperList(results, context, dockClearance, scopes, selectedScope, selectScope, period,
             selectPeriod = { next ->
-                if (selectedScope == PaperScope.MY_SUBJECTS && next != PaperPeriod.current(context.semester)) {
-                    selectScope(PaperScope.BRANCH)
-                }
                 period = next
             },
             allowUnclassified = extra == PaperPeriod.UNCLASSIFIED || plan?.programme == "B.E.",
@@ -247,7 +242,6 @@ private fun ArchivePaper.resourceFile() =
     ResourceFile(key, title.resourceTitleCase(), examLabel, examSession = session.ifBlank { null }, archiveFormat = format)
 
 private val PaperScope.label get() = when (this) {
-    PaperScope.MY_SUBJECTS -> "My subjects"
     PaperScope.BRANCH -> "Branch papers"
     PaperScope.ALL -> "All papers"
 }
@@ -354,12 +348,10 @@ private fun PaperList(
             if (groups.isEmpty() && listMessage == null && loading && !preparing) item { ResourceStatus("Loading question papers…") }
             if (groups.isEmpty() && listMessage == null && !loading && !preparing) item {
                 val next = when (selectedScope) {
-                    PaperScope.MY_SUBJECTS -> PaperScope.BRANCH
                     PaperScope.BRANCH -> PaperScope.ALL
                     PaperScope.ALL -> null
                 }
-                ResourceStatus(if (selectedScope == PaperScope.MY_SUBJECTS && source?.subjects.isNullOrEmpty())
-                    "No confirmed matches for your enrolled subjects." else "No matching papers")
+                ResourceStatus("No matching papers")
                 if (next != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { selectScope(next) }) { Text(next.label) }
             }
             itemsIndexed(visible, key = { _, group -> group.key }) { index, group ->

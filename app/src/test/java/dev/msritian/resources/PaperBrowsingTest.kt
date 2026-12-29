@@ -46,8 +46,7 @@ class PaperBrowsingTest {
     }
 
     @Test fun scopeControlsFallbackAndSharedPapersAppearOnce() {
-        assertEquals(listOf(signals), visible(PaperScope.MY_SUBJECTS, 2))
-        assertTrue(visible(PaperScope.MY_SUBJECTS, 1).isEmpty())
+        assertEquals(listOf(PaperScope.BRANCH, PaperScope.ALL), PaperScope.entries.toList())
         assertEquals(listOf(signals, shared), visible(PaperScope.BRANCH, 2))
         assertEquals(listOf(shared), visible(PaperScope.BRANCH, 1))
         assertEquals(2, visible(PaperScope.BRANCH, null).size)

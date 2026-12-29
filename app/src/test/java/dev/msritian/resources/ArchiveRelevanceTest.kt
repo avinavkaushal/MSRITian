@@ -32,7 +32,6 @@ class ArchiveRelevanceTest {
 
     @Test fun activeProfileOnlyAndExactCodesBeforeReviewedHistory() {
         val relevance = engine(course(" 26-zz 21 "), course("26ZZ22", choice.subject, "another"))
-        assertEquals(PaperScope.MY_SUBJECTS, relevance.defaultScope)
         assertEquals(listOf(base, prior), relevance.select(listOf(prior, choice, base)))
         assertEquals(PaperMatch.PRIOR_SUBJECT, relevance.match(prior))
         assertEquals(PaperMatch.ARCHIVE, relevance.match(prior.copy(id = "unreviewed-id")))
@@ -44,11 +43,10 @@ class ArchiveRelevanceTest {
     @Test fun noEnrollmentUsesRequiredSubjectsAndEnforcesCycle() {
         val physics = base.copy(codes = "26PYE22", subject = "Physics")
         val chemistry = base.copy(codes = "26CYE22", subject = "Chemistry")
-        assertEquals(PaperScope.BRANCH, engine().defaultScope)
         assertEquals(listOf(base, physics), engine().select(listOf(base, choice, chemistry, physics)))
         val alternate = engine(course("26CYE22", "Chemistry"))
         assertEquals(listOf(chemistry), alternate.select(listOf(physics, chemistry), PaperScope.BRANCH))
-        assertEquals(listOf(choice), engine(course("26ZZ22", choice.subject)).select(listOf(base, choice)))
+        assertEquals(listOf(choice, base), engine(course("26ZZ22", choice.subject)).select(listOf(base, choice)))
     }
 
     @Test fun partialEnrollmentKeepsCycleAndReviewedHistoryAcceptsShortTitles() {
@@ -64,7 +62,7 @@ class ArchiveRelevanceTest {
             assertEquals(PaperMatch.PRIOR_SUBJECT, engine(course("26ZZ21", name)).match(prior))
         }
         val conflict = engine(course("26ZZ21", "Structural Mechanics"))
-        assertTrue(conflict.select(listOf(prior)).isEmpty())
+        assertEquals(PaperMatch.CURRICULUM, conflict.match(prior))
         assertEquals(listOf(prior), conflict.select(listOf(prior), PaperScope.BRANCH))
     }
 
@@ -87,7 +85,7 @@ class ArchiveRelevanceTest {
                     "CS", "CS$wrong", "Communication Systems $wrong$suffix",
                     "Communication Systems$suffix", "CS$wrong$initial", "CS$initial")) {
                     val relevance = personal(name)
-                    assertTrue("$name must not imply $part", relevance.select(papers).isEmpty())
+                    assertTrue("$name must not imply $part", papers.all { relevance.match(it) == PaperMatch.CURRICULUM })
                     assertEquals(papers, relevance.select(papers, PaperScope.BRANCH))
                 }
                 for (name in listOf("Communication Systems-$part$suffix", "CS $part$initial")) {
@@ -131,7 +129,7 @@ class ArchiveRelevanceTest {
             assertEquals(PaperMatch.CURRICULUM, branch.match(paper))
             assertEquals(PaperMatch.PRIOR_SUBJECT, personal.match(paper))
             val conflicting = ArchiveRelevance(rules, context, "B.E.", input(course("26ZZ21", "Materials")))
-            assertTrue(conflicting.select(listOf(paper)).isEmpty())
+            assertEquals(PaperMatch.CURRICULUM, conflicting.match(paper))
             assertEquals(PaperMatch.ARCHIVE, personal.match(paper.copy(subject = "Other course")))
             assertEquals(PaperMatch.ARCHIVE, personal.match(paper.copy(semesters = listOf(1))))
         }
@@ -178,10 +176,10 @@ class ArchiveRelevanceTest {
         val archive = base.copy(codes = "OLD22", source = ArchiveRoute("fy", "1"))
         val unknown = archive.copy(semesters = emptyList())
         val result = curriculum.results(listOf(base, archive, unknown), context, "B.E.", input(course("OTHER21")))
-        assertEquals(setOf(2), result.archiveFallback)
-        assertEquals(listOf(archive), result.bySemester[2])
+        assertTrue(result.archiveFallback.isEmpty())
+        assertEquals(listOf(base, archive), result.bySemester[2])
         assertEquals(3, result.papers.size)
-        assertTrue(engine(course("OTHER21")).select(listOf(base, archive, unknown)).isEmpty())
+        assertEquals(listOf(base), engine(course("OTHER21")).select(listOf(base, archive, unknown)))
     }
 
     @Test fun reviewedRoutingAndBranchNamesDoNotOverrideTitleConflicts() {
@@ -189,11 +187,13 @@ class ArchiveRelevanceTest {
         assertTrue(curriculum.matchingHeaders(setOf("26ZZ22")).isEmpty())
         val named = base.copy(namedBranches = setOf("EIE"))
         val conflict = engine(course("26ZZ21", "Other subject"))
-        assertTrue(conflict.select(listOf(named)).isEmpty())
+        assertEquals(PaperMatch.CURRICULUM, conflict.match(named))
         assertTrue(engine(course("25ZZ22", "Other subject"))
             .select(listOf(named.copy(id = "shared-id"))).isEmpty())
         val blank = engine(course("26ZZ21", ""))
-        assertEquals(listOf(base), blank.select(listOf(base, named.copy(subject = "Older subject"))))
+        val older = named.copy(subject = "Older subject")
+        assertEquals(PaperMatch.CURRICULUM, blank.match(older))
+        assertEquals(listOf(base, older), blank.select(listOf(older, base)))
     }
 
     @Test fun listingVariantsRequireTheExactCodeTermAndCurrentSubject() {
