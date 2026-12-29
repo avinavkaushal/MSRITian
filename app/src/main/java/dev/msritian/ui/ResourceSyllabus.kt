@@ -71,8 +71,8 @@ internal fun ColumnScope.SyllabusDestination(
     ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
     if (courses.isNotEmpty()) ResourceSearch(query, { query = it }, "Search courses",
         Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 6.dp))
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = resourceListPadding(dockClearance)) {
-        if (source != null && item != null) {
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp + dockClearance)) {
+        if (source != null) {
             item {
                 SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
             }
@@ -83,7 +83,7 @@ internal fun ColumnScope.SyllabusDestination(
                 CourseGroup.entries.forEach { group ->
                     val entries = groups[group] ?: return@forEach
                     item(key = "course-group-${group.name}") {
-                        ResourceSectionLabel(group.label, Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        ResourceSectionLabel(group.label, Modifier.padding(top = 14.dp, bottom = 6.dp))
                     }
                     itemsIndexed(entries, key = { index, course -> "${course.code}-${course.number}-$index" }) { index, course ->
                         val target = source.copy(page = course.number, indexedPage = true)
@@ -131,7 +131,7 @@ internal fun ColumnScope.SyllabusDestination(
     if (options && source != null) GroupedSheet("Syllabus options", dismiss = { options = false }) {
         SheetGroup {
             if (editions.size > 1) {
-                SheetRow("Change edition", value = item?.label, onClick = { options = false; choosingEdition = true })
+                SheetRow("Change edition", value = item.label, onClick = { options = false; choosingEdition = true })
                 SheetDivider()
             }
             SheetRow(if (downloaded) "Refresh download" else "Download PDF", action = true, trailing = {},
@@ -165,7 +165,7 @@ private fun SyllabusCoverCard(
 ) {
     val colors = MsritianTheme.colors
     val drawIn = rememberVectorDrawIn("syllabus_cover_art", emptyMotion, animateCopy = false)
-    ResourceCard(Modifier.padding(bottom = 12.dp)) {
+    ResourceCard {
         Box(Modifier.fillMaxWidth().height(124.dp).clipToBounds()
             .combinedClickable(role = Role.Button, enabled = !downloading, onClick = open,
                 onLongClick = options, onLongClickLabel = "Syllabus options")) {
