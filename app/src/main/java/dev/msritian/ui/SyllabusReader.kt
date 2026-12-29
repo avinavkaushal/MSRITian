@@ -1,6 +1,9 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.graphics.Point
@@ -286,32 +289,59 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
 
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
-    val scrollIntent = remember(density) { ReaderScrollIntent(with(density) { 10.dp.toPx() }) }
-    var scrollingDocument by remember { mutableStateOf(false) }
-    val scrollObserver = remember(scrollIntent) {
+    val scrollIntent = remember(density) { ReaderScrollIntent(with(density) { 64.dp.toPx() }) }
+    val keepChromeVisible = touchExploration() || search || selectionRequest != null ||
+        menu || navigating || jump || info || searchUnavailable || selectionMessage != null
+    val edge = current == 1 || current == doc.count || !list.canScrollBackward || !list.canScrollForward
+    val pinned by rememberUpdatedState(keepChromeVisible || edge)
+    val movingZoom by rememberUpdatedState(renderScale != null || pendingPan != null)
+    val animateChrome = ValueAnimator.areAnimatorsEnabled()
+    var progress by remember { mutableFloatStateOf(if (showControls) 0f else 1f) }
+    var dragging by remember { mutableStateOf(false) }
+    val scrollObserver = remember(scrollIntent, animateChrome) {
         object : NestedScrollConnection {
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && consumed.y != 0f) {
-                    scrollingDocument = scrollIntent.scrollBy(consumed.y)
-                }
+                if (consumed.y == 0f || pinned || movingZoom ||
+                    (!dragging && source != NestedScrollSource.UserInput)) return Offset.Zero
+                if (!dragging) scrollIntent.reset(progress)
+                dragging = true
+                val value = scrollIntent.scrollBy(consumed.y)
+                progress = if (animateChrome) value else scrollIntent.target()
                 return Offset.Zero
             }
         }
     }
     LaunchedEffect(list, scrollIntent) {
         snapshotFlow { list.isScrollInProgress }.collect { scrolling ->
-            if (!scrolling) {
-                scrollIntent.settled()
-                scrollingDocument = false
+            if (!scrolling && dragging) {
+                showControls = scrollIntent.target() == 0f
+                dragging = false
             }
         }
     }
-    val keepChromeVisible = touchExploration() || search || selectionRequest != null ||
-        menu || navigating || jump || info || searchUnavailable
-    val chromeVisible = readerChromeVisible(showControls, scrollingDocument && list.isScrollInProgress, keepChromeVisible)
-    val animateChrome = ValueAnimator.areAnimatorsEnabled()
-    val chromeEnter = if (animateChrome) fadeIn(tween(180)) else EnterTransition.None
-    val chromeExit = if (animateChrome) fadeOut(tween(110)) else ExitTransition.None
+    LaunchedEffect(edge, keepChromeVisible, navigationEpoch) {
+        if (edge || keepChromeVisible) showControls = true
+        if (edge || keepChromeVisible) dragging = false
+    }
+    LaunchedEffect(showControls, dragging, keepChromeVisible, animateChrome) {
+        if (!dragging) {
+            val target = if (showControls || keepChromeVisible) 0f else 1f
+            if (!animateChrome || keepChromeVisible) progress = target
+            else animate(progress, target, animationSpec = spring(dampingRatio = 1f, stiffness = 340f)) {
+                value, _ -> progress = value
+            }
+        }
+    }
+    val chromeVisible = keepChromeVisible || progress < 1f
+    fun Modifier.chrome(edgeSign: Float) = graphicsLayer {
+        val amount = if (keepChromeVisible) 0f else progress
+        alpha = 1f - amount
+        if (animateChrome) {
+            scaleX = 1f - .05f * amount
+            scaleY = scaleX
+            translationY = edgeSign * size.height * amount * .45f
+        }
+    }
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var chromeHeight by remember { mutableIntStateOf(0) }
     var actionsHeight by remember { mutableIntStateOf(0) }
@@ -398,7 +428,7 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                 }
             }
         }
-        AnimatedVisibility(chromeVisible, Modifier.align(Alignment.TopCenter), enter = chromeEnter, exit = chromeExit) {
+        if (chromeVisible) Box(Modifier.align(Alignment.TopCenter).chrome(-1f)) {
             Box(Modifier.fillMaxWidth()) {
                 Column(
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
@@ -449,7 +479,7 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                     }
                 }
             }
-            AnimatedVisibility(chromeVisible && !imeShown, enter = chromeEnter, exit = chromeExit) {
+            if (chromeVisible && !imeShown) Box(Modifier.chrome(1f)) {
                 Box(Modifier.fillMaxWidth().onSizeChanged { actionsHeight = it.height }) {
                     Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))) {
                         ReaderControls(

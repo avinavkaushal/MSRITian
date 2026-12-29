@@ -1,23 +1,16 @@
 package dev.msritian.ui
 
-import kotlin.math.abs
+internal class ReaderScrollIntent(private val distance: Float) {
+    var progress = 0f
+        private set
 
-/** Distinguishes document travel from taps, scroll jitter and programmatic page jumps. */
-internal class ReaderScrollIntent(private val threshold: Float) {
-    private var travel = 0f
-    private var active = false
+    fun reset(value: Float) { progress = value.coerceIn(0f, 1f) }
 
-    fun scrollBy(consumed: Float): Boolean {
-        travel += consumed
-        active = active || abs(travel) >= threshold
-        return active
+    fun scrollBy(consumed: Float, blocked: Boolean = false, user: Boolean = true): Float {
+        if (blocked) reset(0f)
+        else if (user) reset(progress - consumed / distance)
+        return progress
     }
 
-    fun settled() {
-        travel = 0f
-        active = false
-    }
+    fun target() = if (progress >= .5f) 1f else 0f
 }
-
-internal fun readerChromeVisible(manuallyVisible: Boolean, scrolling: Boolean, keepVisible: Boolean): Boolean =
-    manuallyVisible && (!scrolling || keepVisible)
