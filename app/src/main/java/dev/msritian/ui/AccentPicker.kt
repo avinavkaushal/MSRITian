@@ -12,7 +12,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.draw.rotate
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,14 +68,6 @@ internal fun AccentPicker(selected: AccentColor, enabled: Boolean, onSelect: (Ac
                     }
                 }
             }
-        }
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            PrimaryButton(onClick = { open = false }) { Text("Done") }
-            Switch(true, null, colors = settingsSwitchColors())
-            Text("Home", Modifier.background(colors.accentContainer, CircleShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp), color = colors.onAccentContainer,
-                style = MsritianTheme.typography.captionMedium)
         }
     }
 }
