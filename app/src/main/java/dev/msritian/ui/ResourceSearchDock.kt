@@ -1,6 +1,9 @@
 package dev.msritian.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -31,11 +34,17 @@ internal fun ResourceSearchDock(backdrop: GraphicsLayer, query: String, update: 
         keyboard?.hide()
     }
     BackHandler(focused) { dismiss() }
+    val expanded = focused || query.isNotEmpty()
+    val progress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 420f),
+        label = "Search expansion",
+    )
     DockFrame(Modifier.imePadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DockGlass(backdrop, Modifier.weight(1f)) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+            DockGlass(backdrop, Modifier.fillMaxWidth().padding(end = 64.dp * progress)) {
                 Row(Modifier.heightIn(min = 56.dp)
-                    .background(colors.surface.copy(alpha = .64f), CircleShape)
+                    .background(colors.surface.copy(alpha = .64f * progress), CircleShape)
                     .padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_pdf_search), null, Modifier.size(20.dp), tint = colors.muted)
@@ -50,8 +59,12 @@ internal fun ResourceSearchDock(backdrop: GraphicsLayer, query: String, update: 
                     }
                 }
             }
-            if (focused || query.isNotEmpty()) DockGlass(backdrop, Modifier.size(56.dp)) {
-                IconButton(onClick = { update(""); dismiss() }, modifier = Modifier.fillMaxSize()) {
+            if (progress > 0f) DockGlass(backdrop, Modifier.size(56.dp).graphicsLayer {
+                alpha = progress
+                scaleX = .75f + .25f * progress
+                scaleY = scaleX
+            }) {
+                IconButton(onClick = { update(""); dismiss() }, enabled = expanded, modifier = Modifier.fillMaxSize()) {
                     Icon(painterResource(R.drawable.ic_pdf_close), "Close search", Modifier.size(22.dp), tint = colors.accentText)
                 }
             }
