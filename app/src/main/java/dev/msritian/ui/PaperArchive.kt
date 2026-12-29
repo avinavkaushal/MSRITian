@@ -285,7 +285,7 @@ private fun PaperList(
             PaperGroups(results.visible(selectedScope, semester))
         }
     }
-    var query by rememberSaveable(context) { mutableStateOf("") }
+    val query = LocalResourceQuery.current
     var year by rememberSaveable(context, selectedScope, period) { mutableStateOf<Int?>(null) }
     var type by rememberSaveable(context, selectedScope, period) { mutableStateOf<PaperType?>(null) }
     val periods = PaperPeriod.entries.filter {
@@ -329,8 +329,6 @@ private fun PaperList(
             PaperFilter("scope", selectedScope.label, scopes, selectedScope, { it.label }, selectScope)
         } else SegmentedControl(scopes, selectedScope, selectScope, { it.label },
             Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("paper_scope"), fitLabels = true)
-        ResourceSearch(query, { query = it }, "Search question papers",
-            Modifier.padding(horizontal = 20.dp).padding(vertical = 6.dp))
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = resourceListPadding(dockClearance)) {
             item {
                 if (compact) {

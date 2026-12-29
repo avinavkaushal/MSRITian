@@ -46,7 +46,7 @@ internal fun ColumnScope.SyllabusDestination(
     val editions = remember(context) { syllabusEditions(context.branch?.department, context.semester) }
     var editionKey by rememberSaveable(context.branch?.code, context.year) { mutableStateOf<String?>(null) }
     val item = editions.firstOrNull { it.key == editionKey } ?: editions.firstOrNull()
-    var query by rememberSaveable(item?.key) { mutableStateOf("") }
+    val query = LocalResourceQuery.current
     var choosingEdition by remember(context.branch?.code, context.semester) { mutableStateOf(false) }
     var options by remember(item?.key) { mutableStateOf(false) }
     var removing by remember(item?.key) { mutableStateOf(false) }
@@ -69,8 +69,6 @@ internal fun ColumnScope.SyllabusDestination(
     }
 
     ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
-    if (courses.isNotEmpty()) ResourceSearch(query, { query = it }, "Search courses",
-        Modifier.padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 6.dp))
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp + dockClearance)) {
         if (source != null) {
             item {

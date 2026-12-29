@@ -386,24 +386,9 @@ internal fun TabBar(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val scope = rememberCoroutineScope()
 
-    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
-        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center) {
-        val capsule = RoundedCornerShape(30.dp)
+    DockFrame(modifier) {
         val pillShape = RoundedCornerShape(50)
-        val rim = Brush.linearGradient(
-            listOf(
-                GlassWhite.copy(alpha = if (dark) 0.42f else 0.98f),
-                c.onSurface.copy(alpha = if (dark) 0.1f else 0.14f),
-                GlassWhite.copy(alpha = if (dark) 0.24f else 0.88f),
-            ),
-        )
-        // Only the backdrop clips to the dock. The held capsule can clear its rim.
-        Box(Modifier.widthIn(max = 480.dp).fillMaxWidth()) {
-            Surface(Modifier.matchParentSize(), shape = capsule, color = Color.Transparent,
-                shadowElevation = 5.dp, border = BorderStroke(1.dp, rim)) {
-                Box { NavigationGlass(backdrop, dark) }
-            }
+        DockGlass(backdrop, Modifier.fillMaxWidth()) {
             Box(Modifier.fillMaxWidth().padding(5.dp)) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val estimatedInnerWidthPx = with(density) { maxWidth.toPx() }
@@ -918,5 +903,35 @@ internal fun TabBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun DockFrame(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(
+        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.widthIn(max = 480.dp).fillMaxWidth()) { content() }
+    }
+}
+
+@Composable
+internal fun DockGlass(backdrop: GraphicsLayer, modifier: Modifier, content: @Composable () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val dark = c.background.luminance() < 0.5f
+    Box(modifier) {
+        val capsule = RoundedCornerShape(30.dp)
+        val rim = Brush.linearGradient(
+            listOf(
+                GlassWhite.copy(alpha = if (dark) 0.42f else 0.98f),
+                c.onSurface.copy(alpha = if (dark) 0.1f else 0.14f),
+                GlassWhite.copy(alpha = if (dark) 0.24f else 0.88f),
+            ),
+        )
+        Surface(Modifier.matchParentSize(), shape = capsule, color = Color.Transparent,
+            shadowElevation = 5.dp, border = BorderStroke(1.dp, rim)) {
+            Box { NavigationGlass(backdrop, dark) }
+        }
+        content()
     }
 }

@@ -705,7 +705,7 @@ fun Dashboard(
         CompositionLocalProvider(LocalTour provides stage, LocalSheetGuide provides guide) {
         val searchDestination = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
             resourcePage in listOf(ResourceDestination.SYLLABUS, ResourceDestination.PAPERS)
-        val keyboardOnResources = searchDestination && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        var resourceQuery by rememberSaveable(resourcePage, resourceSelection.value) { mutableStateOf("") }
         val savedPending by savedResources.removals.state.collectAsStateWithLifecycle()
         val selectedSaved = savedResources.selected
         val savedArchiveSelection = remember(selectedSaved) {
@@ -741,7 +741,12 @@ fun Dashboard(
             bottomBar = {
                 if (profileOwnsDock) {
                     Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
-                } else if (keyboardOnResources || (tab == Tab.PROFILE && settingsOpen)) {
+                } else if (searchDestination) {
+                    ResourceSearchDock(backdrop, resourceQuery, { resourceQuery = it },
+                        if (resourcePage == ResourceDestination.PAPERS) "Search question papers" else "Search courses")
+                } else if (savedOpen && selectedSaved.isEmpty()) {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+                } else if (tab == Tab.PROFILE && settingsOpen) {
                     Spacer(Modifier.height(0.dp))
                 } else if (savedOpen && selectedSaved.isNotEmpty()) {
                     ArchiveBar(backdrop, savedArchiveSelection, savedResources.available, busy = false,
@@ -1094,8 +1099,8 @@ fun Dashboard(
                             key(resources) {
                                 ResourceDestinationScreen(resources, resourceSelection,
                                     insets.calculateTopPadding(),
-                                    if (keyboardOnResources) 0.dp else insets.calculateBottomPadding(),
-                                    savedResources, pageMotion::back, emptyMotion = plannerEmptyMotion,
+                                    insets.calculateBottomPadding(), query = resourceQuery,
+                                    saved = savedResources, onBack = pageMotion::back, emptyMotion = plannerEmptyMotion,
                                     enrollment = remember(active, state.courses) {
                                         ArchiveEnrollment.from(active, state.courses.map { it.course })
                                     })

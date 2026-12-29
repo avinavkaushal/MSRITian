@@ -1,5 +1,7 @@
 package dev.msritian.ui
 
+import androidx.compose.ui.input.pointer.pointerInput
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -155,6 +157,7 @@ internal fun ResourceDestinationScreen(
     selection: ResourceSelection,
     topInset: Dp,
     bottomInset: Dp,
+    query: String = "",
     saved: SavedResourcesUi,
     onBack: () -> Unit,
     enrollment: ArchiveEnrollment,
@@ -162,13 +165,22 @@ internal fun ResourceDestinationScreen(
 ) {
     // Keep the scroll viewport behind the glass. The lists reserve dock clearance at their end.
     val insets = PaddingValues(top = topInset)
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    CompositionLocalProvider(LocalResourceQuery provides query) {
     Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
-        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).imePadding()) {
+        .pointerInput(focus) {
+            awaitPointerEventScope {
+                while (true) if (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    .changes.any { it.pressed && !it.previousPressed }) focus.clearFocus()
+            }
+        }
+        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when (destination) {
             ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack, emptyMotion)
             ResourceDestination.PAPERS -> PapersDestination(selection.value, enrollment, bottomInset, onBack)
             ResourceDestination.SAVED -> FavouritesDestination(saved, bottomInset, onBack, emptyMotion)
         }
+    }
     }
 }
 

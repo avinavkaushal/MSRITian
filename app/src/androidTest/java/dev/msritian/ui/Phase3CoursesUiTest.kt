@@ -1408,6 +1408,15 @@ class Phase3CoursesUiTest {
             SystemClock.sleep(100)
         }
         check(keyboardTop > 0) { "$label did not open the software keyboard" }
+        // Android reports the target IME inset before Compose finishes following the animation.
+        runner.uiAutomation.waitForIdle(400, 5000)
+        runner.runOnMainSync {
+            val decor = screen.window.decorView
+            val insets = checkNotNull(decor.rootWindowInsets)
+            check(insets.isVisible(ime))
+            keyboardTop = decor.height - insets.getInsets(ime).bottom
+        }
+        if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
         val focused = awaitNode("focused $label") { it.isEditable && it.isFocused }
         val after = bounds(focused)
         check(after.height() >= before.height() && after.bottom < keyboardTop) {
@@ -1420,11 +1429,13 @@ class Phase3CoursesUiTest {
         result?.let(::awaitLabel)
         assertNoLabel("Home")
         captureResourceFrame("$theme-${label.replace(' ', '-')}-ime")
-        check(focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
-        }))
         runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-        awaitLabel("Home")
+        awaitNode("unfocused search with retained query") {
+            it.isEditable && !it.isFocused && it.text?.toString() == query
+        }
+        click("Close search")
+        awaitNode("empty search") { it.isEditable && !it.isFocused && it.text?.toString() != query }
+        assertNoLabel("Home")
     }
 
     @Test fun resourcePdfPinchAndSelectEmbeddedText() {
