@@ -13,6 +13,7 @@ import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -233,6 +234,54 @@ class Phase3CoursesUiTest {
             check(lateJumps.isEmpty()) { lateJumps.joinToString("\n") }
         } finally {
             runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun detailHeaderKeepsTitleAndBackAlignedWithLargeTextAndRtl() {
+        val db = "test-detail-header.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline header fixture") }
+        val activity = launch() as MainActivity
+        try {
+            for (rtl in listOf(false, true)) {
+                val direction = if (rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
+                val positions = (0..2).map { mode ->
+                    val title = "Header $mode"
+                    val back = "Back $mode"
+                    runner.runOnMainSync {
+                        activity.setContent {
+                            CompositionLocalProvider(
+                                androidx.compose.ui.platform.LocalLayoutDirection provides direction,
+                                LocalDensity provides Density(LocalDensity.current.density, 1.5f),
+                            ) {
+                                DashboardTheme(mode == 1, AccentColor.entries[mode]) {
+                                    Box(Modifier.fillMaxSize().padding(20.dp)) {
+                                        DetailPageHeader("Home", title, back, {},
+                                            subtitle = if (mode == 0) null else "Subtitle") {
+                                            if (mode == 2) Box(Modifier.size(48.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val heading = bounds(awaitNode(title) { it.text?.toString() == title })
+                    val button = bounds(awaitNode(back) { it.contentDescription?.toString() == back })
+                    listOf(if (rtl) heading.right else heading.left, heading.top,
+                        if (rtl) button.right else button.left, button.top)
+                }
+                assertEquals(1, positions.distinct().size)
+            }
+        } finally {
+            lateinit var modelJob: kotlinx.coroutines.Job
+            runner.runOnMainSync {
+                modelJob = ViewModelProvider(activity)[DashboardModel::class.java].viewModelScope.coroutineContext.job
+                activity.finish()
+            }
+            runBlocking { withTimeout(5_000) { modelJob.join() } }
             runner.waitForIdleSync()
             DashboardModel.closeSharedDatabase()
             app.deleteDatabase(db)

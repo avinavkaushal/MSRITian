@@ -108,16 +108,8 @@ internal fun CourseDetailScreen(
 
 
     // Back navigation bar
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DetailBackButton(
-            parent = stringResource(R.string.course_detail_back),
-            backDescription = "Back to courses",
-            modifier = Modifier.testTag("course_detail_back_button"),
-            onBack = onBack,
-        )
+    DetailPageHeader(stringResource(R.string.course_detail_back), course.name, "Back to courses", onBack,
+        backModifier = Modifier.testTag("course_detail_back_button")) {
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
@@ -147,7 +139,6 @@ internal fun CourseDetailScreen(
                 }
             }
         }
-        Title(course.name)
         course.attendanceIssue?.let { reason ->
             val explanation = if (course.conducted == null) "History unavailable." else "Showing previous history."
             Text("Portal percentage updated. $explanation Predictions paused. ($reason)",

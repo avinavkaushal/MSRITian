@@ -339,13 +339,8 @@ internal fun MarksCourseDetailScreen(
         targetCustomized ||
         hasActiveEstimateInput || pendingZeroIds.isNotEmpty()
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        DetailBackButton(
-            parent = AcademicsSection.MARKS.label,
-            backDescription = "Back to marks",
-            modifier = Modifier.testTag("marks_detail_back_button"),
-            onBack = onBack,
-        )
+    DetailPageHeader(AcademicsSection.MARKS.label, course.name, "Back to marks", onBack,
+        backModifier = Modifier.testTag("marks_detail_back_button")) {
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
@@ -380,13 +375,6 @@ internal fun MarksCourseDetailScreen(
             )
         }
     }
-
-    Text(
-        text = course.name,
-        style = MsritianTheme.typography.title2,
-        color = colors.text,
-        modifier = Modifier.semantics { heading() },
-    )
 
     if (course.marksStale) {
         Text(if (snapshot.assessments.isEmpty()) "Marks unavailable" else "Showing marks from a previous sync",

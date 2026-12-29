@@ -179,37 +179,10 @@ internal fun ResourceTopBar(
     parent: String? = null,
     action: @Composable RowScope.() -> Unit = {},
 ) {
-    if (parent != null) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-            DetailBackButton(parent = parent, backDescription = "Back to $parent", onBack = onBack)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Title(title)
-                    if (subtitle != null) {
-                        Text(subtitle, style = MsritianTheme.typography.caption,
-                            color = MsritianTheme.colors.textSecondary)
-                    }
-                }
-                action()
-            }
-        }
-        return
-    }
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onBack) {
-            BackChevronGlyph(MsritianTheme.colors.accentText,
-                Modifier.size(22.dp).semantics { contentDescription = "Back" })
-        }
-        Column(Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 6.dp)) {
-            Text(title, Modifier.semantics { heading() },
-                style = MsritianTheme.typography.headline, color = MsritianTheme.colors.textPrimary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (subtitle != null) Text(subtitle, style = MsritianTheme.typography.caption,
-                color = MsritianTheme.colors.textSecondary)
-        }
-        action()
+    val previous = parent ?: AcademicsSection.RESOURCES.label
+    Box(Modifier.padding(horizontal = 20.dp)) {
+        DetailPageHeader(previous, title, if (parent == null) "Back" else "Back to $previous",
+            onBack, subtitle, action = action)
     }
 }
 

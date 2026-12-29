@@ -808,7 +808,11 @@ fun Dashboard(
                                 tab == Tab.PLANNER -> 76.dp
                                 else -> 0.dp
                             })
-                            .padding(horizontal = 20.dp, vertical = if (tab == Tab.HOME) 16.dp else 18.dp),
+                            .padding(start = 20.dp, end = 20.dp, top = when {
+                                detail != null || showingSettings || showingArchive || showingPredictor -> 0.dp
+                                tab == Tab.HOME -> 16.dp
+                                else -> 18.dp
+                            }, bottom = if (tab == Tab.HOME) 16.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (state.loadError) {

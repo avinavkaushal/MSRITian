@@ -500,24 +500,11 @@ internal fun PlannerScreen(
     }
     if (view == PlannerView.ARCHIVE) {
         val selecting = selection.ids.isNotEmpty()
-        DetailBackButton(
-            parent = "Planner",
-            backDescription = "Back to Planner",
-            cancelling = selecting,
-            enabled = !selection.deleting,
-            onBack = onArchiveBack,
-        )
-        if (selecting) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "${selection.ids.size} selected",
-                    style = MaterialTheme.typography.headlineLarge,
-                    modifier = Modifier.weight(1f).semantics { heading(); liveRegion = LiveRegionMode.Polite },
-                )
+        DetailPageHeader("Planner", if (selecting) "${selection.ids.size} selected" else "Archive",
+            if (selecting) "Cancel" else "Back to Planner", onArchiveBack, enabled = !selection.deleting,
+            titleModifier = if (selecting) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+        ) {
+            if (selecting) {
                 TertiaryButton(
                     onClick = { selection.update(archived.asReversed().map { it.id }) },
                     enabled = !busy && !planSaving && !selection.deleting && selection.ids.size < archived.size,
@@ -526,8 +513,6 @@ internal fun PlannerScreen(
                     Text("Select all")
                 }
             }
-        } else {
-            Title("Archive")
         }
         if (error != null) NoticeBanner(tone = NoticeTone.ERROR) { Text(error) }
         Crossfade(
