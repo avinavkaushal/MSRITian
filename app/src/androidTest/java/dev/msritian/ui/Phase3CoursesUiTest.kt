@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import dev.msritian.data.EntrySource
 import dev.msritian.data.PlanItem
 import dev.msritian.data.PlanKind
@@ -248,6 +249,7 @@ class Phase3CoursesUiTest {
                 reportedPercent = if (index <= 2) 70.0 else 90.0,
                 finalCie = if (index <= 3) 30.0 else 45.0, maxCie = 50.0)
         }
+        val heights = List(2) { java.util.concurrent.ConcurrentSkipListSet<Float>() }
         val amount = mutableStateOf(2)
         val marks = mutableStateOf(false)
         try {
@@ -256,7 +258,14 @@ class Phase3CoursesUiTest {
                     key(amount.value, marks.value) {
                         DashboardTheme(dark = marks.value) {
                             Column(Modifier.fillMaxSize().padding(16.dp)) {
-                                SubjectComparisonChart(courses.take(amount.value), marks.value)
+                                val samples = heights[if (marks.value) 1 else 0]
+                                val overflowing = amount.value == courses.size
+                                Column(Modifier.drawWithContent {
+                                    if (overflowing) samples.add(size.height)
+                                    drawContent()
+                                }) {
+                                    SubjectComparisonChart(courses.take(amount.value), marks.value)
+                                }
                             }
                         }
                     }
@@ -282,6 +291,7 @@ class Phase3CoursesUiTest {
                     runner.uiAutomation.waitForIdle(350, 5000)
                 }
                 awaitLabel("All subjects shown · ${if (marksMode) 3 else 2} below target")
+                assertEquals(1, heights[if (marksMode) 1 else 0].size)
             }
         } finally {
             lateinit var modelJob: kotlinx.coroutines.Job

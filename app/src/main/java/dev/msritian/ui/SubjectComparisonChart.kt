@@ -80,8 +80,6 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
         }
     }
     val scroll = rememberScrollState()
-    val hasOverflow = scroll.maxValue in 1 until Int.MAX_VALUE
-    val hasMoreSubjects = hasOverflow && scroll.canScrollForward
     var selected by remember(courses.first().profileId, marks) { mutableStateOf<String?>(null) }
     val current = courses.firstOrNull { it.id == selected }
     fun label(course: Course): String {
@@ -103,130 +101,141 @@ internal fun SubjectComparisonChart(courses: List<Course>, marks: Boolean) {
             else "Dashed lines show 75% and 85%",
             style = type.caption, color = colors.muted,
         )
-        Row(Modifier.fillMaxWidth().padding(top = 10.dp * fontScale)) {
-            Box(Modifier.width(axis).height(height).clearAndSetSemantics {}) {
-                ticks.forEach { tick ->
-                    Text(
-                        if (marks) "$tick" else "$tick%",
-                        style = type.micro,
-                        color = when (tick) {
-                            85 -> colors.success
-                            75 -> colors.warning
-                            else -> colors.muted
-                        },
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp)
-                            .offset(y = height * (1f - tick.toFloat() / ceiling) - 7.dp * fontScale),
-                    )
-                }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val plot = constraints.maxWidth - with(density) { axis.roundToPx() }
+            val required = with(density) {
+                slotWidths.values.sumOf { it.roundToPx() } + (courses.size - 1) * BAR_COLUMN_GAP_DP.dp.roundToPx()
             }
-            BoxWithConstraints(Modifier.weight(1f)) {
-                val minPlotWidth = maxWidth
-                Row(
-                    modifier = Modifier
-                        .horizontalScroll(scroll)
-                        .widthIn(min = minPlotWidth)
-                        .drawWithContent {
-                            drawContent()
-                            for (tick in ticks) {
-                                val y = height.toPx() * (1f - tick.toFloat() / ceiling)
-                                val benchmark = tick == 75 || tick == 85
-                                drawLine(
-                                    color = when (tick) {
-                                        85 -> colors.success
-                                        75 -> colors.warning
-                                        else -> colors.border
-                                    },
-                                    start = Offset(0f, y), end = Offset(size.width, y),
-                                    strokeWidth = if (benchmark) 1.5.dp.toPx() else 1.dp.toPx(),
-                                    pathEffect = if (benchmark) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())) else null,
-                                )
-                            }
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(BAR_COLUMN_GAP_DP.dp),
-                ) {
-                    courses.forEach { course ->
-                        val width = slotWidths[course.id] ?: (MIN_CHART_SLOT_DP * fontScale).dp
-                        val value = course.chartValue(marks)
-                        val description = "${course.code} · ${course.name} · ${label(course)}" +
-                            if (!marks && value != null) " · ${attendanceBand(value)}" else ""
-                        val chosen = current?.id == course.id
-                        val tint = when {
-                            marks || value == null -> colors.accent
-                            value < 75 -> colors.error
-                            value < 85 -> colors.warning
-                            else -> colors.success
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.width(width)
-                                .clickable { selected = if (chosen) null else course.id }
-                                .clearAndSetSemantics {
-                                    contentDescription = description
-                                    role = Role.Button
-                                    this.selected = chosen
-                                    onClick { selected = if (chosen) null else course.id; true }
-                                },
-                        ) {
-                            Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
-                                if (value == null || value == 0.0) {
-                                    Text(if (value == null) "—" else "0", style = type.captionMedium,
-                                        color = colors.text, modifier = Modifier.padding(bottom = 4.dp))
-                                } else {
-                                    Box(Modifier.width(22.dp).height(height * (value / ceiling).toFloat())
-                                        .background(tint.copy(alpha = if (chosen) 1f else 0.68f),
-                                            RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
-                                }
-                            }
+            val hasOverflow = required > plot
+            val hasMoreSubjects = hasOverflow && scroll.value < required - plot
+            Column {
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp * fontScale)) {
+                    Box(Modifier.width(axis).height(height).clearAndSetSemantics {}) {
+                        ticks.forEach { tick ->
                             Text(
-                                text = course.code,
-                                style = codeStyle,
-                                maxLines = 1,
-                                softWrap = false,
-                                color = if (chosen) colors.accentText else colors.text,
-                                modifier = Modifier.padding(horizontal = CODE_HORIZONTAL_PADDING_DP.dp, vertical = 6.dp),
+                                if (marks) "$tick" else "$tick%",
+                                style = type.micro,
+                                color = when (tick) {
+                                    85 -> colors.success
+                                    75 -> colors.warning
+                                    else -> colors.muted
+                                },
+                                modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp)
+                                    .offset(y = height * (1f - tick.toFloat() / ceiling) - 7.dp * fontScale),
                             )
                         }
                     }
-                }
-                if (hasMoreSubjects) {
-                    val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
-                    Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
-                        val fade = if (leftToRight) listOf(colors.surface.copy(alpha = 0f), colors.surface)
-                        else listOf(colors.surface, colors.surface.copy(alpha = 0f))
-                        Box(
-                            Modifier.fillMaxHeight().width(36.dp).background(Brush.horizontalGradient(fade))
-                                .clearAndSetSemantics { },
-                            contentAlignment = Alignment.CenterEnd,
+                    BoxWithConstraints(Modifier.weight(1f)) {
+                        val minPlotWidth = maxWidth
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(scroll)
+                                .widthIn(min = minPlotWidth)
+                                .drawWithContent {
+                                    drawContent()
+                                    for (tick in ticks) {
+                                        val y = height.toPx() * (1f - tick.toFloat() / ceiling)
+                                        val benchmark = tick == 75 || tick == 85
+                                        drawLine(
+                                            color = when (tick) {
+                                                85 -> colors.success
+                                                75 -> colors.warning
+                                                else -> colors.border
+                                            },
+                                            start = Offset(0f, y), end = Offset(size.width, y),
+                                            strokeWidth = if (benchmark) 1.5.dp.toPx() else 1.dp.toPx(),
+                                            pathEffect = if (benchmark) PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 3.dp.toPx())) else null,
+                                        )
+                                    }
+                                },
+                            horizontalArrangement = Arrangement.spacedBy(BAR_COLUMN_GAP_DP.dp),
                         ) {
-                            BackChevronGlyph(colors.accentText, Modifier.size(16.dp).rotate(if (leftToRight) 180f else 0f))
+                            courses.forEach { course ->
+                                val width = slotWidths[course.id] ?: (MIN_CHART_SLOT_DP * fontScale).dp
+                                val value = course.chartValue(marks)
+                                val description = "${course.code} · ${course.name} · ${label(course)}" +
+                                    if (!marks && value != null) " · ${attendanceBand(value)}" else ""
+                                val chosen = current?.id == course.id
+                                val tint = when {
+                                    marks || value == null -> colors.accent
+                                    value < 75 -> colors.error
+                                    value < 85 -> colors.warning
+                                    else -> colors.success
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.width(width)
+                                        .clickable { selected = if (chosen) null else course.id }
+                                        .clearAndSetSemantics {
+                                            contentDescription = description
+                                            role = Role.Button
+                                            this.selected = chosen
+                                            onClick { selected = if (chosen) null else course.id; true }
+                                        },
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(height), contentAlignment = Alignment.BottomCenter) {
+                                        if (value == null || value == 0.0) {
+                                            Text(if (value == null) "—" else "0", style = type.captionMedium,
+                                                color = colors.text, modifier = Modifier.padding(bottom = 4.dp))
+                                        } else {
+                                            Box(Modifier.width(22.dp).height(height * (value / ceiling).toFloat())
+                                                .background(tint.copy(alpha = if (chosen) 1f else 0.68f),
+                                                    RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)))
+                                        }
+                                    }
+                                    Text(
+                                        text = course.code,
+                                        style = codeStyle,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        color = if (chosen) colors.accentText else colors.text,
+                                        modifier = Modifier.padding(horizontal = CODE_HORIZONTAL_PADDING_DP.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (hasMoreSubjects) {
+                            val leftToRight = LocalLayoutDirection.current == LayoutDirection.Ltr
+                            Box(Modifier.matchParentSize(), contentAlignment = Alignment.CenterEnd) {
+                                val fade = if (leftToRight) listOf(colors.surface.copy(alpha = 0f), colors.surface)
+                                else listOf(colors.surface, colors.surface.copy(alpha = 0f))
+                                Box(
+                                    Modifier.fillMaxHeight().width(36.dp).background(Brush.horizontalGradient(fade))
+                                        .clearAndSetSemantics { },
+                                    contentAlignment = Alignment.CenterEnd,
+                                ) {
+                                    BackChevronGlyph(colors.accentText, Modifier.size(16.dp).rotate(if (leftToRight) 180f else 0f))
+                                }
+                            }
                         }
                     }
                 }
-            }
-        }
-        if (hasOverflow) {
-            Canvas(Modifier.fillMaxWidth().padding(start = axis, top = 3.dp).height(3.dp)) {
-                val viewport = scroll.viewportSize.toFloat()
-                val contentWidth = viewport + scroll.maxValue
-                val thumbLength = size.width * viewport / contentWidth
-                val position = size.width * scroll.value / contentWidth
-                val start = if (layoutDirection == LayoutDirection.Ltr) position
-                else size.width - position - thumbLength
-                val y = size.height / 2f
-                drawLine(colors.track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
-                drawLine(colors.accentText, Offset(start, y), Offset(start + thumbLength, y), size.height, StrokeCap.Round)
-            }
-            if (!hasMoreSubjects) {
-                val belowTarget = courses.count { course ->
-                    if (marks) course.chartValue(true)?.let { it < defaultMarksTarget(50.0) } == true
-                    else course.isBelowTarget()
+                if (hasOverflow) {
+                    Canvas(Modifier.fillMaxWidth().padding(start = axis, top = 3.dp).height(3.dp)) {
+                        val viewport = plot.toFloat()
+                        val contentWidth = required.toFloat()
+                        val thumbLength = size.width * viewport / contentWidth
+                        val position = size.width * scroll.value / contentWidth
+                        val start = if (layoutDirection == LayoutDirection.Ltr) position
+                        else size.width - position - thumbLength
+                        val y = size.height / 2f
+                        drawLine(colors.track, Offset(0f, y), Offset(size.width, y), size.height, StrokeCap.Round)
+                        drawLine(colors.accentText, Offset(start, y), Offset(start + thumbLength, y), size.height, StrokeCap.Round)
+                    }
+                    run {
+                        val belowTarget = courses.count { course ->
+                            if (marks) course.chartValue(true)?.let { it < defaultMarksTarget(50.0) } == true
+                            else course.isBelowTarget()
+                        }
+                        Text(
+                            "All subjects shown · $belowTarget below target",
+                            style = type.caption,
+                            color = colors.muted,
+                            modifier = if (hasMoreSubjects) Modifier.clearAndSetSemantics { }.drawWithContent { }
+                            else Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
-                Text(
-                    "All subjects shown · $belowTarget below target",
-                    style = type.caption,
-                    color = colors.muted,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
             }
         }
         current?.let { course ->
