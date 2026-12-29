@@ -201,7 +201,7 @@ class Phase5AccentAutomationTest {
             }
             clickLabel("Profile")
             clickLabel("Settings")
-            awaitLabel("Accent Colour")
+            clickLabel("Accent Colour")
             val minPx = (48 * activity.resources.displayMetrics.density).toInt()
 
             var checkedCount = 0

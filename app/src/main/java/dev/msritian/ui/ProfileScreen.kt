@@ -204,7 +204,7 @@ internal fun ProfileSettingsScreen(
             role = Role.RadioButton,
             fitLabels = true,
         )
-        AccentPicker(state.accent, enabled = !busy, onSelect = onAccent)
+        Box(Modifier.padding(top = 6.dp)) { AccentPicker(state.accent, enabled = !busy, onSelect = onAccent) }
     }
     if (account != null) {
         SettingsSection(stringResource(R.string.profile_notifications_title)) {

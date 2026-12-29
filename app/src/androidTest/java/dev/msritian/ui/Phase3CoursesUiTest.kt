@@ -1681,9 +1681,11 @@ class Phase3CoursesUiTest {
             if (InstrumentationRegistry.getArguments().getString("accentTour") == "true") {
                 click("Dark")
                 runBlocking { withTimeout(5000) { model.state.first { it.appearance == Appearance.DARK } } }
+                click("Accent Colour")
                 clickNode("Pink") { it.contentDescription?.toString() == "Pink" }
                 selected(AccentColor.PINK)
                 captureResourceFrame("tour-settings")
+                runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
                 click("Back to Profile")
                 awaitLabel("Mira Example")
                 captureResourceFrame("tour-profile")
@@ -1708,11 +1710,11 @@ class Phase3CoursesUiTest {
                 captureResourceFrame("tour-planner")
                 return
             }
-            selected(AccentColor.BLUE)
             for (mode in listOf(Appearance.LIGHT, Appearance.DARK)) {
                 click(mode.label)
                 runBlocking { withTimeout(5000) { model.state.first { it.appearance == mode } } }
                 runner.uiAutomation.waitForIdle(400, 5000)
+                click("Accent Colour")
                 for (colour in AccentColor.entries.drop(1) + AccentColor.BLUE) {
                     if (model.accent.value != colour) {
                         clickNode(colour.label) { it.contentDescription?.toString() == colour.label }
@@ -1724,13 +1726,16 @@ class Phase3CoursesUiTest {
                         captureResourceFrame("accent-${mode.name}-${colour.storageKey}")
                     }
                 }
+                if (mode == Appearance.LIGHT) runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             }
             clickNode("Monochrome") { it.contentDescription?.toString() == "Monochrome" }
             selected(AccentColor.MONOCHROME)
+            runner.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             click("System")
             runBlocking { withTimeout(5000) { model.appearance.first { it == Appearance.SYSTEM } } }
             click("Back to Profile")
             click("Settings")
+            click("Accent Colour")
             selected(AccentColor.MONOCHROME)
         } finally {
             activity?.let { runner.runOnMainSync { it.finish() } }

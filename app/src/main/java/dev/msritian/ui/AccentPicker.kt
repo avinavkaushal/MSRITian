@@ -10,7 +10,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.rotate
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,7 +21,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -32,54 +35,48 @@ import dev.msritian.R
 internal fun AccentPicker(selected: AccentColor, enabled: Boolean, onSelect: (AccentColor) -> Unit) {
     val colors = MsritianTheme.colors
     val haptics = rememberActionHaptics()
-    GroupedCard(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)) {
-        // Reserve space for the longest name so switching colours never moves the targets.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val stack = maxWidth / LocalDensity.current.fontScale < 248.dp
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                itemVerticalAlignment = Alignment.CenterVertically,
-                maxItemsInEachRow = if (stack) 1 else 2,
-            ) {
-                Text(stringResource(R.string.profile_accent_colour),
-                    style = MsritianTheme.typography.headline, color = colors.text)
+    var open by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.profile_accent_colour)
+    GroupedListCard {
+        GroupedRow(label, enabled = enabled, onClick = { open = true }, trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(18.dp).background(selected.swatch, CircleShape)
+                    .border(1.dp, swatchEdge(selected.swatch, colors.surface), CircleShape))
                 Text(selected.label, style = MsritianTheme.typography.bodySecondary, color = colors.accentText)
+                val rotation = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 0f else 180f
+                BackChevronGlyph(colors.muted, Modifier.size(14.dp).rotate(rotation))
             }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            val columns = when {
-                maxWidth >= 240.dp -> 5
-                maxWidth >= 144.dp -> 3
-                else -> 2
-            }
-            val cell = with(LocalDensity.current) {
-                (constraints.maxWidth / columns).toDp().coerceIn(48.dp, 64.dp)
-            }
-            FlowRow(
-                Modifier.fillMaxWidth().selectableGroup(),
-                maxItemsInEachRow = columns,
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                for (colour in AccentColor.entries) {
-                    val checked = selected == colour
-                    Box(Modifier.width(cell).height(48.dp), contentAlignment = Alignment.Center) {
-                        Box(
-                            Modifier.size(48.dp).clip(CircleShape)
-                                .selectable(checked, enabled = enabled, role = Role.RadioButton) {
-                                    if (!checked) {
-                                        haptics.trigger(ActionHapticKind.SECONDARY_CTA)
-                                        onSelect(colour)
-                                    }
+        })
+    }
+    if (open) GroupedSheet(label, { open = false }) {
+        Column(Modifier.fillMaxWidth().selectableGroup()) {
+            AccentColor.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth()) {
+                    row.forEach { colour ->
+                        val checked = selected == colour
+                        Column(Modifier.weight(1f).heightIn(min = 48.dp)
+                            .selectable(checked, enabled = enabled, role = Role.RadioButton) {
+                                if (!checked) {
+                                    haptics.trigger(ActionHapticKind.SECONDARY_CTA)
+                                    onSelect(colour)
                                 }
-                                .semantics { contentDescription = colour.label },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            AccentDot(colour.swatch, checked)
+                            }.semantics { contentDescription = colour.label }.padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { AccentDot(colour.swatch, checked) }
+                            Text(colour.label, style = MsritianTheme.typography.caption,
+                                color = if (checked) colors.accentText else colors.text)
                         }
                     }
                 }
             }
+        }
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+            itemVerticalAlignment = Alignment.CenterVertically) {
+            PrimaryButton(onClick = { open = false }) { Text("Done") }
+            Switch(true, null, colors = settingsSwitchColors())
+            Text("Home", Modifier.background(colors.accentContainer, CircleShape)
+                .padding(horizontal = 16.dp, vertical = 10.dp), color = colors.onAccentContainer,
+                style = MsritianTheme.typography.captionMedium)
         }
     }
 }
