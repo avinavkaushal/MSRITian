@@ -30,7 +30,7 @@ class QuickTourTest {
     }
 
     @Test fun tourWaitsForExplicitNavigation() {
-        assertEquals("HOME ATTENDANCE MARKS GPA RESOURCES ADD SWIPE ARCHIVE BELL PROFILE WIDGET PDF",
+        assertEquals("HOME ATTENDANCE MARKS GPA RESOURCES ADD SWIPE ARCHIVE BELL PROFILE SYNC WIDGET CACHE",
             QuickTourStep.entries.joinToString(" ") { it.name })
         assertTrue(QuickTourStep.entries.none { it.automatic })
     }

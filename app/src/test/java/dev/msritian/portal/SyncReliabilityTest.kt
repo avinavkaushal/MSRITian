@@ -13,6 +13,38 @@ class SyncReliabilityTest {
         "2026-09-07", "2026-09-13", "2026-09-01", "2026-12-01",
     )
 
+    @Test fun diagnosticsExplainEligibilityWithoutChangingFlags() {
+        val log = SyncDiagnostics { 100L }
+        val ranges = setOf("$now|2026-09-07|2026-09-13")
+        val expected = SectionCache.fresh(full, now, now, ranges)
+        assertEquals(expected, SectionCache.fresh(full, now, now, ranges, log))
+        assertTrue(log.summary().contains("timetable=NEXT_WEEK_UNCOVERED events=FRESH history=FRESH"))
+        log.absence(expected, expected.copy(timetable = true))
+        assertTrue(log.summary().contains("timetable=recent-absence"))
+        SectionCache.fresh(full, null, now, log = log, matched = false)
+        assertTrue(log.summary().contains("RANGE_TIMESTAMP_MISMATCH"))
+        assertTrue(log.summary().contains("history=MISSING"))
+        SectionCache.fresh(full.copy(eventsEndDate = "2026-09-09"), now + 1, now, log = log)
+        assertTrue(log.summary().contains("events=OUTSIDE_DATE_RANGE history=FUTURE"))
+        SectionCache.fresh(full, now, now + 86_400_000L, log = log)
+        assertTrue(log.summary().contains("timetable=EXPIRED events=EXPIRED history=EXPIRED"))
+        assertFalse(log.summary().contains("2026"))
+    }
+
+    @Test fun sessionDiagnosticsBoundRepeatedNavigationAndRetainFailure() {
+        var time = 10L
+        val log = SyncDiagnostics { time }
+        repeat(100) { time++; log.mark(SyncMark.PAGE_START) }
+        log.course(3, 10)
+        log.course(99, 12)
+        log.miss(CacheMiss.UNKNOWN_SEMESTER)
+        log.mark(SyncMark.FAILED)
+        val report = log.summary()
+        assertTrue(report.contains("+0ms SETUP"))
+        assertTrue(report.contains("+100ms FAILED omitted=54 progress=3/10"))
+        assertTrue(report.contains("Cache UNKNOWN_SEMESTER"))
+    }
+
     @Test fun expiryAndClockCorrection() {
         val ranges = setOf("$now|2026-09-07|2026-09-13", "$now|2026-09-14|2026-09-19")
         assertEquals(SectionCache(true, true, true, next = true), SectionCache.fresh(full, now, now, ranges))

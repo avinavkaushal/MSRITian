@@ -29,6 +29,15 @@ import java.time.ZoneId
 import java.util.Locale
 
 class HomeWidgetPolicyTest {
+    @Test fun unlockedReadFailureHidesDataWithoutAnUnlockPrompt() {
+        val display = formatHomeWidgetDisplayModel(HomeWidgetSnapshot.ReadError)
+        assertTrue(display.rows.isEmpty())
+        assertNull(display.compactCard)
+        assertTrue(display.showPrivacyNotice)
+        assertEquals("Open MSRITian", display.compactEmptySubtitle)
+        assertEquals("Open MSRITian to refresh.", display.emptySubtitle)
+    }
+
     @Test
     fun legacyLayoutUsesTheListBreakpointAndHandlesPartialLauncherOptions() {
         assertTrue(legacyWidgetCompact(110, 300))

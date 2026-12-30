@@ -49,6 +49,7 @@ internal data class TimetableWidgetClass(
 internal sealed interface HomeWidgetSnapshot {
     data object SignedOut : HomeWidgetSnapshot
 
+    data object ReadError : HomeWidgetSnapshot
     data object DeviceLocked : HomeWidgetSnapshot
 
     data class TimetableDay(
@@ -246,6 +247,13 @@ internal fun formatHomeWidgetDisplayModel(
         compactEmptySubtitle = "Open MSRITian",
     )
 
+    HomeWidgetSnapshot.ReadError -> formatHomeWidgetDisplayModel(HomeWidgetSnapshot.DeviceLocked).copy(
+        emptyTitle = "Couldn’t load details",
+        emptySubtitle = "Open MSRITian to refresh.",
+        compactEmptyTitle = "Couldn’t load details",
+        compactEmptySubtitle = "Open MSRITian",
+    )
+
     HomeWidgetSnapshot.DeviceLocked -> HomeWidgetDisplayModel(
         headerDayLabel = "Timetable",
         headerDateText = null,
@@ -258,7 +266,7 @@ internal fun formatHomeWidgetDisplayModel(
         rows = emptyList(),
         scrollTargetIndex = 0,
         emptyTitle = "Details hidden",
-        emptySubtitle = "Unlock your device and open MSRITian.",
+        emptySubtitle = "Unlock your device to refresh.",
         compactCard = null,
         compactEmptyTitle = "Details hidden",
         compactEmptySubtitle = "Unlock device",

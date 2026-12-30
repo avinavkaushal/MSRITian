@@ -304,6 +304,7 @@ class PortalOnboardingAndHapticsTest {
         hidePortalDuringAutoSignIn: Boolean = false,
         holdResponse: Boolean = false,
         typed: AtomicBoolean? = null,
+        pendingLogin: java.util.concurrent.CountDownLatch? = null,
     ): Triple<ServerSocket, AtomicBoolean, Thread> {
         val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         val port = server.localPort
@@ -317,7 +318,9 @@ class PortalOnboardingAndHapticsTest {
                         runCatching {
                             socket.use { s ->
                                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                                if (reader.readLine()?.startsWith("GET /typed ") == true) typed?.set(true)
+                                val request = reader.readLine()
+                                if (request?.startsWith("GET /login ") == true) pendingLogin?.countDown()
+                                if (request?.startsWith("GET /typed ") == true) typed?.set(true)
                                 while (true) {
                                     val line = reader.readLine() ?: break
                                     if (line.isEmpty()) break
@@ -565,7 +568,7 @@ class PortalOnboardingAndHapticsTest {
         // Inject only presentation events. No portal import or live authentication.
         runner.runOnMainSync {
             portal.triggerSignInForTest(timeoutMs = 20_000)
-            handle.stage = PillStage.FETCHING
+            portal.showProgressForTest(SyncStage.READING)
         }
         SystemClock.sleep(600)
         val frames = java.util.concurrent.CopyOnWriteArrayList<Long>()
@@ -592,7 +595,10 @@ class PortalOnboardingAndHapticsTest {
         }
         assertHidden(PillStage.FETCHING)
         for (stage in listOf(PillStage.CIE, PillStage.SAVING)) {
-            runner.runOnMainSync { handle.stage = stage }
+            runner.runOnMainSync {
+                if (stage == PillStage.CIE) portal.showProgressForTest(SyncStage.READING, "CIE")
+                else portal.showProgressForTest(SyncStage.SAVING)
+            }
             SystemClock.sleep(600)
             assertHidden(stage)
         }
@@ -636,8 +642,9 @@ class PortalOnboardingAndHapticsTest {
         typed: AtomicBoolean? = null,
         check: (PortalRefreshActivity, RefreshHandle, MainActivity, android.graphics.Rect) -> Unit,
     ) {
+        val pendingLogin = java.util.concurrent.CountDownLatch(1)
         val (server, stopping, thread) = startBenignLoopbackServer(
-            hidePortalDuringAutoSignIn = true, holdResponse = holdResponse, typed = typed,
+            hidePortalDuringAutoSignIn = true, holdResponse = holdResponse, typed = typed, pendingLogin = pendingLogin,
         )
         resetEnv()
         val account = PortalAccountStore(app).configure("1MS24ZZ000", LocalDate.of(2005, 5, 14))
@@ -664,7 +671,10 @@ class PortalOnboardingAndHapticsTest {
             val deadline = SystemClock.uptimeMillis() + 5000
             while (handle.stage == null && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
             assertEquals(PillStage.SIGNING_IN, handle.stage)
-            SystemClock.sleep(700)
+            // Initial navigation clears stale reading progress. Inject stages only once
+            // the loopback server is holding that navigation's response.
+            if (holdResponse) assertTrue("Login request missing", pendingLogin.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            else SystemClock.sleep(700)
             check(portal, handle, host, bounds)
         } finally {
             runner.removeMonitor(monitor)

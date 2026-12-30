@@ -517,7 +517,7 @@ private fun MarksCalculatorDisclosure(
     val colors = MsritianTheme.colors
     Row(
         modifier.heightIn(min = 48.dp)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = tactileClick(onClick))
             .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -868,7 +868,7 @@ private fun ZeroAssumption(slot: MarksCalculatorSlot, onToggle: () -> Unit) {
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
             .testTag("marks_zero_${slot.id}")
-            .toggleable(value = pending, role = Role.Checkbox, onValueChange = { onToggle() }),
+            .toggleable(value = pending, role = Role.Checkbox, onValueChange = tactileToggle { onToggle() }),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -951,7 +951,7 @@ private fun MarksCalculationResultBox(
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 TertiaryButton(
-                    onClick = { expanded = !expanded },
+                    onClick = { expanded = !expanded }, hapticEnabled = true,
                     modifier = Modifier.semantics {
                         stateDescription = if (expanded) "Expanded" else "Collapsed"
                     },

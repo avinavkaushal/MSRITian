@@ -3054,3 +3054,101 @@ test("diagnostics are opt-in and distinguish response-body interruption without 
     assert.doesNotMatch(JSON.stringify(result.trace), /24CS31|DO_NOT_EXPORT|127\.0\.0\.1/);
   }
 });
+
+test("diagnostic decisions preserve requests, pacing and payloads with early or late hints", async () => {
+  async function sample(mode, diagnostics) {
+    const origin = "https://parents.msrit.edu";
+    const { dashboardTable, docs, htmlByUrl, url, links } = schedulePairFixtures(origin);
+    if (mode === "repair") docs.set("ATT", makeCourseDoc(
+      [["1", "01-Sep-2026", "09:55 - 09:00", "Present"]], []).attDoc);
+    const requests = [];
+    const hint = { type: "sectionCache", readId: 8,
+      cache: { timetable: true, events: true, history: true, previous: true, next: true } };
+    const session = runBridge({
+      origin, tables: [dashboardTable], links, domParserDocs: docs, immediateTimeoutMatchMs: 400,
+      fetchImpl: async target => {
+        requests.push(target);
+        if (mode === "late" && target === url("/timetable")) await session.sendPortMessage(hint);
+        if (mode === "failure" && target === url("/exams")) throw new TypeError("DO_NOT_EXPORT");
+        return { ok: true, status: 200, url: target, headers: { get: () => "text/html" },
+          text: async () => htmlByUrl.get(target) };
+      },
+    });
+    const read = session.sendPortMessage({ type: "readSemester", readId: 8, includeSchedule: true,
+      pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true,
+      diagnostics, codes: ["24CS31"] }, 120);
+    if (mode === "cached" || mode === "repair") await session.sendPortMessage(hint);
+    await read;
+    const result = session.portMessages.find(m => m.type === "semesterPayload");
+    const payload = JSON.parse(result.payload);
+    delete payload.readAt;
+    if (!diagnostics) {
+      assert.equal(result.decisions, undefined);
+      assert.equal(result.trace, undefined);
+    } else {
+      const d = result.decisions;
+      assert.equal(d.hints, mode === "late" ? "late" : ["cached","repair"].includes(mode) ? "received" : "none");
+      if (mode === "repair") assert.equal(d.timetable, "timing-required");
+      if (mode === "cached") assert.equal(d.history, "reuse");
+      if (mode === "late") assert.equal(d.next, "reuse");
+      if (mode === "failure") assert.equal(result.trace.at(-1).cause, "TYPE_ERROR");
+      assert.doesNotMatch(JSON.stringify([d, result.trace]), /24CS31|DO_NOT_EXPORT|https/);
+    }
+    return { payload, requests, pauses: session.scheduledTimeouts.filter(n => n === 400) };
+  }
+  for (const mode of ["cached", "repair", "late", "failure", "normal"]) {
+    assert.deepEqual(await sample(mode, true), await sample(mode, false));
+  }
+});
+
+test("only a missing dashboard term permits roster-based cache lookup", () => {
+  const origin = "http://127.0.0.1:43210";
+  const { dashboardTable } = schedulePairFixtures(origin);
+  for (const [bodyText, semester, missing] of [
+    ["Course dashboard", 0, true], ["Semester: 4", 4, false],
+    ["Semester: 3\nSemester: 4", 0, false], ["Semester: 13", 0, false],
+  ]) {
+    const session = runBridge({ origin, tables: [dashboardTable], bodyText });
+    const roster = session.portMessages.find(m => m.type === "roster");
+    assert.equal(roster.semester, semester);
+    assert.equal(roster.missingSemesterLabel === true, missing);
+  }
+});
+
+test("holiday landings preserve uncertainty and cached semester never becomes published evidence", async () => {
+  const origin = "http://127.0.0.1:43210";
+  for (const [text, term, conflict] of [
+    ["", 0, false], ["Time Table\nNext Week", 0, false],
+    ["Time Table\nB.E. CS, SEM 03, SEC B", 3, false],
+    ["Time Table\nB.E. CS, SEM 04, SEC B", 0, true],
+  ]) {
+    const { dashboardTable, docs, htmlByUrl, links, url } = schedulePairFixtures(origin);
+    const requests = [];
+    docs.get("TT_W1").body = { textContent: text, innerText: text };
+    const session = runBridge({
+      origin, tables: [dashboardTable], links, domParserDocs: docs,
+      fetchImpl: async target => {
+        requests.push(target);
+        return { ok: true, status: 200, url: target, headers: { get: () => "text/html" },
+          text: async () => htmlByUrl.get(target) };
+      },
+    });
+    const reading = session.sendPortMessage({ type: "readSemester", readId: 9, includeSchedule: true,
+      pairCourseReads: true, pairScheduleReads: true, pairTimetableWeeks: true,
+      diagnostics: true, codes: ["24CS31"] }, 100);
+    await session.sendPortMessage({ type: "sectionCache", readId: 9,
+      cache: { rosterSemester: 3, history: true, events: true } });
+    await reading;
+    assert.deepEqual(requests, [url("/att?c=24CS31"), url("/cie?c=24CS31"), url("/timetable")]);
+    const result = session.portMessages.find(m => m.type === "semesterPayload");
+    assert.equal(result.decisions.timetablePage, text ? "no-dated-rows" : "blank");
+    assert.equal(result.decisions.history, "reuse");
+    assert.equal(result.decisions.events, "reuse");
+    assert.equal(result.absent, undefined);
+    const data = JSON.parse(result.payload);
+    assert.equal(data.timetable.status, "UNAVAILABLE");
+    assert.equal(data.semester, term);
+    assert.equal(data.semesterConflict, conflict);
+    assert.equal(data.warning, undefined);
+  }
+});

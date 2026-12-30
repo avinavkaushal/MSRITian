@@ -494,6 +494,7 @@ fun Dashboard(
                 handle.completion.success(feedback) { handle.stage = PillStage.UPDATED }
             } else refresh = null
         } else if (result.resultCode == Activity.RESULT_OK) {
+            feedback.trigger(ActionHapticKind.SYNC_SUCCESS)
             timetableEditorRequest = null
             model.clearTimetableError()
             selectedCourseId = null
@@ -570,6 +571,7 @@ fun Dashboard(
         }
         if (launchingSync) return
         val inApp = state.lastSyncAt != null && active != null
+        if (fromPull) feedback.trigger(ActionHapticKind.SELECTION)
         pullRefreshing = fromPull && !inApp
         launchPortalSync(account.id, inApp, foregroundWindow)
     }
@@ -614,7 +616,7 @@ fun Dashboard(
     fun showTourStep(step: QuickTourStep) {
         selectedCourseId = null
         predictorOpen = false
-        settingsOpen = step >= QuickTourStep.WIDGET
+        settingsOpen = step >= QuickTourStep.SYNC
         tourStep = step
         tab = when (step) {
             QuickTourStep.HOME -> Tab.HOME
@@ -716,7 +718,7 @@ fun Dashboard(
                 },
             )
         }
-        CompositionLocalProvider(LocalTour provides stage, LocalSheetGuide provides guide) {
+        CompositionLocalProvider(LocalActionHaptics provides feedback, LocalTour provides stage, LocalSheetGuide provides guide) {
         val searchDestination = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
             resourcePage in listOf(ResourceDestination.SYLLABUS, ResourceDestination.PAPERS)
         var resourceQuery by rememberSaveable(resourcePage, resourceSelection.value) { mutableStateOf("") }
@@ -725,7 +727,9 @@ fun Dashboard(
         val savedArchiveSelection = remember(selectedSaved) {
             ArchiveSelection(selectedSaved) { savedResources.selected = it }
         }
+        val themeWipe = rememberThemeWipe(settingsOpen && stage == null && tab == Tab.PROFILE, dark, model::chooseAppearance)
         Scaffold(
+            modifier = themeWipe.modifier,
             containerColor = MaterialTheme.colorScheme.background,
             floatingActionButton = {
                 if (savedOpen && savedPending.pending.isNotEmpty() && !savedPending.retrying) {
@@ -1028,7 +1032,7 @@ fun Dashboard(
                                             busy = busy || launchingSync,
                                             error = error,
                                             onBack = pageMotion::back,
-                                            onAppearance = model::chooseAppearance,
+                                            onAppearance = themeWipe.choose,
                                             onAccent = model::chooseAccent,
                                             onReplayTour = { showTourStep(QuickTourStep.HOME) },
                                             onCheckUpdates = { updates.check(automatic = false) },
@@ -1098,7 +1102,8 @@ fun Dashboard(
                     if (stage != null) {
                         key(if (stage.tool) QuickTourStep.WIDGET else stage.step) {
                             val sample = if (!stage.entering && stage.step in QuickTourStep.ATTENDANCE..QuickTourStep.MARKS) tourCourse else null
-                            PageScrollBody(sample, !stage.entering && stage.step == QuickTourStep.GPA, settingsOpen, false)
+                            PageScrollBody(sample, !stage.entering && stage.step == QuickTourStep.GPA,
+                                settingsOpen && !(stage.step == QuickTourStep.SYNC && stage.entering), false)
                         }
                     } else DashboardPageTransition(pageMotion, parentOverlay = {
                         if (profileOwnsDock) TabBar(tab, profileBackdrop,

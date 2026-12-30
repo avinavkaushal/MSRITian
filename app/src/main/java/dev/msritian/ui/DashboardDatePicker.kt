@@ -156,7 +156,7 @@ internal fun DashboardPickerDialog(
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         ) {
                             TertiaryButton(onClick = dismiss) { Text(cancel, color = colors.muted) }
-                            TertiaryButton(enabled = valid != null, onClick = { valid?.let(onSelect) }) {
+                            TertiaryButton(hapticEnabled = true, enabled = valid != null, onClick = { valid?.let(onSelect) }) {
                                 Text(confirm, color = if (valid == null) colors.muted else pickerAccent)
                             }
                         }
@@ -181,7 +181,7 @@ private fun PickerHeader(title: String, date: LocalDate?, editing: Boolean, togg
             if (!editing) Text(date?.format(dateHeadline) ?: "DD/MM/YYYY", style = type.title2, color = colors.text)
         }
         IconButton(
-            onClick = toggle,
+            onClick = tactileClick(toggle),
             modifier = Modifier.semantics {
                 contentDescription = if (editing) "Switch to calendar" else "Switch to text input mode"
             },

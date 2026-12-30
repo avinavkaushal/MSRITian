@@ -17,9 +17,10 @@ internal data class SectionCache(
     val history: Boolean = false,
     val previous: Boolean = false,
     val next: Boolean = false,
+    val rosterSemester: Int? = null,
 ) {
     fun flags(): JSONObject = JSONObject().put("timetable", timetable).put("events", events).put("history", history)
-        .put("previous", previous).put("next", next)
+        .put("previous", previous).put("next", next).put("rosterSemester", rosterSemester)
 
     companion object {
         private fun hints(app: Application, profile: String) =
@@ -51,26 +52,52 @@ internal data class SectionCache(
             }
         }
 
-        suspend fun load(app: Application, account: String, semester: Int, codes: List<String>): SectionCache {
-            if (semester <= 0) return SectionCache()
-            val profile = "portal-$account-$semester"
-            val dao = DashboardModel.sharedRepository(app).database.academicDao()
-            if (dao.findCourseCodes(profile).sorted() != codes.sorted()) return SectionCache()
+        suspend fun load(app: Application, account: String, semester: Int, codes: List<String>,
+                         log: SyncDiagnostics? = null, missingLabel: Boolean = false): SectionCache {
+            fun miss(reason: CacheMiss): SectionCache {
+                log?.miss(reason)
+                return SectionCache()
+            }
+            val repo = DashboardModel.sharedRepository(app)
+            val resolved = when {
+                semester in 1..12 -> semester
+                semester == 0 && missingLabel -> {
+                    val matches = repo.cacheRosterMatches(account, codes)
+                    if (matches.isEmpty()) return miss(CacheMiss.NO_ROSTER_MATCH)
+                    val match = matches.singleOrNull() ?: return miss(CacheMiss.AMBIGUOUS_ROSTER)
+                    if (match.id != "portal-$account-${match.semester}") return miss(CacheMiss.NO_ROSTER_MATCH)
+                    log?.mark(SyncMark.CACHE_ROSTER_MATCH)
+                    match.semester
+                }
+                else -> return miss(CacheMiss.UNKNOWN_SEMESTER)
+            }
+            val profile = "portal-$account-$resolved"
+            val dao = repo.database.academicDao()
+            val stored = dao.findCourseCodes(profile)
+            if (stored.sorted() != codes.sorted()) return miss(
+                if (stored.isEmpty()) CacheMiss.NO_COURSES else CacheMiss.ROSTER_CHANGED
+            )
             val status = dao.findPortalSyncStatus(profile)
             val now = PortalSyncEnvironment.clock().millis()
             val prefs = hints(app, profile)
-            if (prefs.getStringSet("roster", null) != codes.toSet()) return SectionCache()
-            val ranges = if (status?.timetableStatus == PortalSectionStatus.AVAILABLE &&
+            val roster = prefs.getStringSet("roster", null)
+            if (roster != codes.toSet()) return miss(
+                if (roster == null) CacheMiss.NO_HINTS else CacheMiss.HINT_ROSTER_CHANGED
+            )
+            val matched = status?.timetableStatus == PortalSectionStatus.AVAILABLE &&
                 status.timetableSyncedAt == prefs.getLong("latest", 0)
-            ) prefs.getStringSet("ranges", emptySet()).orEmpty() else emptySet()
+            val ranges = if (matched) prefs.getStringSet("ranges", emptySet()).orEmpty() else emptySet()
             val base = fresh(
                 status,
                 CreditsGpaStore.getAccountState(app, profile).examHistory?.readAt,
-                now, ranges,
+                now, ranges, log, matched,
             )
             fun absent(name: String) = recentlyAbsent(prefs.getLong(name, 0), now)
-            return base.copy(timetable = base.timetable || absent("Timetable"),
+            val flags = base.copy(timetable = base.timetable || absent("Timetable"),
                 events = base.events || absent("Events"), history = base.history || absent("Exam History"))
+            log?.absence(base, flags)
+            // The inferred semester can veto conflicting evidence, never supply a published term.
+            return if (semester == 0 && (flags.timetable || flags.events)) flags.copy(rosterSemester = resolved) else flags
         }
 
         private val india = ZoneId.of("Asia/Kolkata")
@@ -78,7 +105,8 @@ internal data class SectionCache(
         fun recentlyAbsent(at: Long, now: Long) = at > 0 && now - at in 0 until 21_600_000L &&
             Instant.ofEpochMilli(at).atZone(india).toLocalDate() == Instant.ofEpochMilli(now).atZone(india).toLocalDate()
 
-        fun fresh(status: PortalSyncStatus?, historyAt: Long?, now: Long, ranges: Set<String> = emptySet()): SectionCache {
+        fun fresh(status: PortalSyncStatus?, historyAt: Long?, now: Long, ranges: Set<String> = emptySet(),
+                  log: SyncDiagnostics? = null, matched: Boolean = true): SectionCache {
             val date = Instant.ofEpochMilli(now).atZone(india).toLocalDate()
             val today = date.toString()
             fun recent(time: Long?, hours: Int) =
@@ -98,7 +126,35 @@ internal data class SectionCache(
                 events = status?.eventsStatus == PortalSectionStatus.AVAILABLE &&
                     recent(status.eventsSyncedAt, 24) && covers(status.eventsStartDate, status.eventsEndDate),
                 history = recent(historyAt, 24),
-            )
+            ).also { flags ->
+                if (log != null) {
+                    fun age(time: Long?, hours: Int) = when {
+                        time == null || time <= 0 -> CacheReason.MISSING
+                        time > now -> CacheReason.FUTURE
+                        !recent(time, hours) -> CacheReason.EXPIRED
+                        else -> CacheReason.FRESH
+                    }
+                    log.eligibility(
+                        when {
+                            flags.timetable -> CacheReason.FRESH
+                            status == null -> CacheReason.MISSING
+                            status.timetableStatus != PortalSectionStatus.AVAILABLE -> CacheReason.INCOMPLETE
+                            !recent(status.timetableSyncedAt, 12) -> age(status.timetableSyncedAt, 12)
+                            !matched -> CacheReason.RANGE_TIMESTAMP_MISMATCH
+                            !covered(today, 12) -> CacheReason.TODAY_UNCOVERED
+                            else -> CacheReason.NEXT_WEEK_UNCOVERED
+                        },
+                        when {
+                            flags.events -> CacheReason.FRESH
+                            status == null -> CacheReason.MISSING
+                            status.eventsStatus != PortalSectionStatus.AVAILABLE -> CacheReason.INCOMPLETE
+                            !recent(status.eventsSyncedAt, 24) -> age(status.eventsSyncedAt, 24)
+                            else -> CacheReason.OUTSIDE_DATE_RANGE
+                        },
+                        age(historyAt, 24), flags,
+                    )
+                }
+            }
         }
     }
 }

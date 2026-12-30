@@ -287,7 +287,7 @@ private fun ReminderBellToggle(
                 value = reminders.optedIn,
                 enabled = !busy,
                 role = Role.Switch,
-                onValueChange = onToggle,
+                onValueChange = tactileToggle(onToggle),
             )
             .semantics {
                 contentDescription = title
@@ -346,7 +346,7 @@ internal fun PlannerReminderSettings(
                 indication = null,
                 enabled = !busy,
                 role = Role.Switch,
-                onValueChange = onToggle,
+                onValueChange = tactileToggle(onToggle),
             )
             .testTag("profile_reminders_switch")
             .padding(horizontal = 16.dp, vertical = 5.dp),

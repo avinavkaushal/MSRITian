@@ -1,5 +1,53 @@
 # Portal feasibility and decision log
 
+### Widget recovery · 30 December 2026
+
+**Participant report.** Both widgets could remain hidden after fingerprint unlock on Android 14. The original exception was not captured. A refresh while locked is a plausible cause. Account and database failures previously produced the same display.
+
+**Decision.** Keep the protected account key. Hide rows on lock or read failure and distinguish the messages. While hidden, listen for user presence in the running process and schedule one inexact, non-waking local retry after one minute per ordinary failed refresh. A retry cannot schedule another retry. A successful refresh removes the listener and cancels the pending alarm. Android can defer alarms and a stopped process can miss unlock broadcasts. No portal traffic is required. Opt-in events record only the failure category or recovery.
+
+### UI verification follow-up · 30 December 2026
+
+**Reported evidence and source review.** Antigravity observed a filled disc in place of the crescent and missing sun rays. The shortcut's root position shadowed the canvas centre. Keep root coordinates for the wipe only. Raise the shared dark shimmer highlight from #3A3A3C to #48484A, apply selection feedback to paper filter chips and dispatch failure or cancellation feedback from the common sync header.
+
+**Test design.** The synthetic pill test previously wrote a display stage while the activity was still signing in. An initial emulator run also caught the stage clearing on startup. Wait for the loopback login request before injecting progress through the activity state. Keep production navigation and timeout behavior unchanged. For keyboard checks, require matching keyboard and focused field bounds across two samples with full height and clearance.
+
+### Dashboard interactions and appearance · 30 December 2026
+
+**Owner decision.** Keep System, Light and Dark in Settings. Add a sun or moon shortcut for the opposite of the displayed theme. Selecting System restores OS control. Keep accent selection independent. Quick Tour demonstrates the Profile gear, Automatic sync, Widgets and Downloaded PDF cache in screen order. A read-only empty cache row is available during the demonstration. PDF export remains available outside the tour.
+
+**Source references.** [Telegram Android](https://github.com/DrKLO/Telegram/blob/master/TMessagesProj/src/main/java/org/telegram/ui/LaunchActivity.java#L7383-L7392) uses a soft circular boundary, farthest-corner radius and 450 ms quadratic timing. The Compose implementation uses a temporary in-memory frame of the Settings scaffold. Entering dark expands from the control, leaving dark shrinks toward it. Automatic OS changes and disabled animations apply directly. A new choice interrupts an active animation.
+
+**Interaction decisions.** Share a 1.4 second diagonal sweep between Home and Question Papers while preserving their different layouts. Keep results visible during refresh. Following [Android haptic guidance](https://developer.android.com/develop/ui/views/haptics/haptics-principles), group tactile feedback by interaction, keep frequent slider ticks light, and reserve click plus thud for successful sync on capable hardware. Physical strength and visual smoothness require device observation.
+
+### Missing dashboard semester and holiday timetable · 30 December 2026
+
+**Offline emulator evidence.** A ten-course synthetic dashboard without a semester label produced 23 academic requests on the first sync and 21 on the next. Fresh Events and Exam History were reused. The blank holiday timetable was still requested and saved classes were preserved. The result repeated on API 37. This does not establish the portal's access policy or live cache hit rate.
+
+**Phone observation.** The 1.0.43 report showed 23 completed HTTP 200 requests, an unknown dashboard semester, no reuse hints, available Events and present Exam History. Timetable was unavailable despite successful transport. The participant reports unpublished weeks during holidays. The page contents were not captured.
+
+**Source and decision.** When no explicit dashboard semester label was recognized, use the same exact, unique same-account course roster comparison as the save path. Reject multiple matches, conflicting or out-of-range labels and stale or mismatched hints. Recheck identity before sending reuse hints. A roster match is never published semester evidence. When reusing timetable or event hints, conflicting fresh semester evidence stops the import. Extension 2.32 adds the missing-label signal and distinguishes blank timetable pages from pages with no recognized dated rows. Neither proves publication status.
+
+**Holiday handling.** The parser returns unavailable for an empty or header-only landing and stops adjacent-week discovery there. Preserve saved classes. Keep the explicit-absence rule, cache durations, pacing, concurrency and retries unchanged.
+
+### Sync diagnostics follow-up · 29 December 2026
+
+**Decision.** Extend the existing opt-in report only. Keep sync scheduling, pacing, network calls, retries, cache lifetimes, persistence and cooldowns unchanged. Bump the bundled extension to 2.31 so installed browsers can pick up the diagnostic fields.
+
+**Reading the report.** Session offsets begin at browser setup. The existing sync duration starts at navigation. Academic request offsets start at the semester read. Page starts and redirects describe top-level navigation and do not count browser subresources. A generic fetch exception without an HTTP status cannot establish a portal restriction.
+
+**Cache evidence.** Cache explains local eligibility before reading. Reader reports the hints available when choosing optional pages. A late hint may still apply to adjacent weeks. Eligible means a linked request was possible. The request rows show whether it actually ran. Parsed describes the incoming payload only. A reused section may be unavailable in that payload while still present locally. A recorded hint does not prove a durable write or future eligibility. An interrupted session can retain milestones even if the browser never returned its request trace.
+
+### Exam History fetch failures · 29 December 2026
+
+**Participant evidence.** Two shared 1.0.42 (72) traces on Android 34 show ten Attendance and ten CIE requests plus Timetable and Events completing with HTTP 200 per run. Exam History was last in both runs and failed during fetch after 4.687 and 5.765 seconds with no recorded HTTP status. Both saves were partial. The participant recalls a timetable warning. Neither trace records that warning. A separate interrupted attempt has no request trace.
+
+**Source interpretation.** The save toast and diagnostic warning use the same preview field. Local connection backoff explains the 30 and 60 minute waits. Neither trace shows an explicit denial, rate limit or server-directed delay.
+
+**Participant follow-up.** The whole portal was reportedly inaccessible in Chrome on the same network for roughly 30–60 minutes. After access returned, Exam History loaded normally in Chrome. Earlier days reportedly had no similar disruption.
+
+**Source comparison.** Versions 1.0.40 through 1.0.42 retain the 400 ms inter-course delay and conditional Exam History fetch. Earlier successful sessions have no comparable traces here. Both failing traces share section and position. Neither identifies a request threshold or distinguishes a shared network issue, a portal outage or filtering. Keep safeguards in place pending independent evidence.
+
 ### Sync safeguards and optional diagnostics · 29 December 2026
 
 **Decision after participant approval.** Supersede the earlier hold on request changes. Retain the existing two-read ceiling, 400 ms group spacing and full attendance and CIE reads. No additional network retry. Record an interrupted attempt before live navigation. Apply a 15-minute success wait, a five-minute interruption or ordinary failure wait and 30, 60 or 120 minutes for successive connection problems within a day. Explicit denial and rate limiting require at least an hour and pause automatic attempts pending successful manual recovery. Longer observed Retry-After values take precedence. These are local policy choices. No server threshold was measured.

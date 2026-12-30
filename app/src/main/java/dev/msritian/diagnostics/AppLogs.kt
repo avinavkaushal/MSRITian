@@ -5,12 +5,14 @@ import androidx.core.content.edit
 import dev.msritian.BuildConfig
 import dev.msritian.portal.PortalBridgePolicy.FailureReason
 import dev.msritian.portal.SyncLimit
+import dev.msritian.portal.SyncDiagnostics
 import java.time.Instant
 import org.json.JSONObject
 
 internal enum class AppEvent {
     DASHBOARD_ERROR, ACCOUNT_LOAD_ERROR, RECORDS_LOAD_ERROR, TIMETABLE_ERROR, UPDATE_ERROR,
     BACKUP_EXPORT_ERROR, RESTORE_ERROR, PDF_EXPORT_ERROR, RESOURCE_ERROR,
+    WIDGET_LOCKED, WIDGET_READ_ERROR, WIDGET_RECOVERED,
     SYNC_LAUNCH_ERROR, SYNC_COOLDOWN, GLITCH_MARKED, MAIN_THREAD_STALL, CRASH, ANR, NATIVE_CRASH
 }
 
@@ -24,6 +26,21 @@ internal class RequestTrace private constructor(val summary: String) {
             "Timetable previous week", "Events", "Exam History")
         private val phases = setOf("fetch", "body", "parse", "done", "cancelled", "timeout", "http")
 
+        private val causes = setOf("REDIRECT", "HTTP_401", "HTTP_403", "RATE_LIMITED", "HTTP_ERROR",
+            "INCOMPLETE_DATA", "TIMEOUT", "ABORTED", "TYPE_ERROR", "EXCEPTION", "CANCELLED")
+        private val choices = setOf("inline", "reuse", "no-link", "ambiguous", "timing-required", "eligible")
+
+        private fun decisions(source: JSONObject): String {
+            val fields = source.optJSONObject("decisions") ?: return ""
+            val hints = fields.optString("hints").takeIf { it in setOf("received", "none", "late") } ?: return ""
+            val sections = listOf("timetable", "events", "history", "previous", "next").mapNotNull { key ->
+                fields.optString(key).takeIf { it in choices }?.let { "$key=$it" }
+            }
+            val page = fields.optString("timetablePage").takeIf { it in setOf("blank", "no-dated-rows", "conflict") }
+            return " | Reader hints=$hints " + sections.joinToString(" ") +
+                page?.let { " timetablePage=$it" }.orEmpty()
+        }
+
         fun from(source: JSONObject): RequestTrace? {
             val rows = source.optJSONArray("trace") ?: return null
             if (rows.length() !in 1..53) return null
@@ -35,9 +52,10 @@ internal class RequestTrace private constructor(val summary: String) {
                 val start = row.optInt("start", -1).takeIf { it in 0..240_000 } ?: return null
                 val duration = row.optInt("ms", -1).takeIf { it in 0..240_000 } ?: return null
                 val http = row.optInt("http").takeIf { it in 100..599 }?.toString() ?: "-"
-                "+${start}ms $stage ${duration}ms HTTP $http $phase"
+                val cause = row.optString("cause").takeIf { it in causes }?.let { " $it" }.orEmpty()
+                "+${start}ms $stage ${duration}ms HTTP $http $phase$cause"
             }
-            return RequestTrace("requests=${items.size} peak=$peak | " + items.joinToString(" | "))
+            return RequestTrace("requests=${items.size} peak=$peak${decisions(source)} | Academic requests (from read start) | " + items.joinToString(" | "))
         }
     }
 }
@@ -107,15 +125,21 @@ internal object AppLogs {
         prefs.edit { putLong("exit", at) }
     }
 
+    fun setupEnded(context: Context, auto: Boolean, failure: FailureReason?, session: SyncDiagnostics) {
+        val trigger = if (auto) "automatic" else "manual"
+        append(context, "SYNC_SETUP $trigger ${failure?.name ?: "INTERRUPTED"}" + session.summary())
+    }
+
     fun sync(context: Context, auto: Boolean, duration: Long, limit: SyncLimit, trace: RequestTrace?,
-             failure: FailureReason?, saved: Boolean, partial: Boolean, retryAfter: Int, warning: String?) {
+             failure: FailureReason?, saved: Boolean, partial: Boolean, retryAfter: Int, warning: String?, session: SyncDiagnostics? = null) {
         val trigger = if (auto) "automatic" else "manual"
         val safeWarning = warning?.takeIf {
             it.matches(Regex("""(Timetable( next week| previous week)?|Events|Exam History) \((NETWORK|TIMEOUT|HTTP_ERROR|INCOMPLETE_DATA)\)"""))
         }
         append(context, "SYNC $trigger ${duration}ms ${limit.outcome.name} saved=$saved partial=$partial " +
             "wait=${limit.seconds}s retryAfter=${retryAfter}s " +
-            (failure?.name ?: safeWarning.orEmpty()) + " " + (trace?.summary ?: "request trace unavailable"))
+            (failure?.name ?: safeWarning.orEmpty()) + " " + (trace?.summary ?: "request trace unavailable") +
+            session?.summary().orEmpty())
     }
 
     @Synchronized fun report(context: Context): String {

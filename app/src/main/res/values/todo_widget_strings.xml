@@ -11,7 +11,9 @@
     <string name="todo_widget_signed_out_title">Not signed in</string>
     <string name="todo_widget_signed_out_subtitle">Open MSRITian to connect your portal account.</string>
     <string name="todo_widget_locked_title">Details hidden</string>
-    <string name="todo_widget_locked_subtitle">Unlock your device and open MSRITian.</string>
+    <string name="todo_widget_locked_subtitle">Unlock your device to refresh.</string>
+    <string name="todo_widget_error_title">Couldn’t load details</string>
+    <string name="todo_widget_error_subtitle">Open MSRITian to refresh.</string>
     <string name="widget_sheet_tab_timetable">Timetable</string>
     <string name="widget_sheet_tab_todo">To-do</string>
     <string name="todo_widget_sheet_pin_unsupported">Use your launcher\'s widget picker to add MSRITian To-do.</string>

@@ -207,7 +207,7 @@ internal fun OfflinePdfIcon() {
 
 @Composable
 internal fun ResourceStar(saved: Boolean, title: String, onChange: (Boolean) -> Unit) {
-    IconToggleButton(checked = saved, onCheckedChange = onChange) {
+    IconToggleButton(checked = saved, onCheckedChange = tactileToggle(onChange)) {
         Icon(painterResource(if (saved) R.drawable.ic_resource_star_filled else R.drawable.ic_resource_star),
             if (saved) "Remove $title from Favourites" else "Add $title to Favourites", Modifier.size(21.dp),
             tint = if (saved) MsritianTheme.colors.accentText else MsritianTheme.colors.textSecondary)

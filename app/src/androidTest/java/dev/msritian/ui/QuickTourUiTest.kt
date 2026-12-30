@@ -169,7 +169,7 @@ class QuickTourUiTest {
                 check(await(step.title) { it.isHeading }.isHeading)
                 await(step.cue)
                 if (step == QuickTourStep.RESOURCES) {
-                    await("Find syllabi, past papers and your favourites here.")
+                    await("Find your syllabus, past papers and your favourites here.")
                     resourceStops++
                 }
                 if (step == QuickTourStep.WIDGET) check(!step.automatic)
@@ -179,7 +179,7 @@ class QuickTourUiTest {
                     check(nodes().none { it.text?.toString() == "Next" && it.isVisibleToUser })
                     continue
                 }
-                if (step != QuickTourStep.PDF) {
+                if (step != QuickTourStep.CACHE) {
                     await("Next")
                     SystemClock.sleep(when (step) {
                         QuickTourStep.SWIPE -> 4800

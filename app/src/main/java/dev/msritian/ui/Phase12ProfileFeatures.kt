@@ -274,7 +274,7 @@ internal fun Phase12ToolsSection(
             },
             enabled = !busy && activeProfile != null,
             role = if (activeProfile != null) Role.Button else null,
-            modifier = Modifier.tourEntry(QuickTourStep.PDF).testTag("profile_pdf_row"),
+            modifier = Modifier.testTag("profile_pdf_row"),
         )
         DownloadedPdfsRow(!busy)
     }
@@ -295,7 +295,7 @@ internal fun Phase12ToolsSection(
             onDismiss = { showBackupSheet = false },
         )
     }
-    if ((showPdfSheet || LocalTour.current?.let { it.step == QuickTourStep.PDF && !it.entering } == true) && state.profile != null) {
+    if (showPdfSheet && state.profile != null) {
         PdfExportSheet(
             state = state,
             semesterHistory = semesterHistory,
@@ -639,7 +639,6 @@ private fun PdfExportSheet(
         actionEnabled = !busy && !working,
         actionTag = "pdf_save_button",
         onAction = { createPdfLauncher.launch("MSRITian-Semester-${targetProfile.semester}.pdf") },
-        tour = QuickTourStep.PDF,
     ) {
         val enabled = !busy && !working
         SheetGroup(footer = stringResource(R.string.pdf_sheet_body) + " " + stringResource(R.string.pdf_include_usn_hint)) {
@@ -659,12 +658,12 @@ private fun PdfExportSheet(
                 stringResource(R.string.pdf_include_usn_label),
                 modifier = Modifier.toggleable(
                     value = includeUsn, enabled = enabled, role = Role.Switch,
-                    onValueChange = {
+                    onValueChange = tactileToggle {
                         includeUsn = it
                         savedUri = null
                         statusText = null
                     },
-                ).tourAnchor(QuickTourStep.PDF).testTag("pdf_include_usn_switch"),
+                ).testTag("pdf_include_usn_switch"),
                 enabled = enabled,
                 trailing = {
                     Switch(

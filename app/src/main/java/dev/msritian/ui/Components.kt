@@ -541,7 +541,7 @@ fun GroupedCard(
 ) {
     val resolvedInteraction = interactionSource ?: remember { MutableInteractionSource() }
     Surface(
-        onClick = onClick,
+        onClick = tactileClick(onClick),
         modifier = modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
@@ -630,7 +630,7 @@ fun GroupedRow(
                 indication = LocalIndication.current,
                 enabled = enabled,
                 role = role,
-                onClick = onClick,
+                onClick = tactileClick(onClick),
             )
             .padding(contentPadding)
     } else {
@@ -793,10 +793,12 @@ fun <T> SegmentedControl(
     role: Role = Role.Tab,
     trackColor: Color = MsritianTheme.colors.track,
     fitLabels: Boolean = false,
+    itemModifier: (T) -> Modifier = { Modifier },
 ) {
     val colors = MsritianTheme.colors
     val shapes = MsritianTheme.shapes
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
+    val selectionFeedback = rememberActionHaptics()
     val position by animateFloatAsState(
         targetValue = items.indexOfFirst { it == selected }.toFloat(),
         animationSpec = if (animatorsEnabled) tween(SegmentedSelectionMillis) else snap(),
@@ -852,13 +854,17 @@ fun <T> SegmentedControl(
                         insetFocusRing = true,
                     )
                     .clip(shapes.segmentedThumb)
+                    .then(itemModifier(item))
                     .selectable(
                         selected = isSelected,
                         enabled = enabled,
                         role = role,
                         interactionSource = interactionSource,
                         indication = LocalIndication.current,
-                        onClick = { onSelect(item) },
+                        onClick = {
+                            if (!isSelected) selectionFeedback.trigger(ActionHapticKind.SELECTION)
+                            onSelect(item)
+                        },
                     )
                     .padding(horizontal = if (fitLabels) 5.dp else 8.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,

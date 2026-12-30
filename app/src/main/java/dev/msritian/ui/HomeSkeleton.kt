@@ -41,7 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -58,10 +63,10 @@ import dev.msritian.R
 
 private object HomeSkeletonTokens {
     val DarkBase = msritianDarkColors().control
-    val DarkHighlight = msritianDarkColors().selectedTab
+    val DarkHighlight = Color(0xFF48484A)
     val LightBase = msritianLightColors().control
     val LightHighlight = msritianLightColors().surface
-    const val ShimmerDurationMs = 1050
+    const val ShimmerDurationMs = 1400
 }
 
 internal data class HomeSkeletonPalette(
@@ -82,23 +87,7 @@ internal fun homeSkeletonPalette(isDark: Boolean): HomeSkeletonPalette =
 @Composable
 internal fun HomeSkeleton() {
     val colors = MsritianTheme.colors
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val shimmerProgress: () -> Float = if (animatorsEnabled) {
-        val transition = rememberInfiniteTransition(label = "homeSkeletonShimmer")
-        val progressState = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = HomeSkeletonTokens.ShimmerDurationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "homeSkeletonProgress",
-        )
-        remember(progressState) { { progressState.value } }
-    } else {
-        { -1f }
-    }
-
+    val shimmerProgress = rememberSkeletonSweep()
     val palette = homeSkeletonPalette(colors.isDark)
     val baseColor = palette.base
     val highlightColor = palette.highlight
@@ -645,32 +634,56 @@ private fun HomeSkeletonTabBar(
 }
 
 @Composable
-private fun SkeletonBlock(
+internal fun rememberSkeletonSweep(): () -> Float {
+    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
+    return if (animatorsEnabled) {
+        val transition = rememberInfiniteTransition(label = "skeletonShimmer")
+        val progressState = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = HomeSkeletonTokens.ShimmerDurationMs, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "skeletonProgress",
+        )
+        remember(progressState) { { progressState.value } }
+    } else {
+        { -1f }
+    }
+
+}
+
+@Composable
+internal fun SkeletonBlock(
     modifier: Modifier,
     shape: Shape,
     baseColor: Color,
     highlightColor: Color,
     progress: () -> Float,
 ) {
-    Box(
-        modifier = modifier
-            .clip(shape)
-            .drawBehind {
+    // Project every block onto one diagonal axis so short and long lines sweep together.
+    val extent = remember { mutableStateOf(Offset.Zero) }
+    Box(modifier.clip(shape)
+        .onGloballyPositioned {
+            val root = it.findRootCoordinates().size
+            val origin = it.positionInRoot()
+            extent.value = Offset(root.width + root.height * .16f, origin.x + origin.y * .16f)
+        }
+        .drawWithCache {
+            val (span, offset) = extent.value
+            val band = maxOf(96.dp.toPx(), span * .42f)
+            val brush = Brush.linearGradient(
+                listOf(baseColor, highlightColor, baseColor),
+                start = Offset.Zero, end = Offset(band, band * .16f),
+            )
+            onDrawBehind {
                 val p = progress()
-                if (p < 0f) {
-                    drawRect(baseColor)
-                } else {
-                    val width = size.width.coerceAtLeast(1f)
-                    val band = maxOf(width * 0.55f, size.height * 2f)
-                    val startX = -band + (width + 2f * band) * p
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(baseColor, highlightColor, baseColor),
-                            start = Offset(startX, 0f),
-                            end = Offset(startX + band, size.height * 0.45f),
-                        ),
-                    )
+                if (p < 0f || span == 0f) drawRect(baseColor)
+                else {
+                    val x = (span + 1.1f * band) * p - 1.1f * band - offset
+                    translate(left = x) { drawRect(brush, topLeft = Offset(-x, 0f), size = size) }
                 }
-            },
-    )
+            }
+        })
 }

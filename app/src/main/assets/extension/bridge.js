@@ -592,6 +592,12 @@
       if (sample) sample.phase = "done";
       return value;
     } catch (err) {
+      if (sample) {
+        // Fetch exceptions do not expose a reliable DNS/TLS/blocking distinction.
+        sample.cause = err instanceof ReadFailure ? (err.detail ?? err.code)
+          : run.cancelled || fetchController.signal.aborted ? "ABORTED"
+          : err instanceof TypeError || err?.name === "TypeError" ? "TYPE_ERROR" : "EXCEPTION";
+      }
       if (err instanceof ReadFailure) throw err;
       if (run.cancelled) {
         throw new ReadFailure("CANCELLED", stage);
@@ -963,6 +969,10 @@
       rootDoc = firstFetch.doc;
       rootUrl = targetUrl;
       firstParsed = CourseParser.timetable(rootDoc, uniqueCourseCodes);
+      if (run.decisions && firstParsed.status === "UNAVAILABLE") {
+        run.decisions.timetablePage = firstParsed.conflict ? "conflict"
+          : (rootDoc.body?.textContent || rootDoc.body?.innerText || "").trim() ? "no-dated-rows" : "blank";
+      }
       if (firstParsed.conflict || firstParsed.status === "UNAVAILABLE") {
         return firstParsed;
       }
@@ -978,6 +988,12 @@
 
     // Bounded depth-1 navigation: at most two distinct links from the landing timetable page.
     const weekUrls = [];
+    if (run.decisions) {
+      for (const [key, link] of [["previous", weekLinks.previousUrl], ["next", weekLinks.nextUrl]]) {
+        run.decisions[key] = !link ? "no-link" : run.cache[key] !== true ? "eligible"
+          : run.needsTiming ? "timing-required" : "reuse";
+      }
+    }
     for (const weekUrl of [weekLinks.nextUrl, weekLinks.previousUrl]) {
       if (!weekUrl) continue;
       if (!run.needsTiming && ((weekUrl === weekLinks.previousUrl && run.cache.previous === true) ||
@@ -1234,6 +1250,19 @@
         const eventsUrls = cache.events === true ? [] : links.eventsUrls;
         const examUrls = cache.history === true ? [] : links.examUrls;
 
+        if (run.trace) {
+          const decision = (urls, cached, needed, bypass = false) =>
+            !needed ? "inline" : cached && !bypass ? "reuse" : !urls.length ? "no-link"
+              : urls.length > 1 ? "ambiguous" : cached && bypass ? "timing-required" : "eligible";
+          run.decisions = {
+            hints: run.hintsReceived ? "received" : "none",
+            timetable: decision(links.timetableUrls, cache.timetable === true,
+              needsTimetableLanding(inlineTimetable), run.needsTiming),
+            events: decision(links.eventsUrls, cache.events === true, needsEventsLanding(inlineEvents)),
+            history: decision(links.examUrls, cache.history === true, true),
+          };
+        }
+
         // Pair only two unambiguous landing pages that the ordinary reader
         // would actually fetch. The linked timetable weeks still wait.
         const pairLandings = run.pairScheduleReads &&
@@ -1301,6 +1330,10 @@
           events.semester >= 1 && events.semester <= 12 ? events.semester : null,
         ].filter(v => v !== null);
         const uniqueSemesters = [...new Set(explicitSemesters)];
+        // Cache provenance is only a consistency check. Never insert it into the portal payload.
+        if (cache.rosterSemester && uniqueSemesters.some(term => term !== cache.rosterSemester)) {
+          conflictMessages.push("Portal semester conflicts with the saved course roster.");
+        }
         if (uniqueSemesters.length > 1) {
           conflictMessages.push(
             `Conflicting semester labels across portal pages (${uniqueSemesters.join(", ")}).`,
@@ -1365,6 +1398,7 @@
         ...(run.absent.length ? { absent: run.absent } : {}),
         ...(run.degraded ? { degraded: true } : {}),
         ...(run.trace ? { trace: run.trace, peak: run.peak } : {}),
+        ...(run.decisions ? { decisions: run.decisions } : {}),
         ...(run.retryAfter ? { retryAfter: run.retryAfter } : {}),
         payload: encodedPayload,
       });
@@ -1386,6 +1420,7 @@
         stage: errStage,
         ...(err?.http ? { http: err.http } : {}),
         ...(run.trace ? { trace: run.trace, peak: run.peak } : {}),
+        ...(run.decisions ? { decisions: run.decisions } : {}),
         ...(run.retryAfter ? { retryAfter: run.retryAfter } : {}),
         ...(err?.detail ? { detail: err.detail } : {}),
         code,
@@ -1401,6 +1436,10 @@
     const readId = typeof msg.readId === "number" && Number.isFinite(msg.readId) ? msg.readId : null;
     if (msg.type === "sectionCache") {
       if (readId !== null && currentRun?.mode === "semester" && currentRun.readId === readId) {
+        if (currentRun.trace) {
+          currentRun.hintsReceived = true;
+          if (currentRun.decisions) currentRun.decisions.hints = "late";
+        }
         currentRun.cache = msg.cache ?? {};
       }
       return;
@@ -1487,6 +1526,8 @@
     isTopWindow: true,
     incomplete,
     semester,
+    ...(semester === 0 && dashboardSemesterLabels(semesterText).size === 0
+      ? { missingSemesterLabel: true } : {}),
     ...(studentName ? { studentName } : {}),
     courses: courses.map(c => ({ code: c.code, name: c.name, percent: c.percent })),
   });

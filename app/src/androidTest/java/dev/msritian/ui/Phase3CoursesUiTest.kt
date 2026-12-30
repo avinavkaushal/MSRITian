@@ -1397,30 +1397,32 @@ class Phase3CoursesUiTest {
         pressAt(before.exactCenterX(), before.exactCenterY())
         val start = SystemClock.elapsedRealtime()
         val ime = android.view.WindowInsets.Type.ime()
-        var keyboardTop = 0
+        // Accessibility idle can precede the last Compose IME layout. Require two
+        // consecutive matching frames with the full field above a visible keyboard.
+        var previous: android.graphics.Rect? = null
+        var previousTop = 0
+        var settled: AccessibilityNodeInfo? = null
         while (SystemClock.elapsedRealtime() - start < 6000L) {
+            var top = 0
             runner.runOnMainSync {
                 val decor = screen.window.decorView
                 val insets = decor.rootWindowInsets
-                if (insets?.isVisible(ime) == true) keyboardTop = decor.height - insets.getInsets(ime).bottom
+                if (insets?.isVisible(ime) == true) top = decor.height - insets.getInsets(ime).bottom
             }
-            if (keyboardTop > 0) break
+            if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+            val field = findNodes { it.isVisibleToUser && it.isEditable && it.isFocused }.firstOrNull()
+            val rect = field?.let { bounds(it) }
+            if (top > 0 && top == previousTop && rect != null && rect == previous &&
+                rect.height() >= before.height() && rect.bottom < top) {
+                settled = field
+                break
+            }
+            previous = rect
+            previousTop = top
             SystemClock.sleep(100)
         }
-        check(keyboardTop > 0) { "$label did not open the software keyboard" }
-        // Android reports the target IME inset before Compose finishes following the animation.
-        runner.uiAutomation.waitForIdle(400, 5000)
-        runner.runOnMainSync {
-            val decor = screen.window.decorView
-            val insets = checkNotNull(decor.rootWindowInsets)
-            check(insets.isVisible(ime))
-            keyboardTop = decor.height - insets.getInsets(ime).bottom
-        }
-        if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
-        val focused = awaitNode("focused $label") { it.isEditable && it.isFocused }
-        val after = bounds(focused)
-        check(after.height() >= before.height() && after.bottom < keyboardTop) {
-            "Search was clipped after IME. Before $before, after $after, keyboard starts at $keyboardTop"
+        val focused = checkNotNull(settled) {
+            "$label failed to settle above IME. Before $before, after $previous, keyboard starts at $previousTop"
         }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, query)

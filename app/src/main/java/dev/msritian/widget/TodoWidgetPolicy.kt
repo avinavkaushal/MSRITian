@@ -28,6 +28,7 @@ internal data class TodoWidgetItem(
 internal sealed interface TodoWidgetSnapshot {
     data object SignedOut : TodoWidgetSnapshot
 
+    data object ReadError : TodoWidgetSnapshot
     data object DeviceLocked : TodoWidgetSnapshot
 
     data class Todo(

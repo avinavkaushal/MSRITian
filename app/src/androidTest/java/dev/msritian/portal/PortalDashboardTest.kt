@@ -1254,7 +1254,11 @@ class PortalDashboardTest {
         try {
             click("Sync semester")
             eventually { AppLogs.report(app).contains("saved=true") }
-            assertTrue(AppLogs.report(app).contains("requests="))
+            val syncReport = AppLogs.report(app)
+            listOf("requests=", "NAVIGATE", "PAGE_START", "ROSTER", "VERIFIED", "READ_START",
+                "CACHE_READY", "Reader hints=", "Parsed timetable=", "SAVE_START", "SAVED").forEach {
+                assertTrue("missing diagnostic $it", syncReport.contains(it))
+            }
             awaitLabel(app.expectedHomeGreeting())
             click("Profile")
             click("Settings")
@@ -1320,7 +1324,12 @@ class PortalDashboardTest {
         val row = org.json.JSONObject().put("stage", "Attendance").put("phase", "done")
             .put("start", 12).put("ms", 100).put("http", 200).put("url", "DO_NOT_EXPORT")
         val source = org.json.JSONObject().put("trace", org.json.JSONArray().put(row)).put("peak", 1)
-        assertFalse(requireNotNull(RequestTrace.from(source)).summary.contains("DO_NOT_EXPORT"))
+        row.put("cause", "DO_NOT_EXPORT")
+        source.put("decisions", org.json.JSONObject().put("hints", "received")
+            .put("timetable", "DO_NOT_EXPORT").put("events", "reuse").put("DO_NOT_EXPORT", "reuse"))
+        val summary = requireNotNull(RequestTrace.from(source)).summary
+        assertFalse(summary.contains("DO_NOT_EXPORT"))
+        assertTrue(summary.contains("Reader hints=received events=reuse"))
         assertNull(RequestTrace.from(source.put("peak", 3)))
         row.put("stage", "private")
         assertNull(RequestTrace.from(source.put("peak", 1)))
@@ -1656,7 +1665,17 @@ class PortalDashboardTest {
     }
 
     @Test fun portalTimetableAndEventsImportDisplaysBranchSectionPreservesManualAndReopensOffline() {
-        val db = "test-portal-schedule-ui.db"
+        scheduleScenario(false)
+    }
+
+    @Test fun holidayCacheReusesEventsAndHistoryWithoutDashboardTerm() {
+        scheduleScenario(true)
+    }
+
+    private fun scheduleScenario(holiday: Boolean) {
+        val db = "test-portal-schedule-$holiday.db"
+        val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var blank = false
         var allowSyncSession = true
         val today = LocalDate.now()
         val mondayThisWeek = dev.msritian.data.weekStartFor(today)
@@ -1697,6 +1716,9 @@ class PortalDashboardTest {
                                         val req = reader.readLine().orEmpty()
                                         while (reader.readLine()?.isNotEmpty() == true) {}
                                         val path = req.split(' ').getOrNull(1).orEmpty().substringBefore('#')
+                                        if (holiday && path in routes && path != PrivateCoursePolicy.SYNTHETIC_DASHBOARD_PATH) {
+                                            requests.add(path)
+                                        }
                                         val body = routes[path]
                                         val out = s.getOutputStream()
                                         if (body == null) {
@@ -1850,7 +1872,20 @@ class PortalDashboardTest {
 
         PortalSyncEnvironment.configureTestEnvironment(db) {
             check(allowSyncSession) { "Offline reopening must not launch browser sync" }
-            routeHandler(buildRoutes(includeConflictHeader)).also { createdTargets += it }
+            val routes = buildRoutes(includeConflictHeader).toMutableMap()
+            if (holiday) {
+                val rows = (3..10).joinToString("") { i ->
+                    routes["/att-$i"] = routes.getValue("/att-1")
+                    routes["/cie-$i"] = routes.getValue("/cie-1")
+                    """<tr><td>LAB10$i</td><td>Example $i</td><td>F</td><td>CS</td>
+                        <td><a href="/att-$i">90%</a></td><td><a href="/cie-$i">20 / 25</a></td></tr>"""
+                }
+                val path = PrivateCoursePolicy.SYNTHETIC_DASHBOARD_PATH
+                routes[path] = routes.getValue(path).replace("</table>", "$rows</table>")
+                routes["/timetable"] = if (blank) "<html><body></body></html>"
+                    else routes.getValue("/timetable").lines().filterNot { "timetable?w=" in it }.joinToString("\n")
+            }
+            routeHandler(routes).also { createdTargets += it }
         }
         val store = PortalAccountStore(app)
         val account = store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 2))
@@ -1876,6 +1911,36 @@ class PortalDashboardTest {
             val results = requireNotNull(dev.msritian.credits.CreditsGpaStore.getAccountState(app, profileId).examHistory)
             assertEquals(7.65, results.overall)
             val importedTimetable = runBlocking { repo.timetable(profileId).first() }
+            if (holiday) {
+                assertEquals(23, requests.size)
+                assertTrue(importedTimetable.isNotEmpty())
+                val syncKey = dev.msritian.ui.lastPortalSyncKey(account.id)
+                val codes = runBlocking { repo.database.academicDao().findCourseCodes(profileId) }
+                assertEquals(10, codes.size)
+                requests.clear()
+                blank = true
+                advanceSyncWindow()
+                val started = PortalSyncEnvironment.clock().millis()
+                click("Sync semester")
+                eventually { requests.contains("/timetable") }
+                awaitLabel(app.expectedHomeGreeting())
+                eventually {
+                    runBlocking { (PortalSyncEnvironment.preferences(app).data.first()[syncKey] ?: 0L) >= started }
+                }
+                assertEquals(21, requests.size)
+                assertFalse(requests.contains("/events") || requests.contains("/history"))
+                assertEquals(importedTimetable, runBlocking { repo.timetable(profileId).first() })
+                val later = java.time.Clock.offset(PortalSyncEnvironment.clock(), java.time.Duration.ofHours(25))
+                PortalSyncEnvironment.setTestClock(later)
+                try {
+                    assertEquals(SectionCache(), runBlocking {
+                        SectionCache.load(app, account.id, 0, codes, missingLabel = true)
+                    })
+                } finally {
+                    PortalSyncEnvironment.setTestClock(null)
+                }
+                return
+            }
             assertTrue(importedTimetable.any { it.date == previousMonday.toString() && it.room == "LHC 201" })
             assertTrue(importedTimetable.any { it.date == nextMonday.toString() && it.room == "LHC 305" })
             assertEquals(listOf(7.2, 8.1), results.terms.map { it.sgpa })
@@ -1947,7 +2012,24 @@ class PortalDashboardTest {
             click("Profile")
             awaitLabel("CS · Semester 3 · Section B")
 
-            // Conflicting sync (Timetable SEM 04 vs Events 3rd SEMESTER) fails closed with conflict screen and preserves data
+            // Simulate incomplete timetable coverage. The dashboard has no semester label.
+            app.getSharedPreferences("section_hints_$profileId", Application.MODE_PRIVATE)
+                .edit().remove("latest").apply()
+            val log = SyncDiagnostics()
+            val codes = listOf("24CSL36", "24CS31")
+            runBlocking {
+                val reuse = SectionCache.load(app, account.id, 0, codes, log, missingLabel = true)
+                assertTrue(log.summary().contains("CACHE_ROSTER_MATCH"))
+                assertFalse(reuse.timetable)
+                assertTrue(reuse.events)
+                assertTrue(reuse.history)
+                assertEquals(3, reuse.rosterSemester)
+                assertEquals(SectionCache(), SectionCache.load(app, account.id, 0, codes, missingLabel = false))
+                assertEquals(SectionCache(), SectionCache.load(app, account.id, 4, codes, missingLabel = false))
+                assertEquals(SectionCache(), SectionCache.load(app, account.id, 0, codes.take(1), missingLabel = true))
+            }
+
+            // A conflicting timetable still fails closed even if the Events request was skipped.
             includeConflictHeader = true
             click("Home")
             advanceSyncWindow()

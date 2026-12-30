@@ -293,7 +293,7 @@ internal fun ResourceRow(
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().heightIn(min = minHeight), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = minHeight).combinedClickable(
-                enabled = !progress, role = Role.Button, onClick = onClick,
+                enabled = !progress, role = Role.Button, onClick = tactileClick(onClick),
                 onLongClick = onLongClick, onLongClickLabel = longClickLabel,
             ).padding(start = startInset, end = if (accessory == null) 16.dp else 4.dp, top = verticalPadding, bottom = verticalPadding),
                 horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
@@ -325,6 +325,7 @@ internal fun ResourceCard(modifier: Modifier = Modifier, content: @Composable Co
 internal fun ResourceGroupItem(
     index: Int,
     lastIndex: Int,
+    modifier: Modifier = Modifier,
     fill: androidx.compose.ui.graphics.Color = MsritianTheme.colors.surface,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -335,7 +336,7 @@ internal fun ResourceGroupItem(
     val shape = RoundedCornerShape(top, top, bottom, bottom)
     val colors = MsritianTheme.colors
     val rim = if (colors.isDark) colors.cardBorder else colors.divider.copy(alpha = .4f)
-    Column(Modifier.fillMaxWidth().clip(shape).background(fill).drawWithCache {
+    Column(modifier.fillMaxWidth().clip(shape).background(fill).drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val stroke = if (colors.isDark) 2.dp.toPx() else 1.dp.toPx()
         onDrawWithContent {

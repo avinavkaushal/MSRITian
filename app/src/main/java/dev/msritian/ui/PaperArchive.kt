@@ -1,5 +1,8 @@
 package dev.msritian.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -178,7 +181,7 @@ internal fun ColumnScope.PapersDestination(
             listMessage = when {
                 !supported && (studyYear == null || branch == null) -> "Choose a branch and semester in Resources."
                 discoveryUnavailable && !failed && papers.isNullOrEmpty() -> "Couldn’t check for new listings. Try again when connected."
-                loading && papers.isNullOrEmpty() -> "Loading question papers…"
+                loading && papers.isNullOrEmpty() -> null
                 !supported -> "The archive has no listing for this branch and year."
                 problem == ListingProblem.TOO_LARGE -> "A listing exceeds the 8 MB limit. Open the archive website to view it."
                 problem == ListingProblem.INCOMPLETE -> "A listing was incomplete. Any saved papers are still available."
@@ -316,6 +319,8 @@ private fun PaperList(
     val preparing = results != null && (source == null || (!unfiltered && filtered == null))
     var limit by remember(selectedScope, query, period, type, year) { mutableIntStateOf(12) }
     val visible = groups.take(limit)
+    val skeleton = paperSkeletonVisible(loading, preparing, groups.isEmpty(), listMessage)
+    val reveal = animateFloatAsState(if (skeleton) 0f else 1f, tween(200), label = "Paper results")
     val colors = MsritianTheme.colors
     Column(Modifier.fillMaxSize()) {
         val compact = LocalDensity.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp < 360
@@ -345,7 +350,7 @@ private fun PaperList(
                 item { ResourceStatus("No confirmed subject matches. Showing the semester archive.") }
             }
             item { feedback() }
-            if (groups.isEmpty() && listMessage == null && loading && !preparing) item { ResourceStatus("Loading question papers…") }
+            if (skeleton) item(key = "paper_loading") { PaperSkeleton() }
             if (groups.isEmpty() && listMessage == null && !loading && !preparing) item {
                 val next = when (selectedScope) {
                     PaperScope.BRANCH -> PaperScope.ALL
@@ -366,7 +371,7 @@ private fun PaperList(
                 val count = if (entries.size == 1) "1 paper" else "${entries.size} papers"
                 val department = entries.first().source?.department?.uppercase()?.takeIf { selectedScope == PaperScope.ALL }
                 val subtitle = listOfNotNull(department, codes, count).filter(String::isNotBlank).joinToString(" · ")
-                ResourceGroupItem(index, visible.lastIndex) {
+                ResourceGroupItem(index, visible.lastIndex, modifier = Modifier.graphicsLayer { alpha = reveal.value }) {
                     ResourceRow(subject.resourceTitleCase(), subtitle, titleStyle = MsritianTheme.typography.headline,
                         modifier = Modifier.semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
                         indication = {
@@ -416,7 +421,7 @@ private fun <T> RowScope.PaperFilter(
     Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) {
         val shape = RoundedCornerShape(50)
         Row(Modifier.heightIn(min = 48.dp).clip(shape)
-            .clickable(role = Role.Button) { open = true }
+            .clickable(role = Role.Button, onClick = tactileClick { open = true })
             .testTag("paper_filter_$id")
             .semantics { stateDescription = if (active) "Filtered" else "All" }
             .padding(vertical = 5.dp)
@@ -437,6 +442,41 @@ private fun <T> RowScope.PaperFilter(
             alignStart = true, menuColor = menuColor) {
             open = false
             onSelect(options[it])
+        }
+    }
+}
+
+internal fun paperSkeletonVisible(loading: Boolean, preparing: Boolean, empty: Boolean, message: String?) =
+    (loading || preparing) && empty && message == null
+
+@Composable
+private fun PaperSkeleton() {
+    val sweep = rememberSkeletonSweep()
+    val palette = homeSkeletonPalette(MsritianTheme.colors.isDark)
+    @Composable fun line(modifier: Modifier) =
+        SkeletonBlock(modifier, RoundedCornerShape(6.dp), palette.base, palette.highlight, sweep)
+
+    Column(Modifier.fillMaxWidth().testTag("paper_loading_skeleton")
+        .clearAndSetSemantics { contentDescription = "Loading question papers" }) {
+        // Match the expanded first subject and the collapsed subjects below it.
+        listOf(.68f, .52f, .76f, .61f, .48f).forEachIndexed { index, width ->
+            ResourceGroupItem(index, 4) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        line(Modifier.fillMaxWidth(width).height(15.dp))
+                        line(Modifier.fillMaxWidth(width * .62f).height(11.dp))
+                    }
+                    line(Modifier.size(14.dp))
+                }
+                if (index == 0) for (fraction in listOf(.58f, .72f, .46f)) {
+                    Row(Modifier.height(48.dp).padding(start = 30.dp, end = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        line(Modifier.fillMaxWidth(fraction).height(12.dp))
+                        Spacer(Modifier.weight(1f))
+                        line(Modifier.size(18.dp))
+                    }
+                }
+            }
         }
     }
 }

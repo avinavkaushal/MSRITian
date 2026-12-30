@@ -36,7 +36,7 @@ internal fun PortalSyncSettings(account: String, success: Long?, busy: Boolean) 
         else -> "On app open, at most every 12 hours"
     }
     GroupedListCard {
-        SettingsToggle("Automatic sync", schedule, "automatic_sync", automatic, !busy) {
+        SettingsToggle("Automatic sync", schedule, "automatic_sync", automatic, !busy, Modifier.tourAnchor(QuickTourStep.SYNC)) {
             ForegroundSyncWindow.setEnabled(context, it)
             automatic = it
         }
@@ -55,8 +55,8 @@ internal fun PortalSyncSettings(account: String, success: Long?, busy: Boolean) 
 
 @Composable
 internal fun SettingsToggle(title: String, subtitle: String, tag: String, checked: Boolean,
-                            enabled: Boolean, change: (Boolean) -> Unit) {
-    GroupedRow(title, Modifier.testTag(tag).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = change),
+                            enabled: Boolean, modifier: Modifier = Modifier, change: (Boolean) -> Unit) {
+    GroupedRow(title, modifier.testTag(tag).toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = tactileToggle(change)),
         subtitle = subtitle, enabled = enabled,
         trailing = { Switch(checked, null, enabled = enabled, colors = settingsSwitchColors()) })
 }

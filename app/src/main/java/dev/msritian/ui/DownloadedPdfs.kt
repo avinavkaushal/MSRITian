@@ -33,12 +33,13 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
             Downloads(files.size, files.sumOf { it.length() })
         }
     }
-    if (downloads.count == 0) return
+    val preview = LocalTour.current?.step == QuickTourStep.CACHE
+    if (downloads.count == 0 && !preview) return
     val size = Formatter.formatShortFileSize(context, downloads.bytes)
     HairlineDivider(startIndent = 16.dp)
-    GroupedRow("Downloaded PDF cache",
+    GroupedRow("Downloaded PDF cache", Modifier.tourAnchor(QuickTourStep.CACHE),
         subtitle = "${downloads.count} ${if (downloads.count == 1) "file" else "files"} · $size",
-        enabled = enabled, onClick = { confirming = true },
+        enabled = enabled && !preview, onClick = { confirming = true },
         trailing = {
             Text("Clear", style = MsritianTheme.typography.bodySecondary,
                 color = if (enabled) MsritianTheme.colors.accentText else MsritianTheme.colors.muted)

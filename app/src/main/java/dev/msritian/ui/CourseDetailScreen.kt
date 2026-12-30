@@ -1027,7 +1027,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 onValueChange = { raw ->
                     storedGoal = raw.roundToInt().toDouble().coerceIn(sliderMin.toDouble(), 100.0)
                 },
-                valueRange = sliderMin.toFloat()..100f,
+                valueRange = sliderMin.toFloat()..100f, tickStep = 1f,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("goal_slider")
@@ -1165,7 +1165,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                     .toggleable(
                         value = recovery != null,
                         role = Role.Switch,
-                        onValueChange = { recovery = if (it) 0 else null },
+                        onValueChange = tactileToggle { recovery = if (it) 0 else null },
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

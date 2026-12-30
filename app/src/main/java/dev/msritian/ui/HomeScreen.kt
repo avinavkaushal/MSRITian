@@ -173,6 +173,7 @@ internal fun HomeScreen(
 
     val now = today.atTime(localTime.toLocalTime())
     var lastDefaultTodayIso by rememberSaveable { mutableStateOf(today.toString()) }
+    val calendarFeedback = rememberActionHaptics()
     var selectedDateIso by rememberSaveable { mutableStateOf(today.toString()) }
     LaunchedEffect(requestedDate) {
         val req = requestedDate ?: return@LaunchedEffect
@@ -262,7 +263,10 @@ internal fun HomeScreen(
         selectedSmartDay = selectedSmartDay,
         plans = selectedPlans,
         animatorsEnabled = animatorsEnabled,
-        onSelectDate = { date -> selectedDateIso = date.toString() },
+        onSelectDate = { date ->
+            if (date != selectedDate) calendarFeedback.trigger(ActionHapticKind.SELECTION)
+            selectedDateIso = date.toString()
+        },
         onToggleMonth = { monthExpanded = !monthExpanded },
         calendarAnchor = calendarAnchor,
     )
@@ -272,7 +276,10 @@ internal fun HomeScreen(
         selectedDate = selectedDate,
         selectedSmartDay = selectedSmartDay,
         courses = courses,
-        onSelectDate = { date -> selectedDateIso = date.toString() },
+        onSelectDate = { date ->
+            if (date != selectedDate) calendarFeedback.trigger(ActionHapticKind.SELECTION)
+            selectedDateIso = date.toString()
+        },
         onAdjustClass = { smartOverrideRequest = it },
         onRestoreOverride = { override ->
             homeScope.launch { SmartTimetableStore.removeOverride(context, active.id, override.id) }

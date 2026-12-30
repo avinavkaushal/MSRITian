@@ -39,14 +39,15 @@ internal enum class QuickTourStep(val title: String, val cue: String, val automa
     ATTENDANCE("Attendance target", "Try a goal to see how many classes you need."),
     MARKS("CIE calculator", "Adjust your CIE target to see the marks needed."),
     GPA("Credits & GPA", "Try an exam score to forecast your grade."),
-    RESOURCES("Resources", "Find syllabi, past papers and your favourites here."),
+    RESOURCES("Resources", "Find your syllabus, past papers and your favourites here."),
     ADD("Add a to-do", "Tap + to plan a task."),
     SWIPE("Manage a to-do", "Swipe right to archive or left to edit."),
     ARCHIVE("Archive", "Find completed tasks here."),
     BELL("Planner notifications", "Choose whether to get deadline reminders."),
     PROFILE("Preferences", "Choose your lab batch and attendance target."),
+    SYNC("Automatic sync", "Keep your academic data up to date automatically when you open the app."),
     WIDGET("Widgets", "Preview a timetable or to-do widget."),
-    PDF("PDF export", "Choose what to include in your semester report."),
+    CACHE("Downloaded PDF cache", "Manage downloaded PDFs and free up storage whenever you need to."),
 }
 
 internal val tourCourse = CourseSnapshot(
@@ -60,8 +61,8 @@ internal val tourCourse = CourseSnapshot(
 )
 
 internal class TourStage(val step: QuickTourStep) {
-    val tool = step == QuickTourStep.WIDGET || step == QuickTourStep.PDF
-    var entering by mutableStateOf(tool || step in QuickTourStep.ATTENDANCE..QuickTourStep.GPA)
+    val tool = step == QuickTourStep.WIDGET
+    var entering by mutableStateOf(tool || step == QuickTourStep.SYNC || step in QuickTourStep.ATTENDANCE..QuickTourStep.GPA)
     var entry by mutableStateOf<Rect?>(null)
     val tap = Animatable(0f)
     var hideSheet: (suspend () -> Unit)? = null
@@ -85,7 +86,8 @@ internal fun Modifier.tourEntry(step: QuickTourStep): Modifier {
     return onGloballyPositioned { stage.entry = it.screenRect() }
         .graphicsLayer {
             val press = kotlin.math.sin(stage.tap.value * Math.PI).toFloat()
-            scaleX = 1f - .035f * press
+            val depth = if (step == QuickTourStep.SYNC) .16f else .035f
+            scaleX = 1f - depth * press
             scaleY = scaleX
         }
 }
@@ -108,7 +110,7 @@ internal fun SettleTour(stage: TourStage, scroll: ScrollState) {
             val view = requireNotNull(stage.viewport)
             // Keep the Settings list in place between adjacent tools.
             val delta = when {
-                stage.step == QuickTourStep.PDF && rect.top >= view.top && rect.bottom <= view.bottom - margin -> 0f
+                stage.step == QuickTourStep.WIDGET && rect.top >= view.top && rect.bottom <= view.bottom - margin -> 0f
                 else -> rect.center.y - view.top - view.height * .38f
             }
             val end = (scroll.value + delta.roundToInt()).coerceIn(0, scroll.maxValue)
@@ -224,7 +226,7 @@ internal fun QuickTourCard(
                         clipPath(path, ClipOp.Difference) { drawRect(GlassBlack.copy(alpha = .58f)) }
                         if (entering && hole != null) {
                             val t = stage.tap.value
-                            val center = Offset(hole.left + hole.width * .76f, hole.center.y)
+                            val center = if (step == QuickTourStep.SYNC) hole.center else Offset(hole.left + hole.width * .76f, hole.center.y)
                             val opacity = kotlin.math.sin(t * Math.PI).toFloat().coerceIn(0f, 1f)
                             drawCircle(ink.copy(alpha = .26f * opacity), (12 + 26 * t).dp.toPx(), center)
                             drawCircle(ink.copy(alpha = .85f * opacity), 9.dp.toPx(), center)
@@ -267,15 +269,15 @@ internal fun QuickTourCard(
                                     }
                                 }
                                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = onDismiss) {
+                                    TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = tactileClick(onDismiss)) {
                                         Text(stringResource(if (step == null) R.string.quick_tour_not_now else R.string.quick_tour_skip), color = ink)
                                     }
-                                    if (manual || step?.automatic != true) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
+                                    if (manual || step?.automatic != true) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = tactileClick {
                                         if (stage == null || manual) advance() else stage.leaving = true
                                     }) {
                                         Text(stringResource(when (step) {
                                             null -> R.string.quick_tour_start
-                                            QuickTourStep.PDF -> R.string.quick_tour_done
+                                            QuickTourStep.CACHE -> R.string.quick_tour_done
                                             else -> R.string.quick_tour_next
                                         }), color = ink)
                                     }

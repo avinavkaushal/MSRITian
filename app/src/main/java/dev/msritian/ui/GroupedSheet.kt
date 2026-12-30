@@ -125,7 +125,7 @@ internal fun GroupedSheet(
                     Box {
                         if (page == null) {
                             if (action != null) TextButton(colors = dev.msritian.ui.accentButtonColors(),
-                                onClick = {
+                                onClick = tactileClick {
                                     if (hideBeforeAction) {
                                         focus.clearFocus()
                                         keyboard?.hide()
@@ -233,7 +233,7 @@ internal fun SheetChoiceRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    SheetRow(label, modifier.selectable(checked, role = Role.RadioButton, onClick = onClick),
+    SheetRow(label, modifier.selectable(checked, role = Role.RadioButton, onClick = tactileClick(onClick)),
         subtitle = subtitle, minHeight = 56.dp, maxLines = 2,
         trailing = { Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
             if (checked) SheetCheck()
@@ -283,7 +283,7 @@ internal fun SheetRow(
     }
     Row(
         modifier.fillMaxWidth().heightIn(min = minHeight)
-            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = tactileClick(onClick)) else Modifier)
             .padding(horizontal = 16.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -393,7 +393,7 @@ internal fun CompactMenu(
                     options.forEachIndexed { index, name ->
                         if (index > 0) SheetDivider()
                         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-                            .selectable(index == selected, enabled = visible, role = Role.RadioButton, onClick = { onSelect(index) })
+                            .selectable(index == selected, enabled = visible, role = Role.RadioButton, onClick = tactileClick { onSelect(index) })
                             .padding(horizontal = 16.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),

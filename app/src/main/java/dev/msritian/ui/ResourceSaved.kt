@@ -265,10 +265,7 @@ internal fun FavouritesDestination(
                     if (row.group == SavedGroup.IMPORTED) ui.confirmation = setOf(source.key)
                     else ui.remove(setOf(source.key))
                 }
-                val onSelect = {
-                    haptics.trigger(ActionHapticKind.SECONDARY_CTA)
-                    ui.toggle(source.key)
-                }
+                val onSelect = { ui.toggle(source.key) }
                 val swipe = rememberSwipeToDismissBoxState()
                 val top = if (index == 0) 14.dp else 0.dp
                 val bottom = if (index == entries.lastIndex) 14.dp else 0.dp
@@ -290,7 +287,7 @@ internal fun FavouritesDestination(
                 ) {
                     val fill = if (checked) androidx.compose.ui.graphics.lerp(MsritianTheme.colors.surface,
                         MsritianTheme.colors.accentContainer, .45f) else MsritianTheme.colors.surface
-                    ResourceGroupItem(index, entries.lastIndex, fill) {
+                    ResourceGroupItem(index, entries.lastIndex, fill = fill) {
                         val subtitle = if (source.opensInDrive(app)) {
                             listOf("${source.archiveFormat?.label ?: "Google Drive"} ↗", source.subtitle)
                                 .filter(String::isNotBlank).joinToString(" · ")
@@ -299,7 +296,7 @@ internal fun FavouritesDestination(
                             modifier = Modifier.testTag("saved_pdf_${source.key}").semantics {
                                 if (selecting) selected = checked
                                 else customActions = listOf(
-                                    CustomAccessibilityAction("Select") { onSelect(); true },
+                                    CustomAccessibilityAction("Select") { haptics.trigger(ActionHapticKind.SELECTION); onSelect(); true },
                                     CustomAccessibilityAction("Remove from Favourites") { onRemove(); true },
                                 )
                             },

@@ -153,6 +153,7 @@ internal object HomeWidgetManager {
 
     internal sealed interface LoadedWidgetData {
         data object SignedOut : LoadedWidgetData
+        data object ReadError : LoadedWidgetData
         data object DeviceLocked : LoadedWidgetData
         data class Ready(
             val accountId: String,
@@ -196,8 +197,9 @@ internal object HomeWidgetManager {
 
     internal suspend fun loadWidgetAccountData(context: Context): LoadedWidgetData {
         val app = context.applicationContext as? Application ?: return LoadedWidgetData.SignedOut
+        if (WidgetRecovery.locked(app)) return LoadedWidgetData.DeviceLocked
         val accountResult = runCatching { PortalAccountStore(app).current() }
-        if (accountResult.isFailure) return LoadedWidgetData.DeviceLocked
+        if (accountResult.isFailure) return LoadedWidgetData.ReadError
         val account = accountResult.getOrNull() ?: return LoadedWidgetData.SignedOut
 
         val prefs = PortalSyncEnvironment.preferences(app).data
@@ -248,6 +250,7 @@ internal object HomeWidgetManager {
     internal fun snapshotFromLoaded(loaded: LoadedWidgetData, dayOffset: Int): HomeWidgetSnapshot =
         when (loaded) {
             LoadedWidgetData.SignedOut -> HomeWidgetSnapshot.SignedOut
+            LoadedWidgetData.ReadError -> HomeWidgetSnapshot.ReadError
             LoadedWidgetData.DeviceLocked -> HomeWidgetSnapshot.DeviceLocked
             is LoadedWidgetData.Ready -> buildHomeWidgetSnapshot(
                 accountId = loaded.accountId,
@@ -273,6 +276,7 @@ internal object HomeWidgetManager {
     internal fun todoSnapshotFromLoaded(loaded: LoadedWidgetData): TodoWidgetSnapshot =
         when (loaded) {
             LoadedWidgetData.SignedOut -> TodoWidgetSnapshot.SignedOut
+            LoadedWidgetData.ReadError -> TodoWidgetSnapshot.ReadError
             LoadedWidgetData.DeviceLocked -> TodoWidgetSnapshot.DeviceLocked
             is LoadedWidgetData.Ready -> buildTodoWidgetSnapshot(
                 accountId = loaded.accountId,
@@ -292,7 +296,7 @@ internal object HomeWidgetManager {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            LoadedWidgetData.DeviceLocked
+            LoadedWidgetData.ReadError
         }
         val today = (loaded as? LoadedWidgetData.Ready)?.today
             ?: LocalDate.now(PortalSyncEnvironment.clock())
@@ -434,7 +438,7 @@ internal object HomeWidgetManager {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            HomeWidgetSnapshot.DeviceLocked
+            HomeWidgetSnapshot.ReadError
         }
         return formatHomeWidgetDisplayModel(snapshot).also {
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -448,7 +452,7 @@ internal object HomeWidgetManager {
         return runBlocking { resolveDisplayForWidget(context, appWidgetId) }
     }
 
-    suspend fun refreshNow(context: Context) {
+    suspend fun refreshNow(context: Context, retry: Boolean = false) {
         val app = context.applicationContext as? Application ?: return
         withContext(Dispatchers.IO) {
             refreshMutex.withLock {
@@ -466,11 +470,14 @@ internal object HomeWidgetManager {
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
-                        LoadedWidgetData.DeviceLocked
+                        LoadedWidgetData.ReadError
                     }
                 } else {
                     null
                 }
+
+                val hidden = loaded == LoadedWidgetData.DeviceLocked || loaded == LoadedWidgetData.ReadError
+                runCatching { WidgetRecovery.update(app, hidden, retry) }
 
                 if (timetableIds.isNotEmpty() && loaded != null) {
                     val today = (loaded as? LoadedWidgetData.Ready)?.today
@@ -1017,7 +1024,8 @@ internal object HomeWidgetManager {
                     setViewVisibility(R.id.todo_widget_empty_add, View.GONE)
                 }
 
-                TodoWidgetSnapshot.DeviceLocked -> {
+                TodoWidgetSnapshot.ReadError, TodoWidgetSnapshot.DeviceLocked -> {
+                    val failed = snapshot == TodoWidgetSnapshot.ReadError
                     setViewVisibility(R.id.todo_widget_count, View.GONE)
                     setViewVisibility(R.id.todo_widget_add_button, View.GONE)
                     setViewVisibility(R.id.todo_widget_list, View.GONE)
@@ -1025,12 +1033,12 @@ internal object HomeWidgetManager {
                     setViewVisibility(R.id.todo_widget_empty_icon, View.GONE)
                     setTextViewText(
                         R.id.todo_widget_empty_title,
-                        context.getString(R.string.todo_widget_locked_title),
+                        context.getString(if (failed) R.string.todo_widget_error_title else R.string.todo_widget_locked_title),
                     )
                     setViewVisibility(R.id.todo_widget_empty_subtitle, View.VISIBLE)
                     setTextViewText(
                         R.id.todo_widget_empty_subtitle,
-                        context.getString(R.string.todo_widget_locked_subtitle),
+                        context.getString(if (failed) R.string.todo_widget_error_subtitle else R.string.todo_widget_locked_subtitle),
                     )
                     setViewVisibility(R.id.todo_widget_empty_add, View.GONE)
                 }
@@ -1267,7 +1275,7 @@ class TimetableWidgetActionReceiver : BroadcastReceiver() {
         val appContext = context?.applicationContext ?: return
         val action = intent?.action ?: return
         if (action != TimetableWidgetIntents.ACTION_STEP_DAY &&
-            action != TimetableWidgetIntents.ACTION_TICK_TIMETABLE
+            action != TimetableWidgetIntents.ACTION_TICK_TIMETABLE && action != RETRY_WIDGETS
         ) {
             return
         }
@@ -1286,6 +1294,7 @@ class TimetableWidgetActionReceiver : BroadcastReceiver() {
                                 HomeWidgetManager.stepWidgetDayAndRefresh(appContext, appWidgetId, delta)
                             }
                         }
+                        RETRY_WIDGETS -> HomeWidgetManager.refreshNow(appContext, retry = true)
                         TimetableWidgetIntents.ACTION_TICK_TIMETABLE -> {
                             HomeWidgetManager.refreshNow(appContext)
                         }

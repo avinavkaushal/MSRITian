@@ -139,7 +139,7 @@ internal fun DashboardTimeSheet(
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TertiaryButton(onClick = dismiss) { Text(stringResource(R.string.picker_time_cancel)) }
-                            TertiaryButton(enabled = hour != null && minute != null, onClick = {
+                            TertiaryButton(hapticEnabled = true, enabled = hour != null && minute != null, onClick = {
                                 if (hour != null && minute != null) {
                                     onSelect(ClockTime(hour, minute, selected(ClockWheel.Period) == 1).minutes())
                                 }

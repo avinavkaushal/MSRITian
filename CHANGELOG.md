@@ -1,5 +1,13 @@
 # Changes
 
+## 1.0.44 · Sync cache and dashboard improvements
+
+- Timetable and To-do widgets can refresh after unlock and retry temporary loading failures locally.
+- Sync can reuse fresh Events and Exam History when the dashboard omits the semester and exactly one saved semester matches your courses. Blank holiday timetables keep previously saved classes.
+- Optional diagnostics now show sync stages, cache decisions and request failures.
+- Switch light and dark modes from Settings with the new sun and moon shortcut. The refreshed Quick Tour covers automatic sync, widgets and downloaded PDFs.
+- Home and Question Papers have updated loading animations. Haptic feedback and slider controls have been refined.
+
 ## 1.0.41 · Accent colours, dashboard and Question Papers
 
 - Choose an accent colour in Settings. The app remembers accent and appearance independently across restarts.

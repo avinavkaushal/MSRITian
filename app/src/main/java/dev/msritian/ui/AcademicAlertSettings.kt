@@ -80,7 +80,7 @@ internal fun AcademicAlertSettings(account: String) {
         Modifier.fillMaxWidth().heightIn(min = SettingsNotificationRowHeight).toggleable(
             value = optedIn, enabled = loaded && !saving, role = Role.Switch,
             interactionSource = null, indication = null,
-            onValueChange = { enable ->
+            onValueChange = tactileToggle { enable ->
                 when {
                     !enable || status.canPost -> save(enable)
                     Build.VERSION.SDK_INT >= 33 && !status.permissionGranted ->

@@ -1,5 +1,6 @@
 package dev.msritian.portal
 
+import dev.msritian.diagnostics.AppEvent
 import dev.msritian.diagnostics.AppLogs
 import dev.msritian.diagnostics.RequestTrace
 import dev.msritian.ui.PrimaryButton
@@ -315,12 +316,11 @@ open class PortalSyncActivity : ComponentActivity() {
             setContent {
                 val dark = if (intent.hasExtra(EXTRA_DARK)) darkTheme else isSystemInDarkTheme()
                 DashboardTheme(dark, accent) {
-                    if (refresh != null) {
-                        val feedback = dev.msritian.ui.rememberActionHaptics()
-                        androidx.compose.runtime.LaunchedEffect(uiState.syncStage) {
-                            if (uiState.syncStage == SyncStage.FAILED || uiState.syncStage == SyncStage.CANCELLED)
-                                feedback.trigger(dev.msritian.ui.ActionHapticKind.SYNC_ERROR)
-                        }
+                    val feedback = dev.msritian.ui.rememberActionHaptics()
+                    val stage = uiState.syncStage
+                    androidx.compose.runtime.LaunchedEffect(stage) {
+                        if (stage == SyncStage.FAILED || stage == SyncStage.CANCELLED)
+                            feedback.trigger(dev.msritian.ui.ActionHapticKind.SYNC_ERROR)
                     }
                     BrowserHeaderAndControls(uiState)
                 }
@@ -736,6 +736,7 @@ open class PortalSyncActivity : ComponentActivity() {
     private fun startBrowserSession() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         teardownBrowserSession()
+        diagnostics = if (AppLogs.enabled(this)) SyncDiagnostics() else null
         val gen = ++sessionGeneration
         browserFailedClosed = false
         deferredFailure = null
@@ -815,6 +816,8 @@ open class PortalSyncActivity : ComponentActivity() {
             if (target is PortalBridgePolicy.LivePortalTarget) {
                 val wait = FailedSync.waitSeconds(application, account.id, PortalSyncEnvironment.clock().millis())
                 if (wait > 0) {
+                    diagnostics?.let { AppLogs.event(application, AppEvent.SYNC_COOLDOWN, wait * 1000L) }
+                    diagnostics = null
                     android.widget.Toast.makeText(application, cooldownText(application, account.id, wait),
                         android.widget.Toast.LENGTH_SHORT).show()
                     closeToDashboard()
@@ -858,6 +861,7 @@ open class PortalSyncActivity : ComponentActivity() {
         }
 
         configureSessionDelegates(newSession, gen)
+        diagnostics?.mark(SyncMark.SESSION_OPEN)
         newSession.open(geckoRuntime)
         geckoView.setSession(newSession)
 
@@ -1010,6 +1014,7 @@ open class PortalSyncActivity : ComponentActivity() {
             liveAttempt = capturedAccount?.id
             liveAttempt?.let { FailedSync.record(application, it, SyncOutcome.INTERRUPTED) }
         }
+        diagnostics?.mark(SyncMark.NAVIGATE)
         activeSession.loadUri(sessionTarget.initialUrl)
     }
 
@@ -1053,6 +1058,7 @@ open class PortalSyncActivity : ComponentActivity() {
         autofillSentForCurrentPort = false
         autoReadStartedForCurrentPort = false
         val previousPort = activePort
+        if (previousPort != null) diagnostics?.mark(SyncMark.PORT_REPLACED)
         activePort = port
         previousPort?.disconnect()
         port.setDelegate(object : WebExtension.PortDelegate {
@@ -1085,6 +1091,7 @@ open class PortalSyncActivity : ComponentActivity() {
                             return@runOnMainThread
                         }
                         if (readingInProgress || verifyingAccount) {
+                            diagnostics?.mark(SyncMark.PORT_DISCONNECTED)
                             clearReadState()
                             failClosed(FailureReason.REDIRECT_OR_NETWORK)
                         } else if (!uiState.pageLoading && uiState.syncStage == SyncStage.BROWSER) {
@@ -1218,6 +1225,7 @@ open class PortalSyncActivity : ComponentActivity() {
         } else if (ocrAttemptedForSession) {
             ocrRejectedOrAbstained = true
         }
+        diagnostics?.mark(SyncMark.LOGIN_FORM)
         autofillSentForCurrentPort = true
         fromPort.postMessage(
             JSONObject()
@@ -1354,6 +1362,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private fun onLoginSubmittedTransition() {
+        diagnostics?.mark(SyncMark.LOGIN_SUBMITTED)
         if (verification != null || uiState.syncStage == SyncStage.SIGNING_IN) {
             showSignIn(SIGN_IN_FALLBACK_TIMEOUT_MS)
         }
@@ -1364,6 +1373,7 @@ open class PortalSyncActivity : ComponentActivity() {
         gen: Long,
     ) {
         val pending = verification
+        diagnostics?.mark(SyncMark.SECONDARY_READY)
         uiState = uiState.copy(secondaryAvailable = true)
         if (pending == null) {
             if (uiState.syncStage == SyncStage.SIGNING_IN) {
@@ -1396,6 +1406,7 @@ open class PortalSyncActivity : ComponentActivity() {
             }
             verification = null
             uiState = uiState.copy(secondaryAvailable = false)
+            diagnostics?.mark(SyncMark.SECONDARY_SUBMIT)
             fromPort.postMessage(
                 JSONObject().put("type", "verifyOnce")
                     .put("method", pending.method)
@@ -1501,6 +1512,7 @@ open class PortalSyncActivity : ComponentActivity() {
             entries.add(RosterEntry(code, name, percent))
         }
         val semester = json.optInt("semester", 0)
+        val missingLabel = json.opt("missingSemesterLabel") == true
         val validation = PortalBridgePolicy.validateRosterEntries(entries, semester)
         if (validation is CheckResult.Fail) {
             failClosed(validation.reason)
@@ -1527,6 +1539,7 @@ open class PortalSyncActivity : ComponentActivity() {
         }
         identityConfirmed = false
         trustedStudentName = PortalBridgePolicy.sanitizeTrustedStudentName(json.opt("studentName") as? String)
+        diagnostics?.mark(SyncMark.ROSTER)
         autoReadStartedForCurrentPort = true
         uiState = uiState.copy(
             starting = false,
@@ -1540,15 +1553,19 @@ open class PortalSyncActivity : ComponentActivity() {
             statusIsError = false,
             statusIsWarning = false,
         )
+        val log = diagnostics
+        log?.lookup()
         cacheLookup = lifecycleScope.async(Dispatchers.IO) {
             try {
-                SectionCache.load(application, account.id, semester, entries.map { it.code })
+                SectionCache.load(application, account.id, semester, entries.map { it.code }, log, missingLabel)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                log?.miss(CacheMiss.LOOKUP_ERROR)
                 SectionCache()
-            }
+            }.also { log?.mark(SyncMark.CACHE_READY) }
         }
+        diagnostics?.mark(SyncMark.VERIFY)
         beginAccountVerification(account)
     }
 
@@ -1598,6 +1615,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 failClosed(FailureReason.ACCOUNT_UNCONFIRMED)
             }
             "MATCH" -> {
+                diagnostics?.mark(SyncMark.VERIFIED)
                 identityConfirmed = true
                 if (PortalBridgePolicy.canReadSemester(uiState.roster, incomplete = false, semester = 0)) {
                     triggerSemesterRead()
@@ -1631,6 +1649,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 failClosed(FailureReason.UNEXPECTED_PAYLOAD)
                 return
             }
+            diagnostics?.mark(SyncMark.OPTIONAL)
             lastProgressCurrent = total
             mainHandler.removeCallbacks(stepStallTimeoutRunnable)
             mainHandler.postDelayed(stepStallTimeoutRunnable, PortalBridgePolicy.STEP_STALL_TIMEOUT_MS)
@@ -1668,6 +1687,7 @@ open class PortalSyncActivity : ComponentActivity() {
             failClosed(FailureReason.UNEXPECTED_PAYLOAD)
             return
         }
+        diagnostics?.course(current, total)
         lastProgressCurrent = current
         mainHandler.removeCallbacks(stepStallTimeoutRunnable)
         mainHandler.postDelayed(stepStallTimeoutRunnable, PortalBridgePolicy.STEP_STALL_TIMEOUT_MS)
@@ -1688,6 +1708,7 @@ open class PortalSyncActivity : ComponentActivity() {
         )
     }
 
+    @Volatile private var diagnostics: SyncDiagnostics? = null
     private var attemptStart = 0L
     private var trace: RequestTrace? = null
     private var liveAttempt: String? = null
@@ -1697,14 +1718,20 @@ open class PortalSyncActivity : ComponentActivity() {
 
     private fun finishAttempt(result: SyncOutcome, failure: FailureReason? = null,
                               saved: Boolean = false, partial: Boolean = false, warning: String? = null) {
-        if (attemptStart == 0L) return
+        if (attemptStart == 0L) {
+            // Setup can fail before navigation. Logging must never start a cooldown.
+            diagnostics?.let { AppLogs.setupEnded(this, intent.getBooleanExtra("automatic_sync", false), failure, it) }
+            diagnostics = null
+            return
+        }
         val duration = SystemClock.elapsedRealtime() - attemptStart
         attemptStart = 0L
         val limit = liveAttempt?.let { FailedSync.record(application, it, result, retryAfterSeconds) }
             ?: SyncLimit(outcome = result, seconds = 0)
         liveAttempt = null
         if (AppLogs.enabled(this)) AppLogs.sync(this, intent.getBooleanExtra("automatic_sync", false),
-            duration, limit, trace, failure, saved, partial, retryAfterSeconds, warning)
+            duration, limit, trace, failure, saved, partial, retryAfterSeconds, warning, diagnostics)
+        diagnostics = null
         retryAfterSeconds = 0
         degradedRead = false
     }
@@ -1736,6 +1763,8 @@ open class PortalSyncActivity : ComponentActivity() {
             failClosed(FailureReason.UNEXPECTED_PAYLOAD)
             return
         }
+        trace = RequestTrace.from(json)
+        diagnostics?.mark(SyncMark.PAYLOAD)
         val requestedRoster = pendingReadRoster
         clearReadState()
 
@@ -1765,7 +1794,6 @@ open class PortalSyncActivity : ComponentActivity() {
             return
         }
 
-        trace = RequestTrace.from(json)
         confirmedAbsent = json.optJSONArray("absent")?.let { list ->
             (0 until minOf(3, list.length())).mapNotNull { i ->
                 list.optString(i).takeIf { it in setOf("Timetable", "Events", "Exam History") }
@@ -1859,6 +1887,7 @@ open class PortalSyncActivity : ComponentActivity() {
         )
         mainHandler.postDelayed(stepStallTimeoutRunnable, PortalBridgePolicy.STEP_STALL_TIMEOUT_MS)
 
+        diagnostics?.mark(SyncMark.READ_START)
         port.postMessage(
             JSONObject()
                 .put("type", "readSemester")
@@ -1873,10 +1902,15 @@ open class PortalSyncActivity : ComponentActivity() {
 
         // Send only reuse flags while courses load. Never wait for disk to start a read.
         val lookup = cacheLookup ?: return
+        val log = diagnostics
         lifecycleScope.launch {
             val flags = lookup.await()
             if (flags == SectionCache() || activePort !== port || pendingReadId != readId ||
-                !readingInProgress || !identityConfirmed) return@launch
+                !readingInProgress || !identityConfirmed) {
+                log?.mark(SyncMark.CACHE_UNUSED)
+                return@launch
+            }
+            log?.mark(SyncMark.CACHE_SENT)
             port.postMessage(JSONObject().put("type", "sectionCache").put("readId", readId)
                 .put("cache", flags.flags()))
         }
@@ -1890,6 +1924,7 @@ open class PortalSyncActivity : ComponentActivity() {
         ) {
             return
         }
+        diagnostics?.mark(SyncMark.CANCELLED)
         finishAttempt(SyncOutcome.INTERRUPTED)
         val cancelledId = pendingReadId
         val wasReading = readingInProgress
@@ -1966,6 +2001,8 @@ open class PortalSyncActivity : ComponentActivity() {
             statusText = getString(R.string.portal_sync_stage_saving),
         )
         val verifiedName = trustedStudentName
+        diagnostics?.parsed(preview, confirmedAbsent)
+        diagnostics?.mark(SyncMark.SAVE_START)
         lifecycleScope.launch {
             val outcome = commitBatchWithAccountCheck(preview, verifiedName)
             if (isFinishing || isDestroyed) return@launch
@@ -1979,6 +2016,7 @@ open class PortalSyncActivity : ComponentActivity() {
                         degradedRead -> SyncOutcome.NETWORK
                         else -> SyncOutcome.SAVED
                     }
+                    diagnostics?.mark(SyncMark.SAVED)
                     finishAttempt(result, restriction, saved = true,
                         partial = outcome.partial > 0 || preview.warning != null, warning = preview.warning)
                     if (outcome.partial > 0) {
@@ -2101,6 +2139,8 @@ open class PortalSyncActivity : ComponentActivity() {
             )
             // Reuse hints are expendable and must never turn a committed import into a failure.
             runCatching { SectionCache.remember(app, savedBatch.profile.id, preview, confirmedAbsent) }
+                .onSuccess { diagnostics?.mark(SyncMark.CACHE_RECORDED) }
+                .onFailure { diagnostics?.mark(SyncMark.CACHE_WRITE_FAILED) }
             SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester,
                 savedBatch.courses.count { it.course.attendanceIssue != null || it.course.marksStale })
         } catch (cancelled: CancellationException) {
@@ -2168,6 +2208,7 @@ open class PortalSyncActivity : ComponentActivity() {
         clearVerification: Boolean,
         statusTextValue: String? = null,
     ) {
+        diagnostics?.mark(SyncMark.MANUAL_ENTRY)
         cancelOcrJob()
         if (clearVerification) {
             verification = null
@@ -2260,6 +2301,7 @@ open class PortalSyncActivity : ComponentActivity() {
                     failClosed(FailureReason.BLOCKED_NAVIGATION)
                     return GeckoResult.deny()
                 }
+                if (request.isRedirect) diagnostics?.mark(SyncMark.REDIRECT)
                 consumedInitialLoad = true
                 return GeckoResult.allow()
             }
@@ -2295,6 +2337,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 error: WebRequestError,
             ): GeckoResult<String>? {
                 if (isCurrentSession(session)) {
+                    diagnostics?.mark(SyncMark.loadError(error))
                     failClosed(PortalBridgePolicy.mapLoadError(error.code, error.category))
                 }
                 return GeckoResult.fromValue(null)
@@ -2332,6 +2375,7 @@ open class PortalSyncActivity : ComponentActivity() {
             override fun onPageStart(session: GeckoSession, url: String) {
                 if (!isCurrentSession(session)) return
                 if (!extensionAttached || url == "about:blank") return
+                diagnostics?.mark(SyncMark.PAGE_START)
                 lastPageStartUrl = url
                 if (!readingInProgress &&
                     !verifyingAccount &&
@@ -2383,6 +2427,9 @@ open class PortalSyncActivity : ComponentActivity() {
 
             override fun onPageStop(session: GeckoSession, success: Boolean) {
                 if (!isCurrentSession(session)) return
+                if (extensionAttached && lastPageStartUrl != null) {
+                    diagnostics?.mark(if (success) SyncMark.PAGE_READY else SyncMark.PAGE_FAILED)
+                }
                 if (!success) {
                     failClosed(FailureReason.PAGE_STOPPED)
                     return
@@ -2522,6 +2569,7 @@ open class PortalSyncActivity : ComponentActivity() {
         retryAfterSeconds = maxOf(retryAfterSeconds, source?.optInt("retryAfter") ?: 0)
         if (source != null) trace = RequestTrace.from(source) ?: trace
         // A verified semester awaiting local selection can still commit without another read.
+        diagnostics?.mark(if (reason == FailureReason.SEMESTER_UNRESOLVED) SyncMark.SEMESTER_SELECTION else SyncMark.FAILED)
         if (reason != FailureReason.SEMESTER_UNRESOLVED) {
             val cause = deferredFailure?.takeIf {
                 it == FailureReason.ACCESS_DENIED || it == FailureReason.RATE_LIMITED
@@ -2715,6 +2763,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        diagnostics?.mark(SyncMark.DESTROYED)
         finishAttempt(SyncOutcome.INTERRUPTED)
         backgroundSync.close(application)
         refresh?.cancel = null
@@ -2730,6 +2779,11 @@ open class PortalSyncActivity : ComponentActivity() {
     internal fun isGeckoViewVisibleForTest(): Boolean = geckoView.visibility == View.VISIBLE
     internal fun isStageOverlayVisibleForTest(): Boolean = reviewContainer.visibility == View.VISIBLE
     internal fun hasSavedVerificationForTest(): Boolean = verification != null
+    internal fun showProgressForTest(stage: SyncStage, fetchKind: String = "") {
+        require(stage == SyncStage.READING || stage == SyncStage.SAVING)
+        uiState = uiState.copy(syncStage = stage, currentFetchKind = fetchKind)
+    }
+
     internal fun triggerSignInForTest(timeoutMs: Long = SIGN_IN_FALLBACK_TIMEOUT_MS) {
         verification = SecondaryVerification("father", "1234")
         showSignIn(timeoutMs)

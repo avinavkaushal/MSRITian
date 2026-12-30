@@ -231,6 +231,29 @@ class AcademicRepository(
         notifyPortalImportCommitted(commitEvent)
     }
 
+    // Use the same scoped roster comparison for cache lookup and the final import.
+    private suspend fun matchingPortalProfiles(accountId: String, normalizedIncoming: Set<String>): List<Profile> {
+        val sameAccountProfiles = dao.findAllProfiles().filter { profile ->
+            !profile.demo &&
+                profile.isPortal &&
+                SCOPED_PORTAL_PROFILE_REGEX.matchEntire(profile.id)?.groupValues?.get(1) == accountId
+        }
+        return sameAccountProfiles.filter { profile ->
+            val savedCodes = dao.findCourseCodes(profile.id)
+                .map { it.trim().uppercase(Locale.ROOT) }
+                .toSet()
+            savedCodes.isNotEmpty() && savedCodes == normalizedIncoming
+        }
+    }
+
+    internal suspend fun cacheRosterMatches(accountId: String, codes: List<String>): List<Profile> {
+        val normalized = codes.map { it.trim().uppercase(Locale.ROOT) }.toSet()
+        if (!accountId.matches(ACCOUNT_ID_REGEX) || codes.size !in 1..24 ||
+            normalized.size != codes.size || "" in normalized
+        ) return emptyList()
+        return database.withTransaction { matchingPortalProfiles(accountId, normalized) }
+    }
+
     /**
      * Atomically resolves the target semester for a verified, complete integrated portal import
      * and persists all validated records (including future-dated slots when [allowFutureSlots]
@@ -275,17 +298,7 @@ class AcademicRepository(
                 )
             }
 
-            val sameAccountProfiles = dao.findAllProfiles().filter { profile ->
-                !profile.demo &&
-                    profile.isPortal &&
-                    SCOPED_PORTAL_PROFILE_REGEX.matchEntire(profile.id)?.groupValues?.get(1) == accountId
-            }
-            val exactRosterMatches = sameAccountProfiles.filter { profile ->
-                val savedCodes = dao.findCourseCodes(profile.id)
-                    .map { it.trim().uppercase(Locale.ROOT) }
-                    .toSet()
-                savedCodes.isNotEmpty() && savedCodes == normalizedIncoming
-            }
+            val exactRosterMatches = matchingPortalProfiles(accountId, normalizedIncoming)
 
             val semester = explicitSemesters.singleOrNull()?.also { resolved ->
                 if (dashExplicit == null && ttExplicit == null && evExplicit != null &&

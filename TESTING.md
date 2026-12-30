@@ -1,5 +1,49 @@
 # Testing MSRITian
 
+## Signed 1.0.44 (74) · 30 December 2026
+
+Production APK `app/build/verified/1.0.44/MSRITian-v1.0.44.apk`, SHA-256 `90db00c1c9b864a8384e6bc5842aa68c81ebc89e7e140970dc4ac327c070afc1`. Production certificate, assets, alignment and archive checksum passed. The matching R8 mapping is archived locally. Compact builds, 308 JVM tests, 53 JavaScript tests and 11 Python tests passed. Lint reported zero errors, 61 debug warnings and 57 release warnings.
+
+Four widget checks passed offline on a disposable API 37 Pixel 6 emulator, including retry scheduling and cancellation, row controls, privacy defaults, resizing and sign-out. The signed upgrade from 1.0.43 retained the first-install time. Both the upgrade and clean installation launched offline. Physical Android 14 fingerprint unlock, delayed alarm delivery, live portal and the public updater flow remain unverified.
+
+## Targeted UI rerun · 30 December 2026
+
+**Device observation.** The disposable read-only Pixel 6 API 37 emulator ran offline with animator scale 1.0. Final combined instrumentation passed 4/4 in 80.975 seconds. ThemeShortcutTest checked pixels for an off-centre crescent and sun. resourcesOpenOfflineWithoutPortalCourses passed twice with normal motion. After an initial null pill stage during startup, syntheticRefreshCompletionReturnsToHomeAndDismisses passed alone and in the combined run with the loopback request barrier. floatingSyncAllowsCourseAndTabBack also passed.
+
+**Host checks.** Both debug APKs assembled and 307 JVM tests passed. No live portal, physical feedback assessment, OLED contrast evaluation or API 30 run. The full instrumentation suite was not repeated.
+
+## Quick Tour, skeletons, haptics and appearance · 30 December 2026
+
+**Offline checks.** Each phase passed the JVM suite and debug and instrumentation assembly. The combined changes passed 307 JVM tests in 58 suites, 53 JavaScript tests and 11 Python tests. New host cases cover tour ordering, pending versus cached paper states, slider step rounding, throttling and endpoints, the opposite of the rendered theme and farthest-corner geometry. Release Kotlin compilation passed. Debug lint reported 0 errors, 61 warnings, 3 hints. Release lint reported 0 errors, 57 warnings, 3 hints. The host tests do not exercise Android rendering.
+
+**Artifacts.** Debug APK at `app/build/outputs/apk/debug/app-debug.apk` and instrumentation APK at `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No installation, signing for distribution or publication in this UI pass.
+
+**Deferred device checks.** The disposable Pixel 6 API 37 emulator was stopped before installation. No instrumentation was run. Antigravity should exercise QuickTourUiTest, a delayed synthetic paper archive with cache and error cases, haptic event counts, appearance persistence, rapid switches, both reveal directions, large text, reduced motion, and API 30 fallback. Check a physical phone separately for tactile quality. No live portal or archive checks.
+
+## Roster fallback and holiday weeks · 30 December 2026
+
+All 53 offline JavaScript tests and 11 Python tests passed. Synthetic cases distinguish missing, conflicting and invalid semester labels. With a supplied roster hint, fresh Events and Exam History were skipped while Attendance, CIE and the blank timetable were read. Header-only pages retained explicit term evidence, conflicting fresh evidence produced a conflict and empty pages did not create an absence hint.
+
+**Android follow-up after UI integration.** Offline debug and instrumentation assembly passed. Gradle reused passing results for 307 JVM tests. On a disposable Pixel 6 API 37 emulator with airplane mode enabled, mobile data and Wi-Fi off and zero network routes, all ten PortalImportTest cases and both schedule scenarios passed (12/12). Coverage includes exact and ambiguous roster matching, account isolation, corrections, replay, timetable conflict rejection and offline reopening.
+
+The ten-course holiday scenario passed again independently. The loopback server counted 23 academic requests on the first sync and 21 on the second with no dashboard semester. The second read skipped Events and Exam History, fetched a blank timetable, committed successfully and preserved the earlier classes. At a simulated 25 hours the cache returned no reuse flags. No live portal, phone, API 30, signing or release testing. Lint was not rerun in this follow-up.
+
+## Local signed diagnostics upgrade · 1.0.43 (73)
+
+The verified production APK is `app/build/verified/1.0.43/MSRITian-v1.0.43.apk`. SHA-256 `012a23a7ac8509c28cbf06901a82e8fe647b1e911250ce7ba4922b3e3178401d`. The local signer verified the production certificate and packaged assets. The checksum and R8 mapping are archived alongside the APK. This is a local test build with no publication.
+
+**Phone observation.** The USB Galaxy A52s on Android 14 had a production-signed 1.0.42 (72) with a different checksum from the local 1.0.42 archive. The browser assets matched. Android accepted 1.0.43 in place, retained the original installation timestamp and reported the expected version. The installed APK checksum matched the new archive. The app was left closed. No phone data inspection or live sync was performed. Both builds, instrumentation assembly, 302 JVM tests and debug and release lint passed.
+
+## Session and cache diagnostics · 29 December 2026
+
+**Offline verification.** The Gradle wrapper passed 302 JVM tests in 55 suites, debug assembly, Android test assembly and release Kotlin compilation. The debug APK at `app/build/outputs/apk/debug/app-debug.apk` contains the matching bridge, parser and debug manifest for extension 2.31. The instrumentation APK is `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. All 11 Python tests passed. One existing sequential-read test missed its fixed observation window during concurrent build and emulator startup. All 51 JavaScript tests passed on a separate rerun with unchanged thresholds.
+
+**Lint.** The initial concurrent run hit an internal Kotlin analysis failure. A separate debug lint run completed with 0 errors, 61 warnings and 3 hints.
+
+**Behavior comparison.** The synthetic reader test compares diagnostics enabled and disabled for normal reads, fresh hints, timing repair, late hints and a rejected Exam History fetch. It checks identical request order, configured pacing pauses and returned academic payloads excluding the read timestamp. JVM tests cover cache explanations and bounded timelines. These checks do not measure live latency.
+
+**Android observation.** Six tests passed on a disposable Pixel 6 API 37 emulator with airplane mode enabled, Wi-Fi and mobile data disabled and zero routes. Synthetic fixtures covered session and reader fields, clipboard equality, deletion, opt-in controls, rejected diagnostic content, automatic sync restriction, denial without retry, notification cancellation and background continuation. The emulator was shut down and removed. No physical device, API 30, genuine login, live portal traffic, external sharing or signed upgrade was tested. No release was produced.
+
 ## Local sync safeguards and diagnostics · 29 December 2026
 
 **Host checks.** Offline Gradle wrapper checks passed 300 JVM tests in 55 suites, debug and instrumentation assembly and release Kotlin compilation. All 50 Node tests and 11 Python tests passed. Debug lint reported 0 errors, 57 warnings and 3 hints. The debug APK at `app/build/outputs/apk/debug/app-debug.apk` contains the matching bridge and parser and extension 2.30. Instrumentation output is `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No signed release was produced for this change.

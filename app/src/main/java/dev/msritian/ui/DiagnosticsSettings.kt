@@ -28,7 +28,7 @@ internal fun DiagnosticsSettings() {
 
     GroupedListCard {
         SettingsToggle("Record diagnostics",
-            "Keep sync timings, errors and stalls on this device for up to 7 days. No academic records or login details.",
+            "Keep sync timings, cache decisions, errors and stalls on this device for up to 7 days. No academic records or login details.",
             "diagnostics_toggle", enabled, true) {
             AppLogs.enable(context, it)
             enabled = it

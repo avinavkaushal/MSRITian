@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
@@ -66,8 +69,10 @@ internal fun ProfileScreen(
         HeaderActions {
             val gear = remember { MutableInteractionSource() }
             val pressed by gear.collectIsPressedAsState()
-            val angle by animateFloatAsState(if (pressed) 32f else 0f, tween(90), label = "Gear press")
-            IconButton(onClick = onOpenSettings, interactionSource = gear) {
+            val stage = LocalTour.current
+            val previewPress = stage?.step == QuickTourStep.SYNC && stage.tap.value in 0.2f..0.7f
+            val angle by animateFloatAsState(if (pressed || previewPress) 32f else 0f, tween(90), label = "Gear press")
+            IconButton(modifier = Modifier.tourEntry(QuickTourStep.SYNC), onClick = tactileClick(onOpenSettings), interactionSource = gear) {
                 Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.profile_settings_title),
                     modifier = Modifier.rotate(angle), tint = colors.accentText)
             }
@@ -170,7 +175,7 @@ internal fun ProfileSettingsScreen(
     busy: Boolean,
     error: String?,
     onBack: () -> Unit,
-    onAppearance: (Appearance) -> Unit,
+    onAppearance: (Appearance, Offset) -> Unit,
     onAccent: (AccentColor) -> Unit,
     onReplayTour: () -> Unit,
     onCheckUpdates: () -> Unit,
@@ -190,15 +195,23 @@ internal fun ProfileSettingsScreen(
     var confirmSignOut by remember { mutableStateOf(false) }
 
     DetailPageHeader(stringResource(R.string.profile_title), stringResource(R.string.profile_settings_title),
-        "Back to Profile", onBack)
+        "Back to Profile", onBack) {
+        ThemeShortcut(colors.isDark, !busy, onAppearance)
+    }
     if (error != null) ErrorText(error)
 
     SettingsSection(stringResource(R.string.profile_appearance_title)) {
+        val centers = remember { mutableMapOf<Appearance, Offset>() }
         SegmentedControl(
             items = Appearance.entries,
             trackColor = colors.control,
             selected = state.appearance,
-            onSelect = onAppearance,
+            onSelect = { mode ->
+                if (mode != state.appearance) onAppearance(mode, centers[mode] ?: Offset.Unspecified)
+            },
+            itemModifier = { mode ->
+                Modifier.onGloballyPositioned { centers[mode] = it.boundsInRoot().center }
+            },
             label = { it.label },
             enabled = !busy,
             role = Role.RadioButton,

@@ -24,6 +24,7 @@ internal fun GlassSlider(
     modifier: Modifier = Modifier,
     onValueChangeFinished: (() -> Unit)? = null,
     enabled: Boolean = true,
+    tickStep: Float = .5f,
 ) {
     val colors = MsritianTheme.colors
     val interactions = remember { MutableInteractionSource() }
@@ -31,10 +32,18 @@ internal fun GlassSlider(
     val pressed by interactions.collectIsPressedAsState()
     val scale = animateFloatAsState(if (dragging || pressed) 1.12f else 1f,
         if (ValueAnimator.areAnimatorsEnabled()) spring(.85f, 200f) else snap(), label = "glass thumb")
+    val ticks = remember(valueRange, enabled, tickStep) { SliderTicks() }
+    val feedback = rememberActionHaptics()
+    val tactile = enabled && LocalTour.current == null
     Slider(
         enabled = enabled,
-        value = value, onValueChange = onValueChange, valueRange = valueRange,
-        onValueChangeFinished = onValueChangeFinished, interactionSource = interactions,
+        value = value, valueRange = valueRange,
+        onValueChange = { next ->
+            if (tactile) ticks.move(value, next, valueRange, tickStep, android.os.SystemClock.uptimeMillis())
+                ?.let(feedback::trigger)
+            onValueChange(next)
+        },
+        onValueChangeFinished = { ticks.finish(); onValueChangeFinished?.invoke() }, interactionSource = interactions,
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
         thumb = {
             Box(Modifier.size(48.dp, 30.dp).graphicsLayer { scaleX = scale.value; scaleY = scaleX }

@@ -85,7 +85,7 @@ internal fun PickerCalendar(state: DatePickerState, modifier: Modifier) {
                         val enabled = target in 0 until pager.pageCount
                         IconButton(
                             enabled = enabled,
-                            onClick = { scope.launch { pager.animateScrollToPage(target) } },
+                            onClick = tactileClick { scope.launch { pager.animateScrollToPage(target) } },
                             modifier = Modifier.semantics {
                                 contentDescription = if (step < 0) "Previous month" else "Next month"
                             },
@@ -160,7 +160,7 @@ private fun PickerCell(
     val colors = MsritianTheme.colors
     val accent = pickerAccent
     Box(
-        modifier.selectable(selected = active, enabled = enabled, onClick = select)
+        modifier.selectable(selected = active, enabled = enabled, onClick = if (active) select else tactileClick(select))
             .semantics {
                 contentDescription = description
                 if (active) stateDescription = "Selected"

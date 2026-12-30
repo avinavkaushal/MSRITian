@@ -14,6 +14,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TodoWidgetControlsTest {
+    @Test fun hiddenWidgetsScheduleAndCancelLocalRecovery() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+        fun pending() = android.app.PendingIntent.getBroadcast(app, 0,
+            android.content.Intent(app, TimetableWidgetActionReceiver::class.java).setAction(RETRY_WIDGETS),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_NO_CREATE)
+        try {
+            WidgetRecovery.update(app, hidden = true, retry = false)
+            assertTrue(pending() != null)
+            WidgetRecovery.update(app, hidden = false, retry = false)
+            assertTrue(pending() == null)
+            WidgetRecovery.update(app, hidden = true, retry = true)
+            assertTrue(pending() == null)
+        } finally {
+            WidgetRecovery.update(app, hidden = false, retry = false)
+        }
+    }
+
     @Test
     fun compactAndStandardRowsExposeTheRightControlAndRebindTheTaskLabel() {
         val runner = InstrumentationRegistry.getInstrumentation()

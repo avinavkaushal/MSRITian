@@ -408,9 +408,15 @@ class PortalImportTest {
                 }.exceptionOrNull() is UnresolvedSemesterException,
             )
 
+            val roster = listOf("CS502", "CS501")
             // Save foreign account sem 5 + same account sem 5 with matching roster
             repo.savePortalBatch(mkBatch(otherAccountId, 5, listOf("CS501", "CS502")), clock.millis(), true, true)
+            assertTrue(repo.cacheRosterMatches(accountId, roster).isEmpty())
             repo.savePortalBatch(mkBatch(accountId, 5, listOf("CS501", "CS502")), clock.millis(), true, false)
+            assertEquals("portal-$accountId-5", repo.cacheRosterMatches(accountId, roster).single().id)
+            for (bad in listOf(roster.drop(1), roster + "CS503", roster + "CS501", emptyList())) {
+                assertTrue(repo.cacheRosterMatches(accountId, bad).isEmpty())
+            }
 
             // Ambiguous incoming roster (missing or extra course) fails closed and keeps snapshot intact
             assertTrue(
@@ -431,6 +437,7 @@ class PortalImportTest {
 
             // Second saved semester with identical codes makes detection=0 ambiguous -> fail closed
             repo.savePortalBatch(mkBatch(accountId, 6, listOf("CS501", "CS502")), clock.millis(), true, false)
+            assertEquals(2, repo.cacheRosterMatches(accountId, roster).size)
             assertTrue(
                 runCatching {
                     repo.resolveAndSavePortalSemester(accountId, 0, clock.millis(), setOf("CS501", "CS502"), true) { sem ->
