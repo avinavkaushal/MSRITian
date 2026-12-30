@@ -37,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -355,6 +356,8 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     }
 
     private val accountMutex = Mutex()
+    private val accountRetryDelays = longArrayOf(200, 500, 1000, 2000)
+    private var accountReadGeneration = 0L
     private val _accountState = MutableStateFlow(AccountLoadState())
     private val _systemNotificationStatus = MutableStateFlow(checkSystemNotificationStatus(application))
     private val _reminderDeniedHint = MutableStateFlow(false)
@@ -506,29 +509,48 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         return summary.takeIf { withContext(Dispatchers.IO) { accountStore().current()?.id } == it.id }
     }
 
+    private suspend fun readSavedAccount() = withContext(Dispatchers.IO) {
+        if (getApplication<Application>().getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true) {
+            return@withContext AccountLoadState(loaded = true, loadError = true)
+        }
+        try {
+            AccountLoadState(
+                summary = accountStore().current()?.let { AccountSummary(it.id, it) },
+                loaded = true,
+                loadError = false,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            AccountLoadState(summary = null, loaded = true, loadError = true)
+        }
+    }
+
     internal fun reloadAccount() {
         viewModelScope.launch {
-            var summaryId: String? = null
-            var loadError = false
-            accountMutex.withLock {
-                val result = withContext(Dispatchers.IO) {
-                    try {
-                        AccountLoadState(
-                            summary = accountStore().current()?.let { AccountSummary(it.id, it) },
-                            loaded = true,
-                            loadError = false,
-                        )
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        AccountLoadState(summary = null, loaded = true, loadError = true)
-                    }
+            val generation = ++accountReadGeneration
+            var attempt = 0
+            val result: AccountLoadState
+            while (true) {
+                val read = accountMutex.withLock {
+                    if (generation != accountReadGeneration) return@launch
+                    val value = readSavedAccount()
+                    if (generation != accountReadGeneration) return@launch
+                    // Hide the previous account during recovery without entering fresh setup.
+                    _accountState.value = if (value.loadError && attempt < accountRetryDelays.size) {
+                        AccountLoadState()
+                    } else value
+                    _accountState.value
                 }
-                _accountState.value = result
-                summaryId = result.summary?.id
-                loadError = result.loadError
+                if (read.loaded) {
+                    result = read
+                    break
+                }
+                // Let sign-out, account changes and a new resume supersede this retry.
+                delay(accountRetryDelays[attempt++])
             }
-            if (!loadError) {
+            val summaryId = result.summary?.id
+            if (!result.loadError) {
                 val currentStored = store.data
                     .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
                     .first()[PlannerReminderPrefs.activeAccountId]
@@ -584,6 +606,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                     val summary = AccountSummary(configured.id, configured)
+                    accountReadGeneration++
                     _accountState.value = AccountLoadState(
                         summary = summary.takeUnless { configured.pendingLogin },
                         loaded = true,
@@ -640,6 +663,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                         resetHomePreferences()
                         dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(app, null)
                     }
+                    accountReadGeneration++
                     _accountState.value = AccountLoadState(summary = null, loaded = true, loadError = false)
                 }
                 store.edit { prefs ->

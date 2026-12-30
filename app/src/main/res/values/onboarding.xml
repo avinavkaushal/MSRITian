@@ -83,7 +83,7 @@
     <string name="profile_sign_out_confirm">Sign out</string>
 
     <string name="profile_locked_title">Portal details locked</string>
-    <string name="profile_locked_subtitle">Unlock your device or re-enter your USN and date of birth to continue syncing.</string>
-    <string name="profile_reenter_action">Re-enter USN &amp; DOB</string>
+    <string name="profile_locked_subtitle">Could not open your saved portal details. Unlock your phone and try again.</string>
+    <string name="profile_retry_action">Try again</string>
     <string name="profile_open_action">Open Profile</string>
 </resources>

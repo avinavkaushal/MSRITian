@@ -1,5 +1,13 @@
 # Portal feasibility and decision log
 
+### Dashboard recovery after unlock · 30 December 2026
+
+**Participant report.** Returning to the dashboard after screen-off showed “Portal details locked”. Going Home and reopening the app restored access without entering credentials.
+
+**Source review and hypothesis.** Resume reads the encrypted account. A read exception previously persisted as a load error until another reload. A race with Android unlocking the key is plausible. The exception on the participant’s phone is unknown.
+
+**Decision.** Preserve unlocked-device protection. While the device is locked or the saved account read fails, hide account content and retry locally after 200, 500, 1000 and 2000 ms. Release the account mutex between attempts. A new reload or completed account change supersedes pending reads. Listen for user presence during recovery and offer a local retry after exhaustion. An absent record on an unlocked device still follows normal setup. Recovery never rewrites saved credentials.
+
 ### Widget recovery · 30 December 2026
 
 **Participant report.** Both widgets could remain hidden after fingerprint unlock on Android 14. The original exception was not captured. A refresh while locked is a plausible cause. Account and database failures previously produced the same display.

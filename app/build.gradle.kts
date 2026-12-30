@@ -17,8 +17,8 @@ android {
         applicationId = "dev.acadence.sessioncheck"
         minSdk = 30
         targetSdk = 34
-        versionCode = 74
-        versionName = "1.0.44"
+        versionCode = 75
+        versionName = "1.0.45"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

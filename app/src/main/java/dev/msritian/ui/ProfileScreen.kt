@@ -185,7 +185,7 @@ internal fun ProfileSettingsScreen(
     onExportBackup: (Uri, CharArray, (Result<BackupExportSummary>) -> Unit) -> Unit,
     onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
-    onSetup: () -> Unit,
+    onRetryAccount: () -> Unit,
     onEditLogin: () -> Unit,
     onSignOut: () -> Unit,
 ) {
@@ -247,9 +247,9 @@ internal fun ProfileSettingsScreen(
                     GroupedRow(stringResource(R.string.profile_locked_title),
                         subtitle = stringResource(R.string.profile_locked_subtitle))
                     HairlineDivider(startIndent = 16.dp)
-                    GroupedRow(stringResource(R.string.profile_reenter_action),
-                        modifier = Modifier.testTag("profile_setup_button"),
-                        enabled = !busy, role = Role.Button, onClick = onSetup)
+                    GroupedRow(stringResource(R.string.profile_retry_action),
+                        modifier = Modifier.testTag("profile_retry_button"),
+                        enabled = !busy, role = Role.Button, onClick = onRetryAccount)
                 } else {
                     GroupedRow(stringResource(R.string.profile_change_credentials),
                         modifier = Modifier.testTag("profile_change_credentials_button"),

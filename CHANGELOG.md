@@ -1,5 +1,9 @@
 # Changes
 
+## 1.0.45 · Dashboard recovery after unlock
+
+- If your saved login is temporarily unavailable when you unlock your phone, MSRITian retries automatically. If it still cannot read your login, tap Try again without re-entering your USN or date of birth.
+
 ## 1.0.44 · Sync cache and dashboard improvements
 
 - Timetable and To-do widgets can refresh after unlock and retry temporary loading failures locally.

@@ -160,6 +160,20 @@ fun Dashboard(
     val dashboardClock = rememberDashboardClock(profileSyncWait)
     val currentDate = dashboardClock.toLocalDate()
     val lifecycleOwner = LocalLifecycleOwner.current
+    if (!state.accountLoaded || state.accountLoadError) {
+        DisposableEffect(context, model) {
+            val unlock = object : android.content.BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_USER_PRESENT) model.reloadAccount()
+                }
+            }
+            androidx.core.content.ContextCompat.registerReceiver(
+                context, unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            onDispose { context.unregisterReceiver(unlock) }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -566,7 +580,8 @@ fun Dashboard(
         if (account == null) {
             pullRefreshing = false
             model.clearError()
-            showAccountSetup = true
+            if (state.accountLoadError || !state.accountLoaded) model.reloadAccount()
+            else showAccountSetup = true
             return
         }
         if (launchingSync) return
@@ -859,12 +874,12 @@ fun Dashboard(
                                             PrimaryButton(
                                                 onClick = {
                                                     model.clearError()
-                                                    showAccountSetup = true
+                                                    model.reloadAccount()
                                                 },
                                                 enabled = !busy,
                                                 modifier = Modifier.fillMaxWidth(),
                                             ) {
-                                                Text(stringResource(R.string.profile_reenter_action))
+                                                Text(stringResource(R.string.profile_retry_action))
                                             }
                                             SecondaryButton(
                                                 onClick = {
@@ -1042,9 +1057,9 @@ fun Dashboard(
                                             onExportBackup = model::exportEncryptedBackup,
                                             onRestoreBackup = model::restoreEncryptedBackup,
                                             onExportPdf = model::exportSemesterPdf,
-                                            onSetup = {
+                                            onRetryAccount = {
                                                 model.clearError()
-                                                showAccountSetup = true
+                                                model.reloadAccount()
                                             },
                                             onEditLogin = {
                                                 model.clearError()

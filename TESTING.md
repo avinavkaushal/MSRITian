@@ -1,5 +1,13 @@
 # Testing MSRITian
 
+## Signed 1.0.45 (75) · 30 December 2026
+
+Production APK `app/build/verified/1.0.45/MSRITian-v1.0.45.apk`, SHA-256 `d85a7b6c90ec46845d355a9c37e5a36f5216d6bcfec23f8c67c26dd9f15c69a2`. Verified packaging, production certificate and checksum. Archived matching R8 mapping locally. Compact builds, 308 JVM tests, 53 JavaScript tests and 11 Python tests passed. Lint reported zero errors, 67 debug warnings and 63 release warnings.
+
+**Offline emulator observations.** After stopping a slow concurrent install, sequential installs succeeded on a fresh disposable API 37 Pixel 6. DashboardRecoveryTest and PortalAccountTest passed. A temporarily unreadable synthetic login recovered without another resume, preserving the committed login. A sustained read failure reached the error state and recovered on manual reload after access returned. The signed upgrade from 1.0.44 preserved first-install time. MainActivity regained focus after sleep and wake without a configured account. A clean signed installation launched.
+
+**Limits.** No physical fingerprint or timed lock reproduction, live portal sync, Android 11 run or public in-app installer test. The synthetic test covers the dashboard model, not a hardware Keystore timing failure.
+
 ## Signed 1.0.44 (74) · 30 December 2026
 
 Production APK `app/build/verified/1.0.44/MSRITian-v1.0.44.apk`, SHA-256 `90db00c1c9b864a8384e6bc5842aa68c81ebc89e7e140970dc4ac327c070afc1`. Production certificate, assets, alignment and archive checksum passed. The matching R8 mapping is archived locally. Compact builds, 308 JVM tests, 53 JavaScript tests and 11 Python tests passed. Lint reported zero errors, 61 debug warnings and 57 release warnings.
