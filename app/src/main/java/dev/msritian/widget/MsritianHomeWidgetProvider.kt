@@ -423,7 +423,9 @@ internal object HomeWidgetManager {
                     existing
                 } ?: return@withLock false
 
-                DashboardModel.sharedRepository(app).setPlanCompleted(profileId, targetPlan.id, true)
+                PlannerReminderManager.mutate {
+                    DashboardModel.sharedRepository(app).setPlanCompleted(profileId, targetPlan.id, true)
+                }
                 true
             }
         }
@@ -452,7 +454,7 @@ internal object HomeWidgetManager {
         return runBlocking { resolveDisplayForWidget(context, appWidgetId) }
     }
 
-    suspend fun refreshNow(context: Context, retry: Boolean = false) {
+    suspend fun refreshNow(context: Context, retryIndex: Int = 0) {
         val app = context.applicationContext as? Application ?: return
         withContext(Dispatchers.IO) {
             refreshMutex.withLock {
@@ -477,7 +479,7 @@ internal object HomeWidgetManager {
                 }
 
                 val hidden = loaded == LoadedWidgetData.DeviceLocked || loaded == LoadedWidgetData.ReadError
-                runCatching { WidgetRecovery.update(app, hidden, retry) }
+                runCatching { WidgetRecovery.update(app, hidden, retryIndex) }
 
                 if (timetableIds.isNotEmpty() && loaded != null) {
                     val today = (loaded as? LoadedWidgetData.Ready)?.today
@@ -1294,7 +1296,9 @@ class TimetableWidgetActionReceiver : BroadcastReceiver() {
                                 HomeWidgetManager.stepWidgetDayAndRefresh(appContext, appWidgetId, delta)
                             }
                         }
-                        RETRY_WIDGETS -> HomeWidgetManager.refreshNow(appContext, retry = true)
+                        RETRY_WIDGETS -> HomeWidgetManager.refreshNow(
+                            appContext, retryIndex = intent.getIntExtra(WIDGET_RETRY_INDEX, 1),
+                        )
                         TimetableWidgetIntents.ACTION_TICK_TIMETABLE -> {
                             HomeWidgetManager.refreshNow(appContext)
                         }

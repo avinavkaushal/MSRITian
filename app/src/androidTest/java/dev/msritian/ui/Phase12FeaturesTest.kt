@@ -345,6 +345,21 @@ class Phase12FeaturesTest {
             val bytes = LocalBackupStorage.sealAccountBackup(
                 context, source, accountA, syntheticUsnA, p.id, pass, fixedClock,
             ).first
+            val file = syntheticCreditsFile(context, "test-phase2.db")
+            val committed = file.readBytes()
+            file.writeText("{")
+            try {
+                val exportError = runCatching {
+                    LocalBackupStorage.sealAccountBackup(context, source, accountA, syntheticUsnA, p.id, pass, fixedClock)
+                }.exceptionOrNull()
+                assertTrue(exportError is BackupException && exportError.message.orEmpty().contains("GPA"))
+                val restoreError = runCatching { restore(target, bytes) }.exceptionOrNull()
+                assertTrue(restoreError is BackupException && restoreError.message.orEmpty().contains("GPA"))
+                assertTrue(target.academicDao().findAllProfiles().isEmpty())
+                assertEquals("{", file.readText())
+            } finally {
+                file.writeBytes(committed)
+            }
             CreditsGpaStore.clearForTests(context)
             prefs.edit { it[key] = "unreadable" }
             assertTrue(runCatching { restore(target, bytes, "wrong-passphrase".toCharArray()) }.isFailure)

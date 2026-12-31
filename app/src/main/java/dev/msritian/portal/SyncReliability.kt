@@ -89,7 +89,7 @@ internal data class SectionCache(
             val ranges = if (matched) prefs.getStringSet("ranges", emptySet()).orEmpty() else emptySet()
             val base = fresh(
                 status,
-                CreditsGpaStore.getAccountState(app, profile).examHistory?.readAt,
+                try { CreditsGpaStore.getAccountState(app, profile).examHistory?.readAt } catch (_: java.io.IOException) { null },
                 now, ranges, log, matched,
             )
             fun absent(name: String) = recentlyAbsent(prefs.getLong(name, 0), now)
@@ -157,4 +157,14 @@ internal data class SectionCache(
             }
         }
     }
+}
+
+// Room has already committed. Only the optional history section can fail here.
+internal fun saveHistoryAfterCommit(save: () -> Unit): Boolean = try {
+    save()
+    true
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    false
 }

@@ -149,6 +149,9 @@ internal fun EmptyStateGroup(
     budgetTitles: Collection<String> = listOf(title),
     budgetSubtitles: Collection<String> = listOfNotNull(subtitle),
     recordAgendaTop: Boolean = false,
+    centeredSpace: Dp? = null,
+    artAspectRatio: Float = 1f,
+    actions: @Composable (() -> Unit)? = null,
 ) {
     val colors = MsritianTheme.colors
     val typography = MsritianTheme.typography
@@ -157,7 +160,7 @@ internal fun EmptyStateGroup(
     val pageCoordinates = LocalPlannerPageCoordinates.current
     val textMeasurer = rememberTextMeasurer()
     var top by remember(motionKey, window, density) { mutableStateOf<Float?>(null) }
-    val ready = top != null
+    val ready = centeredSpace != null || top != null
     val drawIn = rememberVectorDrawIn(motionKey, motion, ready = ready)
 
     val viewport = with(density) { window.height.toDp() }
@@ -188,11 +191,15 @@ internal fun EmptyStateGroup(
         // Use the same window-relative centre and copy budget for all empty states.
         val center = (viewportEnd + (268.dp + 48.dp * (density.fontScale - 1f).coerceAtLeast(0f))) / 2f
         val agendaTop = motion.agendaTop?.takeIf { it.first == viewport }?.second ?: 0.dp
-        val artSize = minOf((viewportEnd - center) * 2f - copyHeight - 24.dp, viewportEnd - agendaTop - copyHeight)
-            .coerceIn(32.dp, 96.dp)
+        val artSize = if (centeredSpace != null) {
+            (centeredSpace - copyHeight - 5.dp).coerceIn(32.dp, 96.dp)
+        } else {
+            minOf((viewportEnd - center) * 2f - copyHeight - 24.dp, viewportEnd - agendaTop - copyHeight)
+                .coerceIn(32.dp, 96.dp)
+        }
         val groupTop = maxOf(agendaTop, center - (artSize + copyHeight) / 2f)
         val contentTop = top?.let { with(density) { it.toDp() } } ?: groupTop
-        val leading = (groupTop - contentTop).coerceAtLeast(0.dp)
+        val leading = if (centeredSpace != null) 0.dp else (groupTop - contentTop).coerceAtLeast(0.dp)
         Column(
             // Keep the first unmeasured pass invisible so it never flashes at leading = 0.dp.
             Modifier.fillMaxWidth().padding(top = leading).graphicsLayer { alpha = if (ready) 1f else 0f }.testTag(testTag),
@@ -200,7 +207,7 @@ internal fun EmptyStateGroup(
         ) {
             VectorStrokeArt(
                 resource = resource,
-                width = artSize,
+                width = artSize * artAspectRatio,
                 height = artSize,
                 progress = { drawIn.ink },
                 modifier = Modifier.testTag(artTestTag),
@@ -215,6 +222,7 @@ internal fun EmptyStateGroup(
                 subtitle?.let { text ->
                     Text(text, color = colors.textSecondary, style = typography.bodySecondary, textAlign = TextAlign.Center)
                 }
+                actions?.invoke()
             }
         }
     }
@@ -242,9 +250,20 @@ internal fun VectorStrokeArt(
                 val color = when (stroke.color) {
                     EmptyArtStrokeSource -> colors.emptyArtStroke
                     EmptyArtAccentSource -> colors.accentText
+                    Color(0xFF3A3A3C) -> colors.divider
+                    Color(0xFF48484A) -> colors.textSecondary
+                    Color(0xFF636366) -> colors.muted
                     else -> stroke.color
                 }
                 rotate(stroke.rotation, stroke.pivot) {
+                    stroke.fill?.let { source ->
+                        val fill = when (source) {
+                            Color(0xFF1C1C1E) -> colors.surface
+                            Color(0xFF2C2C2E) -> colors.surfaceElevated
+                            else -> colors.background
+                        }
+                        drawPath(stroke.path, fill, alpha = (distance / stroke.length).coerceIn(0f, 1f))
+                    }
                     drawPath(visible, color, style = Stroke(stroke.width, cap = StrokeCap.Round, join = StrokeJoin.Round))
                 }
                 distance -= stroke.length
@@ -258,7 +277,8 @@ private class EmptyArtStroke(
     val rotation: Float,
     val pivot: Offset,
 ) {
-    private val path = PathParser().addPathNodes(vectorPath.pathData).toPath()
+    val fill = (vectorPath.fill as? SolidColor)?.value
+    val path = PathParser().addPathNodes(vectorPath.pathData).toPath()
     private val measure = android.graphics.PathMeasure(path.asAndroidPath(), false)
     val color = (vectorPath.stroke as SolidColor).value
     val width = vectorPath.strokeLineWidth

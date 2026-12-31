@@ -145,6 +145,14 @@ class PortalDashboardTest {
         assertEquals("Unexpected UI label found: $label", 0, countVisibleLabels(label))
     }
 
+    private fun assertRowAbsent(fragment: String) {
+        runner.uiAutomation.waitForIdle(300, 5000)
+        assertTrue("Unexpected timetable row containing $fragment", findNodes {
+            it.isVisibleToUser && (it.text?.contains(fragment) == true ||
+                it.contentDescription?.contains(fragment) == true)
+        }.isEmpty())
+    }
+
     private var scrollForwardNext = true
 
     private fun scrollIntoView(target: AccessibilityNodeInfo?) {
@@ -187,7 +195,9 @@ class PortalDashboardTest {
             val match = findNodes { it.isVisibleToUser && predicate(it) }.firstOrNull()
             if (match != null) {
                 var action: AccessibilityNodeInfo? = match
-                while (action != null && !action.isClickable) action = action.parent
+                while (action != null && !action.isClickable &&
+                    action.actionList.none { it.id == AccessibilityNodeInfo.ACTION_CLICK }
+                ) action = action.parent
                 if (action?.isEnabled == true && action.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
             } else {
                 scrollIntoView(findNodes(predicate).firstOrNull())
@@ -226,32 +236,25 @@ class PortalDashboardTest {
     private fun setEditableField(index: Int, value: String) {
         val deadline = SystemClock.elapsedRealtime() + 25000
         while (SystemClock.elapsedRealtime() < deadline) {
-            runner.uiAutomation.clearCache()
-            val editables = findNodes { it.isEditable }
-            if (index >= editables.size) scrollIntoView(null)
-            val target = editables.getOrNull(index)
-            if (target != null) {
-                if (!target.isVisibleToUser) {
-                    scrollIntoView(target)
-                    SystemClock.sleep(120)
-                }
-                target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-                runner.waitForIdleSync()
+            val target = findNodes { it.isEditable }.getOrNull(index)
+            if (target == null || !target.isVisibleToUser) {
+                scrollIntoView(target)
+            } else if (target.isEnabled) {
+                // Focus and IME transitions can invalidate the node between SET_TEXT and
+                // readback. Reacquire and retry within the same deadline, without appending.
                 val args = Bundle().apply {
                     putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value)
                 }
-                if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                    eventually {
-                        runner.uiAutomation.clearCache()
-                        findNodes { it.isEditable }.getOrNull(index)?.text?.toString() == value
-                    }
-                    runner.uiAutomation.waitForIdle(300, 5000)
-                    if (runner.uiAutomation.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
-                        runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
-                        runner.uiAutomation.waitForIdle(300, 5000)
-                    }
-                    return
+                if (target.text?.toString() != value) {
+                    target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
                 }
+                runner.uiAutomation.waitForIdle(300, 5000)
+                if (runner.uiAutomation.windows.any { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }) {
+                    runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                    runner.uiAutomation.waitForIdle(300, 5000)
+                }
+                val current = findNodes { it.isEditable }.getOrNull(index)
+                if (current?.text?.toString() == value) return
             }
             SystemClock.sleep(150)
         }
@@ -310,8 +313,8 @@ class PortalDashboardTest {
             assertNoLabel("Mira Example")
             click("Academics")
             awaitLabel("Attendance by subject")
-            clickByContentDescriptionPrefix("CS101 · Subject 101 · 72.5%")
-            awaitLabel("Subject 101 · 72.5% · Below 75%")
+            clickByContentDescriptionPrefix("CS101 · Subject 101 · 72.5% · Below 75%")
+            awaitLabel("Subject 101 · 72.5%")
             click("Marks")
             awaitLabel("Final CIE by subject")
             clickByContentDescriptionPrefix("CS102 · Subject 102 · Final CIE pending")
@@ -1488,8 +1491,10 @@ class PortalDashboardTest {
             row.right = app.resources.displayMetrics.widthPixels
             swipeHorizontal(row, leftToRight = false)
             runner.uiAutomation.waitForIdle(700, 5000)
-            val nextWeekTitle = DateTimeFormatter.ofPattern("EEE d MMM", Locale.getDefault())
-                .format(today.plusWeeks(1))
+            val nextWeekDate = today.plusWeeks(1)
+            val nextWeekPattern = if (nextWeekDate.year == today.year) "EEE, d MMM" else "EEE, d MMM yyyy"
+            val nextWeekTitle = DateTimeFormatter.ofPattern(nextWeekPattern, Locale.getDefault())
+                .format(nextWeekDate)
             awaitLabelContaining(nextWeekTitle)
             click(app.getString(R.string.home_calendar_today))
             awaitLabelContaining("Today ·")
@@ -1497,7 +1502,7 @@ class PortalDashboardTest {
             click(app.getString(R.string.home_calendar_month_toggle))
             awaitNode("Previous month") { it.contentDescription?.toString() == "Previous month" }
             awaitNode("Next month") { it.contentDescription?.toString() == "Next month" }
-            if (tomorrow.month != today.month && tomorrow.dayOfWeek == java.time.DayOfWeek.MONDAY) {
+            if (tomorrow.month != today.month) {
                 clickNode("Next month") { it.contentDescription?.toString() == "Next month" }
             }
             clickByContentDescriptionPrefix(dateDescFormatter.format(tomorrow))
@@ -1519,10 +1524,21 @@ class PortalDashboardTest {
             click("Week")
             click(app.getString(R.string.home_add_class_action))
             awaitLabel(app.getString(R.string.timetable_save_action))
-            awaitLabel("CS301 · Fictional Systems")
-            awaitLabel("CSL302 · Fictional Systems Lab")
-            awaitLabel("HS303 · Fictional Seminar")
-            click("CS301 · Fictional Systems")
+            runner.uiAutomation.waitForIdle(300, 5000)
+            click(app.getString(R.string.timetable_course_label))
+            awaitLabel("Fictional Systems")
+            awaitLabel("CS301")
+            awaitLabel("Fictional Systems Lab")
+            awaitLabel("CSL302")
+            awaitLabel("Fictional Seminar")
+            awaitLabel("HS303")
+            // Switch away from default-selected CS301 then back (Compose strips ACTION_CLICK from checked RadioButtons).
+            click("Fictional Systems Lab")
+            runner.uiAutomation.waitForIdle(300, 5000)
+            click(app.getString(R.string.timetable_course_label))
+            runner.uiAutomation.waitForIdle(300, 5000)
+            click("Fictional Systems")
+            runner.uiAutomation.waitForIdle(300, 5000)
             setEditableField(0, "09:00")
             setEditableField(1, "08:30")
             click(app.getString(R.string.timetable_save_action))
@@ -1535,7 +1551,8 @@ class PortalDashboardTest {
 
             click("Home")
             awaitLabel("DES 302")
-            awaitLabel("$firstStart – $firstEnd")
+            awaitLabel(firstStart)
+            awaitLabel(firstEnd)
             assertNoLabel(expectedStatus)
             assertNoLabel("Present")
             assertNoLabel("Absent")
@@ -1555,7 +1572,11 @@ class PortalDashboardTest {
             click("Week")
             click(app.getString(R.string.home_add_class_action))
             awaitLabel(app.getString(R.string.timetable_save_action))
-            click("CSL302 · Fictional Systems Lab")
+            runner.uiAutomation.waitForIdle(300, 5000)
+            click(app.getString(R.string.timetable_course_label))
+            awaitLabel("Fictional Systems Lab")
+            click("Fictional Systems Lab")
+            runner.uiAutomation.waitForIdle(300, 5000)
             setEditableField(0, overlapStart)
             setEditableField(1, overlapEnd)
             click(app.getString(R.string.timetable_save_action))
@@ -1566,7 +1587,8 @@ class PortalDashboardTest {
             eventually { findNodes { it.isEditable }.getOrNull(1)?.text?.toString() == secondEnd }
             click(app.getString(R.string.timetable_save_action))
             click("Home")
-            awaitLabel("$firstEnd – $secondEnd")
+            awaitLabel(firstEnd)
+            awaitLabel(secondEnd)
             awaitLabel("2")
 
             // Optional In-progress verification when clock isn't in edge hours
@@ -1582,7 +1604,11 @@ class PortalDashboardTest {
                 click("Week")
                 click(app.getString(R.string.home_add_class_action))
                 awaitLabel(app.getString(R.string.timetable_save_action))
-                click("HS303 · Fictional Seminar")
+                runner.uiAutomation.waitForIdle(300, 5000)
+                click(app.getString(R.string.timetable_course_label))
+                awaitLabel("Fictional Seminar")
+                click("Fictional Seminar")
+                runner.uiAutomation.waitForIdle(300, 5000)
                 setEditableField(0, liveStart)
                 setEditableField(1, liveEnd)
                 setEditableField(2, "SEM 1")
@@ -1603,30 +1629,36 @@ class PortalDashboardTest {
                 }
             }
             awaitLabel("DES 302")
-            awaitLabel("$firstEnd – $secondEnd")
+            awaitLabel(firstEnd)
+            awaitLabel(secondEnd)
             if (hasInProgressEntry) awaitLabel("SEM 1")
 
-            // Edit first class room and delete second class
-            click("DES 302")
+            // Edit first class room and delete second class via Planner -> Week -> Edit recurring weekly class
+            click("Planner")
+            click("Week")
+            clickLabelContaining("DES 302")
+            click(app.getString(R.string.smart_override_edit_weekly))
             awaitLabel(app.getString(R.string.timetable_edit_title))
             setEditableField(2, "LHC 204")
             click(app.getString(R.string.timetable_save_action))
-            awaitLabel("LHC 204")
-            assertNoLabel("DES 302")
+            awaitLabelContaining("LHC 204")
+            assertRowAbsent("DES 302")
 
-            click("$firstEnd – $secondEnd")
+            clickLabelContaining("$firstEnd – $secondEnd")
+            click(app.getString(R.string.smart_override_edit_weekly))
             awaitLabel(app.getString(R.string.timetable_edit_title))
             click(app.getString(R.string.timetable_delete_action))
             awaitLabel(app.getString(R.string.timetable_delete_dialog_title))
             click(app.getString(R.string.timetable_delete_confirm))
-            assertNoLabel("$firstEnd – $secondEnd")
+            assertRowAbsent("$firstEnd – $secondEnd")
             if (hasInProgressEntry) {
-                click("SEM 1")
+                clickLabelContaining("SEM 1")
+                click(app.getString(R.string.smart_override_edit_weekly))
                 awaitLabel(app.getString(R.string.timetable_edit_title))
                 click(app.getString(R.string.timetable_delete_action))
                 awaitLabel(app.getString(R.string.timetable_delete_dialog_title))
                 click(app.getString(R.string.timetable_delete_confirm))
-                assertNoLabel("SEM 1")
+                assertRowAbsent("SEM 1")
             }
 
             // Offline reopen preserves timetable
@@ -1636,7 +1668,8 @@ class PortalDashboardTest {
             allowSyncSession = false
             activity = launch()
             awaitLabel("LHC 204")
-            awaitLabel("$firstStart – $firstEnd")
+            awaitLabel(firstStart)
+            awaitLabel(firstEnd)
 
             // Account isolation: second account does not see primary account's timetable
             runner.runOnMainSync { activity.finish() }
@@ -1654,7 +1687,8 @@ class PortalDashboardTest {
             assertEquals(primaryAccount.id, store.configure("1MS24ZZ000", LocalDate.of(2000, 1, 2)).id)
             activity = launch()
             awaitLabel("LHC 204")
-            awaitLabel("$firstStart – $firstEnd")
+            awaitLabel(firstStart)
+            awaitLabel(firstEnd)
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
@@ -1672,8 +1706,13 @@ class PortalDashboardTest {
         scheduleScenario(true)
     }
 
-    private fun scheduleScenario(holiday: Boolean) {
-        val db = "test-portal-schedule-$holiday.db"
+    @Test fun committedImportSurvivesUnavailableExamHistoryStore() {
+        scheduleScenario(holiday = false, unavailableHistory = true)
+    }
+
+    private fun scheduleScenario(holiday: Boolean, unavailableHistory: Boolean = false) {
+        val db = if (unavailableHistory) "test-portal-gpa.db" else "test-portal-schedule-$holiday.db"
+        val broken = if (unavailableHistory) dev.msritian.ui.syntheticCreditsFile(app, db) else null
         val requests = java.util.concurrent.CopyOnWriteArrayList<String>()
         var blank = false
         var allowSyncSession = true
@@ -1716,7 +1755,7 @@ class PortalDashboardTest {
                                         val req = reader.readLine().orEmpty()
                                         while (reader.readLine()?.isNotEmpty() == true) {}
                                         val path = req.split(' ').getOrNull(1).orEmpty().substringBefore('#')
-                                        if (holiday && path in routes && path != PrivateCoursePolicy.SYNTHETIC_DASHBOARD_PATH) {
+                                        if ((holiday || unavailableHistory) && path in routes && path != PrivateCoursePolicy.SYNTHETIC_DASHBOARD_PATH) {
                                             requests.add(path)
                                         }
                                         val body = routes[path]
@@ -1895,6 +1934,7 @@ class PortalDashboardTest {
             DashboardModel.sharedRepository(app)
         }
         val repo = DashboardModel.sharedRepository(app)
+        broken?.writeText("{")
         var activity = launch()
         try {
             awaitLabel(app.expectedHomeGreeting())
@@ -1908,6 +1948,14 @@ class PortalDashboardTest {
             }
             awaitLabel(app.expectedHomeGreeting())
             assertNoLabel("Semester 3") // Home never displays Semester N banner
+            if (broken != null) {
+                val syncKey = dev.msritian.ui.lastPortalSyncKey(account.id)
+                eventually { runBlocking { (PortalSyncEnvironment.preferences(app).data.first()[syncKey] ?: 0L) > 0 } }
+                assertTrue(requests.contains("/history"))
+                assertTrue(runBlocking { repo.courses(profileId).first().isNotEmpty() })
+                assertEquals("{", broken.readText())
+                return
+            }
             val results = requireNotNull(dev.msritian.credits.CreditsGpaStore.getAccountState(app, profileId).examHistory)
             assertEquals(7.65, results.overall)
             val importedTimetable = runBlocking { repo.timetable(profileId).first() }
@@ -2057,6 +2105,7 @@ class PortalDashboardTest {
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
+            if (broken != null) dev.msritian.credits.CreditsGpaStore.clearForTests(app)
             createdTargets.forEach { it.onSessionClosed() }
             store.forget()
             DashboardModel.closeSharedDatabase()

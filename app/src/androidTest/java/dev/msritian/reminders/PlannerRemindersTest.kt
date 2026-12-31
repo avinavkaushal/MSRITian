@@ -25,6 +25,10 @@ import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.ui.DashboardModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -78,6 +82,9 @@ class PlannerRemindersTest {
             posted += entry
             active[notificationTag] = entry
         }
+
+        override fun matches(item: PlanItem, courseCode: String?, trigger: Long, tag: String) =
+            active[tag] == Posted(item, courseCode, trigger, tag)
 
         override fun cancelOutside(validTags: Set<String>) {
             val toRemove = active.keys.filter { it !in validTags }
@@ -309,6 +316,7 @@ class PlannerRemindersTest {
                 PlannerReminderIntents.ACTION_COMPLETE_REMINDER,
                 profileA4.id,
                 "a-timed",
+                actionToken = rescheduledA.toReminderToken()!!.encode(),
             )
             assertTrue(repo.plans(profileA4.id).first().single { it.id == "a-timed" }.completed)
             assertTrue(notifier.activeNotificationTags().isEmpty())
@@ -393,6 +401,224 @@ class PlannerRemindersTest {
             assertNull(finalPrefs[PlannerReminderPrefs.activeAccountId])
             assertNull(finalPrefs[PlannerReminderPrefs.armedReminders])
             assertNull(finalPrefs[PlannerReminderPrefs.deliveredReminders])
+        } finally {
+            resetAll()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun lockedAlarmStorageFailuresAndConcurrentRecoveryPreserveScopeAndDelivery() = runBlocking {
+        PortalSyncEnvironment.configureTestEnvironment(dbName, fixedClock(2026, 12, 15, 8, 0)) {
+            error("No network expected")
+        }
+        resetAll()
+        val manager = PlannerReminderManager
+        val alarm = SpyAlarmPort()
+        val notifier = SpyNotifierPort()
+        manager.alarmPortOverride = alarm
+        manager.notifierPortOverride = notifier
+        manager.statusOverride = SystemNotificationStatus(true, true, true)
+        val account = "0123456789abcdef0123456789abcdef"
+        val profile = Profile("portal-$account-4", "Example", 4)
+        val store = PortalSyncEnvironment.preferences(app)
+        val repo = DashboardModel.sharedRepository(app)
+        fun retry() = PendingIntent.getBroadcast(app, 0,
+            Intent(app, PlannerReminderReceiver::class.java).setAction(RETRY_REMINDERS),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            manager.accountOverride = { account }
+            manager.lockedOverride = false
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(Course(
+                courseKey(profile.id, "CS301"), profile.id, "CS301", "OS", CourseType.THEORY)))),
+                fixedClock(2026, 12, 15, 8, 0).millis())
+            store.edit {
+                it[PlannerReminderPrefs.activeAccountId] = account
+                it[PlannerReminderPrefs.activeProfile] = profile.id
+                it[PlannerReminderPrefs.enabledForAccount(account)] = true
+            }
+            val plans = (9..11).map { PlanItem(profile.id, "task-$it", PlanKind.EXAM, "Example", "2026-12-15", it * 60) }
+            plans.forEach { repo.savePlan(profile.id, it) }
+            manager.reconcile(app)
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 9, 1))
+            manager.reconcile(app)
+            val before = store.data.first()
+            assertEquals(2, before[PlannerReminderPrefs.armedReminders]?.size)
+            assertEquals(1, before[PlannerReminderPrefs.deliveredReminders]?.size)
+            assertEquals(1, notifier.posted.size)
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 10, 1))
+            alarm.activeScheduledMillis = null
+            manager.lockedOverride = true
+            manager.handleBroadcast(app, PlannerReminderIntents.ACTION_FIRE_REMINDER, null, null)
+            manager.handleBroadcast(app, PlannerReminderIntents.ACTION_COMPLETE_REMINDER, profile.id, plans.first().id,
+                actionToken = plans.first().toReminderToken()!!.encode())
+            assertFalse(repo.plans(profile.id).first().any { it.completed })
+            assertNotNull(retry())
+            val next = fixedClock(2026, 12, 15, 11, 0).millis()
+            assertEquals(next, alarm.activeScheduledMillis)
+            manager.lockedOverride = false
+            manager.accountOverride = { throw java.security.InvalidKeyException() }
+            repeat(2) { manager.handleBroadcast(app, RETRY_REMINDERS, null, null, it + 1) }
+            manager.accountOverride = { account }
+            manager.storeOverride = object : DataStore<Preferences> by store {
+                override val data = kotlinx.coroutines.flow.flow<Preferences> { throw java.io.IOException() }
+            }
+            manager.reconcile(app)
+            manager.storeOverride = null
+            manager.plansOverride = { throw android.database.sqlite.SQLiteException() }
+            manager.reconcile(app)
+            manager.plansOverride = null
+            assertEquals(before, store.data.first())
+            assertEquals(next, alarm.activeScheduledMillis)
+            assertEquals(1, notifier.posted.size)
+            assertEquals(1, notifier.active.size)
+            val failedWrites = object : DataStore<Preferences> by store {
+                override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences =
+                    throw java.io.IOException()
+            }
+            manager.storeOverride = failedWrites
+            manager.handleBroadcast(app, UNLOCK_REMINDERS, null, null)
+            assertEquals(before, store.data.first())
+            assertEquals(2, notifier.posted.size)
+            manager.storeOverride = null
+            coroutineScope {
+                for (action in listOf(RETRY_REMINDERS, UNLOCK_REMINDERS, Intent.ACTION_MY_PACKAGE_REPLACED,
+                    Intent.ACTION_TIME_CHANGED, PlannerReminderIntents.ACTION_FIRE_REMINDER, "")) {
+                    launch { manager.handleBroadcast(app, action, null, null) }
+                }
+            }
+            assertNull(retry())
+            assertEquals(2, notifier.posted.size)
+            assertEquals(2, store.data.first()[PlannerReminderPrefs.deliveredReminders]?.size)
+            assertEquals(next, alarm.activeScheduledMillis)
+            manager.accountOverride = { "fedcba9876543210fedcba9876543210" }
+            manager.storeOverride = failedWrites
+            manager.reconcile(app)
+            assertNull(alarm.activeScheduledMillis)
+            assertTrue(notifier.active.isEmpty())
+            assertNotNull(retry())
+            manager.storeOverride = null
+            manager.accountOverride = { account }
+            manager.lockedOverride = true
+            manager.reconcile(app)
+            assertNotNull(retry())
+            manager.setEnabled(app, account, false)
+            assertNull(retry())
+            assertNull(alarm.activeScheduledMillis)
+            assertTrue(notifier.active.isEmpty())
+            assertEquals(false, store.data.first()[PlannerReminderPrefs.enabledForAccount(account)])
+            manager.lockedOverride = false
+            manager.setEnabled(app, account, true)
+            manager.reconcile(app)
+            assertEquals(next, alarm.activeScheduledMillis)
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 11, 1))
+            manager.lockedOverride = true
+            manager.reconcile(app)
+            assertNotNull(retry())
+            manager.onSignedOut(app)
+            assertNull(retry())
+            assertNull(alarm.activeScheduledMillis)
+            assertTrue(notifier.active.isEmpty())
+            manager.handleBroadcast(app, RETRY_REMINDERS, null, null)
+            assertNull(retry())
+            manager.lockedOverride = false
+            manager.handleBroadcast(app, RETRY_REMINDERS, null, null)
+            assertTrue(notifier.active.isEmpty())
+            assertNull(store.data.first()[PlannerReminderPrefs.armedReminders])
+        } finally {
+            resetAll()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun adaptiveRecoverySkipsFutureOnlyAndExpiredAndCancelsOnPermanentInvalidation() = runBlocking {
+        PortalSyncEnvironment.configureTestEnvironment(dbName, fixedClock(2026, 12, 15, 8, 0)) {
+            error("No network expected")
+        }
+        resetAll()
+        val manager = PlannerReminderManager
+        val alarm = SpyAlarmPort()
+        val notifier = SpyNotifierPort()
+        manager.alarmPortOverride = alarm
+        manager.notifierPortOverride = notifier
+        manager.statusOverride = SystemNotificationStatus(true, true, true)
+        val account = "0123456789abcdef0123456789abcdef"
+        val profile = Profile("portal-$account-4", "Example", 4)
+        val store = PortalSyncEnvironment.preferences(app)
+        val repo = DashboardModel.sharedRepository(app)
+        fun retry() = PendingIntent.getBroadcast(app, 0,
+            Intent(app, PlannerReminderReceiver::class.java).setAction(RETRY_REMINDERS),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE)
+        try {
+            manager.accountOverride = { account }
+            manager.lockedOverride = false
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(Course(
+                courseKey(profile.id, "CS301"), profile.id, "CS301", "OS", CourseType.THEORY)))),
+                fixedClock(2026, 12, 15, 8, 0).millis())
+            store.edit {
+                it[PlannerReminderPrefs.activeAccountId] = account
+                it[PlannerReminderPrefs.activeProfile] = profile.id
+                it[PlannerReminderPrefs.enabledForAccount(account)] = true
+            }
+            val future = PlanItem(profile.id, "fut-only", PlanKind.EXAM, "Future", "2026-12-15", 600)
+            repo.savePlan(profile.id, future)
+            manager.reconcile(app)
+            assertEquals(fixedClock(2026, 12, 15, 10, 0).millis(), alarm.activeScheduledMillis)
+
+            // Locked with ONLY a future armed reminder (no overdue, no delivered, no active) -> no wasted retry alarm.
+            manager.lockedOverride = true
+            manager.reconcile(app)
+            assertNull("Future-only locked state must not schedule retry polling", retry())
+            assertEquals(fixedClock(2026, 12, 15, 10, 0).millis(), alarm.activeScheduledMillis)
+
+            // Advance 1 minute past trigger while locked -> overdue exists -> retry scheduled & attempt advances.
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 10, 1))
+            manager.reconcile(app)
+            assertNotNull("Overdue locked reminder must schedule bounded retry", retry())
+            val afterFirstAttempt = PlannerRecovery.savedAttempt(app)
+            assertEquals(1, afterFirstAttempt)
+
+            // Non-RETRY broadcast carrying attempt=0 and scheduleIfAbsent must NOT reset backoff.
+            PlannerRecovery.scheduleIfAbsent(app, 0)
+            assertEquals(afterFirstAttempt, PlannerRecovery.savedAttempt(app))
+            manager.handleBroadcast(app, Intent.ACTION_DATE_CHANGED, null, null, attempt = 0)
+            assertEquals("An unrelated broadcast must preserve the earlier alarm and budget",
+                afterFirstAttempt, PlannerRecovery.savedAttempt(app))
+            assertEquals(0, PlannerRecovery.completedAttempts(app))
+            PlannerRecovery.scheduleIfAbsent(app, afterFirstAttempt, consumed = true)
+            assertEquals(1, PlannerRecovery.completedAttempts(app))
+            assertEquals(afterFirstAttempt, PlannerRecovery.savedAttempt(app))
+            manager.handleBroadcast(app, RETRY_REMINDERS, null, null, attempt = afterFirstAttempt)
+            assertEquals(afterFirstAttempt + 1, PlannerRecovery.savedAttempt(app))
+
+            // Full rollback suspends the unconsumed step. Restoring time must reuse it.
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 9, 0))
+            manager.reconcile(app)
+            assertEquals(afterFirstAttempt, PlannerRecovery.completedAttempts(app))
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 10, 1))
+            manager.reconcile(app)
+            assertEquals(afterFirstAttempt + 1, PlannerRecovery.savedAttempt(app))
+
+            // Advance past 24h cutoff with no future items -> expired -> retry cancelled cleanly.
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 16, 10, 5))
+            manager.reconcile(app)
+            assertNull("Expired-only locked reminder must stop retrying", retry())
+
+            // Dismissed historical deliveredReminders (empty active notifications, no overdue) must not poll.
+            PortalSyncEnvironment.setTestClock(fixedClock(2026, 12, 15, 10, 1))
+            notifier.active.clear()
+            store.edit {
+                it[PlannerReminderPrefs.deliveredReminders] = setOf(future.toReminderToken()!!.encode())
+                it.remove(PlannerReminderPrefs.armedReminders)
+            }
+            manager.reconcile(app)
+            assertNull("Dismissed historical reminders must not trigger locked retries", retry())
+
+            // Permanent AEADBadTagException cancels recovery immediately and resets backoff.
+            manager.lockedOverride = false
+            manager.accountOverride = { throw javax.crypto.AEADBadTagException("invalid") }
+            manager.reconcile(app)
+            assertNull("Permanent credential failure must cancel recovery", retry())
+            assertEquals(0, PlannerRecovery.savedAttempt(app))
         } finally {
             resetAll()
             PortalSyncEnvironment.clearTestEnvironment()

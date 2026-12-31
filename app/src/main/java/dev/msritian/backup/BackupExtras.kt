@@ -42,7 +42,7 @@ internal fun decodeCredits(raw: String, semesters: List<SemesterBackupData>): Ac
     require(raw.length <= 1_000_000)
     BackupJsonCodec.parse(raw) // Enforce depth and collection limits before the local codec.
     val decoded = CreditsGpaJsonCodec.decode(raw)
-    // The local codec tolerates damaged rows. A backup must round-trip without dropping any.
+    // Portable records must also use the canonical backup encoding.
     require(decoded.keys == setOf("student") && CreditsGpaJsonCodec.encode(decoded) == raw)
     val state = decoded.getValue("student")
     require(state.priorSemesters.distinctBy { it.id }.size == state.priorSemesters.size)

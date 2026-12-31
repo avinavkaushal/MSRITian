@@ -27,6 +27,169 @@ class Phase11CreditsGpaTest {
     private val profileA4 = "portal-$accountA-4"
     private val profileB4 = "portal-$accountB-4"
 
+    @Test
+    fun failedReadCannotEraseAnotherAccount() {
+        val file = File(tempFolder.root, "protected.json")
+        CreditsGpaFileStore.forDirectoryFile(file).saveTarget(profileB4, "CS101", 0.0, "A")
+        val original = file.readBytes()
+        var unavailable = true
+        val store = CreditsGpaFileStore(
+            readBytes = { if (unavailable) throw java.io.IOException() else file.takeIf { it.exists() }?.readBytes() },
+            writeBytes = { file.writeBytes(it) },
+            deleteStorage = { error("Unexpected deletion") },
+        )
+        val attempt = runCatching { store.saveTarget(profileA3, "CS101", 25.0, null) }
+        assertTrue(original.contentEquals(file.readBytes()))
+        assertTrue(attempt.exceptionOrNull() is java.io.IOException)
+        unavailable = false
+        check(file.delete())
+        assertEquals(CreditsStatus.UNAVAILABLE, store.reload())
+        assertTrue(runCatching { store.saveTarget(profileA4, "CS101", 0.0, null) }.isFailure)
+        assertFalse(file.exists())
+        file.writeBytes(original)
+        store.reload()
+        store.saveTarget(profileA3, "CS101", 25.0, null)
+        assertEquals("A", store.getAccountState("acct-$accountB").semesterInputs[profileB4]?.get("CS101")?.manualGrade)
+    }
+
+    @Test
+    fun missingEmptyLegacyAndHistoryRecovery() {
+        val file = File(tempFolder.root, "legacy.json")
+        val store = CreditsGpaFileStore.forDirectoryFile(file)
+        assertEquals(CreditsStatus.MISSING, store.reload())
+        store.resetSemesterScenario(profileA3)
+        assertEquals(CreditsStatus.EMPTY, store.reload())
+        store.saveCourseScenario(profileA3, "CS101", 3.0, 0.0)
+        store.saveExamHistory(profileA3, dev.msritian.portal.ExamHistory(null,
+            listOf(dev.msritian.portal.ExamPeriod("Odd Feb 2024", 0.0, null)), 123L))
+        val original = store.getAccountState("acct-$accountA")
+        file.writeText(file.readText().replace(",\"seeTarget\":null", "")
+            .replace(",\"earnedCredits\":null", "").replace(",\"hasOutOfScaleInputs\":false", ""))
+        assertEquals(CreditsStatus.READY, store.reload())
+        assertEquals(original, store.getAccountState("acct-$accountA"))
+        store.saveTarget(profileA3, "CS101", 0.0, "A")
+        store.savePublishedSemester(PublishedSemesterAcademicMeta(profileA4, 4, sgpa = 0.0))
+        val before = store.getAccountState("acct-$accountA")
+        val correction = requireNotNull(before.examHistory).copy(overall = 0.0, readAt = 124L)
+        store.saveExamHistory(profileA4, correction)
+        val reopened = CreditsGpaFileStore.forDirectoryFile(file)
+        assertEquals(before.copy(examHistory = correction), reopened.getAccountState("acct-$accountA"))
+    }
+
+    @Test
+    fun invalidSnapshotsBlockEveryRewriteAndExport() {
+        val file = File(tempFolder.root, "bad.json")
+        val store = CreditsGpaFileStore.forDirectoryFile(file)
+        val saved = store.saveTarget(profileB4, "CS101", 0.0, "A")
+        val valid = file.readText()
+        val invalid = listOf("", "  ", valid.dropLast(1), "{}", """{"version":1}""",
+            """{"version":1,"accounts":null}""", """{"version":1,"version":1,"accounts":{}}""",
+            valid.replace("\"accounts\":{", "\"accounts\":{\"other\":null,"),
+            valid.replace("\"semesterInputs\":{", "\"semesterInputs\":{\"$profileB4\":false,"),
+            valid.replace("\"semesterInputs\":{", "\"semesterInputs\":{\"portal-$accountB-3\":false,"),
+            valid.replace(profileB4, profileA3), valid.replace("\"CS101\":{", "\"CS101\":{\"extra\":0,"),
+            valid.replace("\"seeTarget\":0.0", "\"seeTarget\":-1.0"),
+            valid.replace("\"priorSemesters\":[]", "\"priorSemesters\":[{}]"),
+            valid.replace("\"scaleMax\"", "\"examHistory\":{},\"scaleMax\""),
+            valid.replace("\"version\":1", "\"version\":2"))
+        for (raw in invalid) {
+            assertNotEquals(valid, raw)
+            file.writeText(raw)
+            val expected = if (raw == invalid.last()) CreditsStatus.UNSUPPORTED else CreditsStatus.CORRUPT
+            assertEquals(expected, store.reload())
+            val actions = listOf<() -> Any>(
+                { store.export(saved.accountKey) }, { store.mergeBackup(profileB4, saved) },
+                { store.saveTarget(profileA3, "CS102", 20.0, null) },
+                { store.resetSemesterScenario(profileB4) },
+            )
+            for (action in actions) {
+                assertEquals(expected, (runCatching(action).exceptionOrNull() as CreditsFailure).status)
+                assertTrue(file.readBytes().contentEquals(raw.toByteArray()))
+            }
+        }
+        file.writeBytes(byteArrayOf(0xC3.toByte()))
+        assertEquals(CreditsStatus.CORRUPT, store.reload())
+        file.writeText(valid)
+        assertEquals(saved, store.export(saved.accountKey))
+    }
+
+    @Test
+    fun reloadAndWriteFailuresKeepLastSnapshotAndBlockBackup() = runBlocking {
+        var bytes: ByteArray? = null
+        var readFails = false
+        var writeFails = false
+        val store = CreditsGpaFileStore(
+            { if (readFails) throw java.io.IOException() else bytes },
+            { if (writeFails) throw java.io.IOException() else bytes = it },
+            { error("Unexpected deletion") },
+        )
+        val saved = store.saveCourseScenario(profileA4, "CS101", 3.0, 8.0)
+        val original = requireNotNull(bytes).copyOf()
+        readFails = true
+        repeat(5) {
+            assertEquals(CreditsStatus.UNAVAILABLE, store.reload())
+            assertEquals(saved, store.observe(saved.accountKey).first().account)
+            assertTrue(runCatching { store.export(saved.accountKey) }.exceptionOrNull() is CreditsFailure)
+            assertTrue(runCatching { store.mergeBackup(profileA4, saved) }.exceptionOrNull() is CreditsFailure)
+        }
+        readFails = false
+        bytes = null
+        assertEquals(CreditsStatus.UNAVAILABLE, store.reload())
+        bytes = original.copyOf()
+        writeFails = true
+        val history = dev.msritian.portal.ExamHistory(0.0, emptyList(), 200L)
+        assertFalse(dev.msritian.portal.saveHistoryAfterCommit { store.saveExamHistory(profileA4, history) })
+        assertEquals(CreditsView(saved, CreditsStatus.WRITE_FAILED), store.observe(saved.accountKey).first())
+        assertTrue(original.contentEquals(bytes))
+        writeFails = false
+        assertTrue(dev.msritian.portal.saveHistoryAfterCommit { store.saveExamHistory(profileA4, history) })
+        assertEquals(saved.copy(examHistory = history), store.export(saved.accountKey))
+        assertTrue(runCatching {
+            dev.msritian.portal.saveHistoryAfterCommit { throw kotlinx.coroutines.CancellationException() }
+        }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+    }
+
+    @Test
+    fun independentPickerEditsOnlyChangeTheirOwnField() {
+        val store = CreditsGpaFileStore.forDirectoryFile(File(tempFolder.root, "picker.json"))
+        store.saveCourseScenario(profileA4, "CS101", 3.0, 8.0)
+        store.saveTarget(profileA4, "CS101", 0.0, null, TargetEdit.SEE)
+        store.saveTarget(profileA4, "CS101", null, "A", TargetEdit.TOGGLE_GRADE)
+        store.saveTarget(profileA4, "CS101", null, "B", TargetEdit.TOGGLE_GRADE)
+        store.saveTarget(profileA4, "CS101", null, "A", TargetEdit.TOGGLE_GRADE)
+        val state = store.saveCourseScenario(profileA4, "CS101", null, null, preserveGrade = true)
+        assertEquals(CourseScenarioInput("CS101", null, 8.0, 0.0, "A"), state.semesterInputs[profileA4]?.get("CS101"))
+        store.saveTarget(profileA4, "CS101", null, null)
+        val gradeOnly = store.saveCourseScenario(profileA4, "CS101", null, null, preserveGrade = true)
+        assertEquals(8.0, gradeOnly.semesterInputs[profileA4]?.get("CS101")?.gradePoint)
+    }
+
+    @Test
+    fun simultaneousEditsAndReloadsMergeLatestFields() {
+        val file = File(tempFolder.root, "parallel.json")
+        val store = CreditsGpaFileStore.forDirectoryFile(file)
+        val stale = CreditsGpaFileStore.forDirectoryFile(file)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+        try {
+            (1..20).flatMap { n ->
+                val profile = listOf(profileA3, profileA4, profileB4)[n % 3]
+                listOf(pool.submit { store.saveCourseScenario(profile, "C$n", 3.0, 8.0) },
+                    pool.submit { stale.saveTarget(profile, "C$n", 0.0, "A") },
+                    pool.submit { store.reload() })
+            }.forEach { it.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+        stale.saveCourseScenario(profileA4, "C1", 4.0, null, preserveGrade = true)
+        val reopened = CreditsGpaFileStore.forDirectoryFile(file)
+        for (n in 1..20) {
+            val profile = listOf(profileA3, profileA4, profileB4)[n % 3]
+            val account = reopened.getAccountState(resolveCreditAccountKey(profile))
+            assertEquals(CourseScenarioInput("C$n", if (n == 1) 4.0 else 3.0, 8.0, 0.0, "A"),
+                account.semesterInputs[profile]?.get("C$n"))
+        }
+    }
+
     private fun courseSnapshot(
         profileId: String,
         code: String,
@@ -442,7 +605,7 @@ class Phase11CreditsGpaTest {
         store.saveCourseScenario("portal-4", "CS401", credits = 5.0, gradePoint = 7.0, knownCourseCodes = setOf("CS401"))
 
         // Verify Account A Flow and state isolation.
-        val stateA = store.observeAccountState(resolveCreditAccountKey(profileA4)).first()
+        val stateA = store.observe(resolveCreditAccountKey(profileA4)).first().account
         assertEquals(10.0, stateA.scaleMax, 0.0)
         assertEquals(1, stateA.priorSemesters.size)
         assertNull(stateA.semesterInputs[profileA3])
@@ -506,11 +669,12 @@ class Phase11CreditsGpaTest {
         assertEquals(1, afterReset.priorSemesters.size)
         assertEquals(7.0, afterReset.semesterSummaries[profileA4]?.publishedCredits!!, 0.0)
 
-        // Corrupt JSON falls back safely to empty state without crashing.
+        // A failed load must never look like a new account.
         val corruptFile = File(tempFolder.root, "corrupt.json")
         corruptFile.writeText("{not-valid-json")
         val corruptStore = CreditsGpaFileStore.forDirectoryFile(corruptFile)
-        assertTrue(corruptStore.getAccountState("acct-$accountA").semesterInputs.isEmpty())
+        assertEquals(CreditsStatus.CORRUPT, corruptStore.reload())
+        assertTrue(runCatching { corruptStore.getAccountState("acct-$accountA") }.exceptionOrNull() is CreditsFailure)
 
         // Unsupported schema version or malformed negative summary fields handled safely.
         val encoded = CreditsGpaJsonCodec.encode(mapOf(resolveCreditAccountKey(profileA4) to afterReset))
@@ -545,11 +709,6 @@ class Phase11CreditsGpaTest {
               }
             }
         """.trimIndent()
-        val sanitizedSummary = CreditsGpaJsonCodec.decode(tamperedJson)["acct-$accountA"]!!.semesterSummaries[profileA3]!!
-        assertNull(sanitizedSummary.publishedSgpa)
-        assertNull(sanitizedSummary.estimatedSgpa)
-        assertNull(sanitizedSummary.estimatedWeightedPoints)
-        assertEquals(20.0, sanitizedSummary.publishedCredits!!, 0.0)
-        assertEquals(0L, sanitizedSummary.updatedAt)
+        assertTrue(runCatching { CreditsGpaJsonCodec.decode(tamperedJson) }.isFailure)
     }
 }

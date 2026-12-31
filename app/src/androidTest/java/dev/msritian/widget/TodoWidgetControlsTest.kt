@@ -20,14 +20,19 @@ class TodoWidgetControlsTest {
             android.content.Intent(app, TimetableWidgetActionReceiver::class.java).setAction(RETRY_WIDGETS),
             android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_NO_CREATE)
         try {
-            WidgetRecovery.update(app, hidden = true, retry = false)
+            WidgetRecovery.update(app, hidden = true)
             assertTrue(pending() != null)
-            WidgetRecovery.update(app, hidden = false, retry = false)
+            WidgetRecovery.update(app, hidden = false)
             assertTrue(pending() == null)
-            WidgetRecovery.update(app, hidden = true, retry = true)
+            WidgetRecovery.update(app, hidden = true)
+            for (index in 1..3) {
+                WidgetRecovery.update(app, hidden = true, retryIndex = index)
+                assertTrue(pending() != null)
+            }
+            WidgetRecovery.update(app, hidden = true, retryIndex = 4)
             assertTrue(pending() == null)
         } finally {
-            WidgetRecovery.update(app, hidden = false, retry = false)
+            WidgetRecovery.update(app, hidden = false)
         }
     }
 

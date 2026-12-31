@@ -243,3 +243,107 @@ internal fun reconcilePlannerReminders(
         validNotificationTags = validNotificationTags,
     )
 }
+
+internal sealed interface ReminderAccount {
+    data class Available(val id: String) : ReminderAccount
+    data object Locked : ReminderAccount
+    data object Unavailable : ReminderAccount
+    data object MissingMetadata : ReminderAccount
+    data object SignedOut : ReminderAccount
+    data object Mismatch : ReminderAccount
+    data object Invalid : ReminderAccount
+}
+
+internal fun reminderAccount(expected: String?, locked: Boolean, read: () -> String?): ReminderAccount {
+    if (locked) return ReminderAccount.Locked
+    val actual = try {
+        read()
+    } catch (e: java.util.concurrent.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        return if (e is javax.crypto.AEADBadTagException ||
+            e is android.security.keystore.KeyPermanentlyInvalidatedException
+        ) ReminderAccount.Invalid else ReminderAccount.Unavailable
+    }
+    return when {
+        actual == null -> ReminderAccount.SignedOut
+        expected.isNullOrBlank() -> ReminderAccount.MissingMetadata
+        expected != actual -> ReminderAccount.Mismatch
+        else -> ReminderAccount.Available(actual)
+    }
+}
+
+// Only an authoritative result may reach the destructive policy.
+internal inline fun withReminderAccount(state: ReminderAccount, apply: (String?) -> Unit) {
+    when (state) {
+        is ReminderAccount.Available -> apply(state.id)
+        ReminderAccount.SignedOut, ReminderAccount.Mismatch -> apply(null)
+        else -> Unit
+    }
+}
+
+internal const val MAX_RECOVERY_ATTEMPTS: Int = 98
+private const val RECOVERY_CAP_MINUTES: Long = 15L
+private const val RECOVERY_EXPIRY_MARGIN_MS: Long = 60_000L
+
+// 1, 5, 5, then 95 x 15 min = 98 attempts (1,436 nominal minutes).
+internal fun recoveryDelayMillis(attempt: Int): Long? = when {
+    attempt < 0 || attempt >= MAX_RECOVERY_ATTEMPTS -> null
+    attempt == 0 -> 1L * 60_000L
+    attempt <= 2 -> 5L * 60_000L
+    else -> RECOVERY_CAP_MINUTES * 60_000L
+}
+
+/**
+ * Computes the next bounded non-waking recovery delay for [armed] tokens at [nowMillis].
+ *
+ * - Never exceeds [MAX_RECOVERY_ATTEMPTS] or the base backoff cadence.
+ * - When an overdue armed token remains within [MAX_REMINDER_DELIVERY_LAG_MS], clamps the delay
+ *   inside the remaining window of the earliest deadline that still allows a retry (1-minute margin before expiry).
+ * - Returns `null` when no eligible overdue token remains and [keepWithoutOverdue] is `false`.
+ */
+internal fun adaptiveRecoveryDelayMillis(
+    attempt: Int,
+    armed: Set<String>,
+    nowMillis: Long,
+    zoneId: ZoneId,
+    keepWithoutOverdue: Boolean,
+): Long? {
+    val base = recoveryDelayMillis(attempt) ?: return null
+    val remaining = armed.mapNotNull { raw ->
+        val token = ReminderToken.decode(raw) ?: return@mapNotNull null
+        val triggerAt = computeReminderTriggerMillis(LocalDate.parse(token.date), token.minute, zoneId)
+            ?: return@mapNotNull null
+        val lag = nowMillis - triggerAt
+        if (lag in 0L..MAX_REMINDER_DELIVERY_LAG_MS) MAX_REMINDER_DELIVERY_LAG_MS - lag else null
+    }
+    if (remaining.isNotEmpty()) {
+        val earliest = remaining.filter { it >= 2L * RECOVERY_EXPIRY_MARGIN_MS }.minOrNull() ?: return null
+        val clamped = earliest - RECOVERY_EXPIRY_MARGIN_MS
+        return minOf(base, clamped)
+    }
+    return if (keepWithoutOverdue) base else null
+}
+
+internal fun nextTrackedAlarm(tokens: Set<String>, now: Long, zone: ZoneId): Long? =
+    tokens.mapNotNull { raw ->
+        val token = ReminderToken.decode(raw) ?: return@mapNotNull null
+        computeReminderTriggerMillis(LocalDate.parse(token.date), token.minute, zone)?.takeIf { it > now }
+    }.minOrNull()
+
+// Only a newly due occurrence can renew the bounded budget. Duplicate callbacks cannot.
+internal fun newestDueSlot(armed: Set<String>, now: Long, zone: ZoneId): Long? =
+    armed.mapNotNull { raw ->
+        val token = ReminderToken.decode(raw) ?: return@mapNotNull null
+        val date = LocalDate.parse(token.date)
+        val trigger = computeReminderTriggerMillis(date, token.minute, zone) ?: return@mapNotNull null
+        // Eligibility follows the current zone. The local date/minute ordering does not.
+        if (now - trigger in 0L..MAX_REMINDER_DELIVERY_LAG_MS) date.toEpochDay() * 1440 + token.minute else null
+    }.maxOrNull()
+
+internal fun recoveryAttempt(saved: Int, received: Int, previousDue: Long?, newestDue: Long?): Int =
+    if (newestDue != null && (previousDue == null || newestDue > previousDue)) 0
+    else maxOf(saved, received)
+
+internal fun keepPendingRetry(existingAt: Long, now: Long, delay: Long): Boolean =
+    existingAt > 0L && existingAt - now <= delay

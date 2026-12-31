@@ -4,6 +4,15 @@ import dev.msritian.portal.ExamHistory
 import dev.msritian.portal.ExamPeriod
 
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flowOn
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
+import java.nio.file.attribute.BasicFileAttributes
 import android.content.Context
 import android.util.AtomicFile
 import dev.msritian.data.Course
@@ -44,20 +53,45 @@ internal object CreditsGpaJsonCodec {
     }
 
     fun decode(raw: String): Map<String, AccountCreditsState> {
-        if (raw.isBlank()) return emptyMap()
-        val root = JsonParser(raw).parseValue() as? Map<*, *>
-            ?: throw IllegalArgumentException("Credits store root must be an object.")
-        val version = (root["version"] as? Number)?.toInt()
-            ?: throw IllegalArgumentException("Missing credits store version.")
-        require(version == STORE_SCHEMA_VERSION) { "Unsupported credits store version: $version" }
-        val rawAccounts = root["accounts"] as? Map<*, *> ?: return emptyMap()
-        val result = LinkedHashMap<String, AccountCreditsState>(rawAccounts.size)
-        for ((keyObj, valObj) in rawAccounts) {
-            val accountKey = keyObj as? String ?: continue
-            val stateMap = valObj as? Map<*, *> ?: continue
-            result[accountKey] = decodeAccountState(accountKey, stateMap)
+        val root = JsonParser(raw).parseValue() as Map<*, *>
+        val version = requireNotNull(root["version"] as? Long)
+        if (version != STORE_SCHEMA_VERSION.toLong()) throw UnsupportedCreditsVersion()
+        val accounts = root["accounts"] as Map<*, *>
+        val result = accounts.entries.associate { (key, value) ->
+            require(key is String && key.isNotBlank())
+            val state = decodeAccountState(key, value as Map<*, *>)
+            require(state.priorSemesters.distinctBy { it.id }.size == state.priorSemesters.size)
+            key to state
+        }
+        // The domain decoder normalizes and filters. Reject the entire snapshot if that
+        // would change any field. Compare trees so whitespace and member order are immaterial.
+        val canonical = JsonParser(encode(result)).parseValue() as Map<*, *>
+        val expected = canonical["accounts"] as Map<*, *>
+        require(root.keys == canonical.keys)
+        for ((key, value) in accounts) {
+            require(withLegacyDefaults(value as Map<*, *>) == expected[key])
         }
         return result
+    }
+
+    // Earlier v1 writers omitted these three fields. Never fill a present invalid value.
+    private fun withLegacyDefaults(account: Map<*, *>): Map<*, *> {
+        fun Any?.default(name: String, fallback: Any?): Map<*, *> {
+            val fields = this as Map<*, *>
+            return if (name in fields) fields else fields + (name to fallback)
+        }
+        return account.mapValues { (name, value) ->
+            when (name) {
+                "semesterInputs" -> (value as Map<*, *>).mapValues { (_, courses) ->
+                    (courses as Map<*, *>).mapValues { it.value.default("seeTarget", null) }
+                }
+                "semesterSummaries" -> (value as Map<*, *>).mapValues { it.value.default("hasOutOfScaleInputs", false) }
+                "examHistory" -> (value as Map<*, *>).mapValues { (field, rows) ->
+                    if (field == "terms") (rows as List<*>).map { it.default("earnedCredits", null) } else rows
+                }
+                else -> value
+            }
+        }
     }
 
     private fun encodeAccountState(sb: StringBuilder, state: AccountCreditsState) {
@@ -406,6 +440,7 @@ internal object CreditsGpaJsonCodec {
 
     private class JsonParser(private val src: String) {
         private var pos = 0
+        private var depth = 0
 
         fun parseValue(): Any? {
             val value = readValue()
@@ -419,7 +454,8 @@ internal object CreditsGpaJsonCodec {
         private fun readValue(): Any? {
             skipWhitespace()
             if (pos >= src.length) throw IllegalArgumentException("Unexpected end of JSON input.")
-            return when (src[pos]) {
+            require(++depth <= 32)
+            val parsed = when (src[pos]) {
                 '{' -> readObject()
                 '[' -> readArray()
                 '"' -> readString()
@@ -428,6 +464,8 @@ internal object CreditsGpaJsonCodec {
                 '-', in '0'..'9' -> readNumber()
                 else -> throw IllegalArgumentException("Unexpected JSON token '${src[pos]}' at index $pos.")
             }
+            depth--
+            return parsed
         }
 
         private fun readObject(): Map<String, Any?> {
@@ -444,6 +482,7 @@ internal object CreditsGpaJsonCodec {
                 skipWhitespace()
                 expect(':')
                 val value = readValue()
+                require(key !in map)
                 map[key] = value
                 skipWhitespace()
                 if (peek('}')) {
@@ -479,7 +518,7 @@ internal object CreditsGpaJsonCodec {
             while (pos < src.length) {
                 val ch = src[pos++]
                 when (ch) {
-                    '"' -> return sb.toString()
+                    '"' -> return sb.toString().also { require(StandardCharsets.UTF_8.newEncoder().canEncode(it)) }
                     '\\' -> {
                         if (pos >= src.length) throw IllegalArgumentException("Unterminated escape sequence.")
                         when (val esc = src[pos++]) {
@@ -494,6 +533,7 @@ internal object CreditsGpaJsonCodec {
                             'u' -> {
                                 if (pos + 4 > src.length) throw IllegalArgumentException("Invalid unicode escape.")
                                 val hex = src.substring(pos, pos + 4)
+                                require(hex.all { it in "0123456789abcdefABCDEF" })
                                 val code = hex.toIntOrNull(16)
                                     ?: throw IllegalArgumentException("Invalid unicode hex: $hex")
                                 sb.append(code.toChar())
@@ -536,6 +576,8 @@ internal object CreditsGpaJsonCodec {
                 throw IllegalArgumentException("Invalid number at index $start.")
             }
             while (pos < src.length && src[pos] in '0'..'9') pos++
+            require(src[start] != '0' || pos == start + 1)
+            require(!src.startsWith("-0", start) || pos == start + 2)
             var isDouble = false
             if (pos < src.length && src[pos] == '.') {
                 isDouble = true
@@ -556,11 +598,11 @@ internal object CreditsGpaJsonCodec {
             }
             val token = src.substring(start, pos)
             return if (isDouble) {
-                token.toDoubleOrNull()?.takeIf { it.isFinite() }
-                    ?: throw IllegalArgumentException("Invalid floating value: $token")
+                val number = token.toDouble()
+                require(number.isFinite() && (number != 0.0 || token.toBigDecimal().signum() == 0))
+                number
             } else {
-                token.toLongOrNull() ?: token.toDoubleOrNull()?.takeIf { it.isFinite() }
-                    ?: throw IllegalArgumentException("Invalid integer value: $token")
+                requireNotNull(token.toLongOrNull())
             }
         }
 
@@ -579,6 +621,14 @@ internal object CreditsGpaJsonCodec {
     }
 }
 
+private class UnsupportedCreditsVersion : IllegalArgumentException()
+internal enum class TargetEdit { REPLACE, SEE, TOGGLE_GRADE }
+internal enum class CreditsStatus(val failed: Boolean = false) {
+    LOADING, MISSING, EMPTY, READY, UNAVAILABLE(true), CORRUPT(true), UNSUPPORTED(true), WRITE_FAILED(true)
+}
+internal data class CreditsView(val account: AccountCreditsState, val status: CreditsStatus)
+internal class CreditsFailure(val status: CreditsStatus) : IOException("GPA storage unavailable. Retry before editing.")
+
 /**
  * Thread-safe, account-and-semester-isolated Phase 11 store backed by atomic UTF-8 JSON persistence.
  */
@@ -588,36 +638,64 @@ internal class CreditsGpaFileStore(
     private val deleteStorage: () -> Unit,
     private val clockMillis: () -> Long = { System.currentTimeMillis() },
 ) {
-    private val lock = Any()
-    private val accountsFlow = MutableStateFlow(loadInitialState())
+    private data class Snapshot(
+        val accounts: Map<String, AccountCreditsState> = emptyMap(),
+        val status: CreditsStatus,
+    )
+    private val snapshots = MutableStateFlow(Snapshot(status = CreditsStatus.LOADING))
+    private var requireExisting = false
 
-    private fun loadInitialState(): Map<String, AccountCreditsState> = try {
-        val raw = readBytes()?.toString(StandardCharsets.UTF_8) ?: return emptyMap()
-        CreditsGpaJsonCodec.decode(raw)
-    } catch (_: Exception) {
-        emptyMap()
+    init { reload() }
+
+    private fun readValidated(): Snapshot {
+        val bytes = try {
+            readBytes()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (failure: CreditsFailure) {
+            requireExisting = true
+            throw failure
+        } catch (_: Exception) {
+            requireExisting = true
+            throw CreditsFailure(CreditsStatus.UNAVAILABLE)
+        }
+        if (bytes == null) {
+            if (requireExisting) throw CreditsFailure(CreditsStatus.UNAVAILABLE)
+            return Snapshot(status = CreditsStatus.MISSING)
+        }
+        requireExisting = true
+        val accounts = decodeLocal(bytes)
+        return Snapshot(accounts, if (accounts.isEmpty()) CreditsStatus.EMPTY else CreditsStatus.READY)
     }
 
-    fun observeAccountState(accountKey: String): Flow<AccountCreditsState> =
-        accountsFlow
-            .map { map -> map[accountKey] ?: AccountCreditsState(accountKey = accountKey) }
-            .distinctUntilChanged()
+    fun observe(accountKey: String): Flow<CreditsView> = snapshots.map { snapshot ->
+        CreditsView(snapshot.accounts[accountKey] ?: AccountCreditsState(accountKey), snapshot.status)
+    }.distinctUntilChanged()
 
     fun getAccountState(accountKey: String): AccountCreditsState = synchronized(lock) {
-        accountsFlow.value[accountKey] ?: AccountCreditsState(accountKey = accountKey)
+        val current = snapshots.value
+        if (current.status.failed) throw CreditsFailure(current.status)
+        current.accounts[accountKey] ?: AccountCreditsState(accountKey)
     }
 
-    fun reload() {
-        synchronized(lock) {
-            accountsFlow.value = loadInitialState()
+    fun reload(): CreditsStatus = synchronized(lock) {
+        snapshots.value = try {
+            readValidated()
+        } catch (failure: CreditsFailure) {
+            snapshots.value.copy(status = failure.status)
         }
+        snapshots.value.status
     }
 
-    fun clearAll() {
-        synchronized(lock) {
-            deleteStorage()
-            accountsFlow.value = emptyMap()
-        }
+    fun export(accountKey: String): AccountCreditsState = synchronized(lock) {
+        reload()
+        getAccountState(accountKey)
+    }
+
+    fun clearAll() = synchronized(lock) {
+        deleteStorage()
+        requireExisting = false
+        snapshots.value = Snapshot(status = CreditsStatus.MISSING)
     }
 
     fun saveCourseScenario(
@@ -626,6 +704,7 @@ internal class CreditsGpaFileStore(
         credits: Double?,
         gradePoint: Double?,
         knownCourseCodes: Set<String> = emptySet(),
+        preserveGrade: Boolean = false,
     ): AccountCreditsState {
         require(profileId.isNotBlank()) { "Invalid profile ID." }
         val normCode = normalizeCourseCode(courseCode)
@@ -645,13 +724,14 @@ internal class CreditsGpaFileStore(
             }
             val currentSemMap = current.semesterInputs[profileId].orEmpty().toMutableMap()
             val existing = currentSemMap[normCode]
-            if (cleanCredits == null && cleanGradePoint == null && existing?.seeTarget == null && existing?.manualGrade == null) {
+            val grade = if (preserveGrade) existing?.gradePoint else cleanGradePoint
+            if (cleanCredits == null && grade == null && existing?.seeTarget == null && existing?.manualGrade == null) {
                 currentSemMap.remove(normCode)
             } else {
                 currentSemMap[normCode] = CourseScenarioInput(
                     courseCode = normCode,
                     credits = cleanCredits,
-                    gradePoint = cleanGradePoint,
+                    gradePoint = grade,
                     seeTarget = existing?.seeTarget,
                     manualGrade = existing?.manualGrade,
                 )
@@ -683,13 +763,17 @@ internal class CreditsGpaFileStore(
         }
     }
 
-    fun saveTarget(profileId: String, code: String, see: Double?, manual: String?) =
+    fun saveTarget(profileId: String, code: String, see: Double?, manual: String?, edit: TargetEdit = TargetEdit.REPLACE) =
         mutateAccount(profileId) { state ->
             val key = normalizeCourseCode(code)
             require(key.isNotEmpty() && (see == null || see in 0.0..50.0))
             val inputs = state.semesterInputs[profileId].orEmpty()
             val old = inputs[key] ?: CourseScenarioInput(key)
-            val next = old.copy(seeTarget = see, manualGrade = manual)
+            val next = when (edit) {
+                TargetEdit.TOGGLE_GRADE -> old.copy(manualGrade = manual.takeUnless { it == old.manualGrade })
+                TargetEdit.SEE -> old.copy(seeTarget = see)
+                TargetEdit.REPLACE -> old.copy(seeTarget = see, manualGrade = manual)
+            }
             val updated = if (next == CourseScenarioInput(key)) inputs - key else inputs + (key to next)
             state.copy(semesterInputs = if (updated.isEmpty()) state.semesterInputs - profileId
                 else state.semesterInputs + (profileId to updated))
@@ -843,7 +927,13 @@ internal class CreditsGpaFileStore(
         transform: (AccountCreditsState) -> AccountCreditsState,
     ): AccountCreditsState = synchronized(lock) {
         val accountKey = resolveCreditAccountKey(profileId)
-        val currentMap = accountsFlow.value.toMutableMap()
+        // Read, transform and commit under the same lock, including after any failed load.
+        val currentMap = try {
+            readValidated().accounts.toMutableMap()
+        } catch (failure: CreditsFailure) {
+            snapshots.value = snapshots.value.copy(status = failure.status)
+            throw failure
+        }
         val existing = currentMap[accountKey] ?: AccountCreditsState(accountKey = accountKey)
         val updated = transform(existing)
         if (updated == AccountCreditsState(accountKey = accountKey)) {
@@ -851,9 +941,19 @@ internal class CreditsGpaFileStore(
         } else {
             currentMap[accountKey] = updated
         }
-        val encoded = CreditsGpaJsonCodec.encode(currentMap).toByteArray(StandardCharsets.UTF_8)
-        writeBytes(encoded)
-        accountsFlow.value = currentMap
+        try {
+            validateOwners(currentMap)
+            val json = CreditsGpaJsonCodec.encode(currentMap)
+            require(CreditsGpaJsonCodec.decode(json) == currentMap)
+            writeBytes(json.encodeToByteArray(throwOnInvalidSequence = true))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            snapshots.value = snapshots.value.copy(status = CreditsStatus.WRITE_FAILED)
+            throw CreditsFailure(CreditsStatus.WRITE_FAILED)
+        }
+        requireExisting = true
+        snapshots.value = Snapshot(currentMap, if (currentMap.isEmpty()) CreditsStatus.EMPTY else CreditsStatus.READY)
         updated
     }
 
@@ -920,21 +1020,88 @@ internal class CreditsGpaFileStore(
     }
 
     companion object {
+        // AtomicFile has no internal exclusion. Also serialize separately reopened
+        // handles in this single-process app. No suspension or callbacks to UI under lock.
+        private val lock = Any()
+
+        private fun decodeLocal(bytes: ByteArray) = try {
+            CreditsGpaJsonCodec.decode(bytes.decodeToString(throwOnInvalidSequence = true)).also(::validateOwners)
+        } catch (_: UnsupportedCreditsVersion) {
+            throw CreditsFailure(CreditsStatus.UNSUPPORTED)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            throw CreditsFailure(CreditsStatus.CORRUPT)
+        }
+
+        private fun validateOwners(accounts: Map<String, AccountCreditsState>) {
+            for ((key, state) in accounts) {
+                val isolated = key.startsWith("isolated-") && key.removePrefix("isolated-").isNotBlank()
+                require(key == state.accountKey && (isolated || key.matches(Regex("acct-[a-f0-9]{32}"))))
+                val ids = state.semesterInputs.keys + state.publishedCourses.keys +
+                    state.publishedSemesters.keys + state.semesterSummaries.keys
+                require(ids.all { it.isNotBlank() && resolveCreditAccountKey(it) == key })
+            }
+        }
+
         fun forDirectoryFile(file: File, clockMillis: () -> Long = { System.currentTimeMillis() }): CreditsGpaFileStore =
             CreditsGpaFileStore(
-                readBytes = { if (file.exists()) file.readBytes() else null },
+                readBytes = { if (file.present()) file.readBytes() else null },
                 writeBytes = { bytes ->
                     file.parentFile?.mkdirs()
                     val temp = File(file.parentFile, "${file.name}.tmp")
-                    temp.writeBytes(bytes)
-                    if (!temp.renameTo(file)) {
-                        file.writeBytes(bytes)
-                        temp.delete()
-                    }
+                    temp.outputStream().use { it.write(bytes); it.fd.sync() }
+                    Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE)
                 },
                 deleteStorage = { file.delete() },
                 clockMillis = clockMillis,
             )
+
+        fun atomic(file: File): CreditsGpaFileStore {
+            val atomic = AtomicFile(file)
+            val legacy = File(file.path + ".bak")
+            val pending = File(file.path + ".new")
+            return CreditsGpaFileStore(
+                readBytes = {
+                    // openRead restores legacy backups and discards incomplete replacements.
+                    // An orphan first write has no authoritative base. Keep it for recovery.
+                    val hasLegacy = legacy.present()
+                    val hasBase = file.present()
+                    val hasPending = pending.present()
+                    // Recovery may replace the base or discard .new before openRead returns.
+                    if (hasLegacy) decodeLocal(legacy.readBytes())
+                    else if (hasBase && hasPending) decodeLocal(file.readBytes())
+                    if (hasLegacy || hasBase) {
+                        atomic.openRead().use { it.readBytes() }.also {
+                            if (legacy.present() || pending.present()) throw IOException()
+                        }
+                    } else if (hasPending) throw IOException() else null
+                },
+                writeBytes = { bytes ->
+                    val stream = atomic.startWrite()
+                    try {
+                        stream.write(bytes)
+                        stream.fd.sync()
+                        atomic.finishWrite(stream)
+                    } catch (e: Exception) {
+                        atomic.failWrite(stream)
+                        throw e
+                    }
+                    // finishWrite can report rename failures only through platform logs.
+                    if (pending.present() || !file.readBytes().contentEquals(bytes)) throw IOException()
+                },
+                deleteStorage = { atomic.delete() },
+                clockMillis = { PortalSyncEnvironment.clock().millis() },
+            )
+        }
+
+        private fun File.present(): Boolean = try {
+            if (!Files.readAttributes(toPath(), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS).isRegularFile)
+                throw IOException()
+            true
+        } catch (_: NoSuchFileException) {
+            false
+        }
     }
 }
 
@@ -946,8 +1113,7 @@ internal object CreditsGpaStore {
     private val instancesLock = Any()
     private val instances = HashMap<String, CreditsGpaFileStore>()
 
-    private fun storeFor(context: Context): CreditsGpaFileStore {
-        val dbName = PortalSyncEnvironment.databaseName()
+    private fun storeFor(context: Context, dbName: String = PortalSyncEnvironment.databaseName()): CreditsGpaFileStore {
         val appContext = context.applicationContext
         val key = "${appContext.noBackupFilesDir.absolutePath}|$dbName"
         return synchronized(instancesLock) {
@@ -957,26 +1123,7 @@ internal object CreditsGpaStore {
                     .take(16)
                     .joinToString("") { "%02x".format(Locale.ROOT, it) }
                 val file = appContext.noBackupFilesDir.resolve("phase11-credits-v1-$hash.json")
-                val atomic = AtomicFile(file)
-                CreditsGpaFileStore(
-                    readBytes = {
-                        if (atomic.baseFile.exists()) atomic.readFully() else null
-                    },
-                    writeBytes = { bytes ->
-                        val stream = atomic.startWrite()
-                        try {
-                            stream.write(bytes)
-                            atomic.finishWrite(stream)
-                        } catch (e: Exception) {
-                            atomic.failWrite(stream)
-                            throw e
-                        }
-                    },
-                    deleteStorage = {
-                        atomic.delete()
-                    },
-                    clockMillis = { PortalSyncEnvironment.clock().millis() },
-                )
+                CreditsGpaFileStore.atomic(file)
             }
         }
     }
@@ -987,16 +1134,16 @@ internal object CreditsGpaStore {
     )
 
     suspend fun backupState(context: Context, profileId: String): AccountCreditsState =
-        kotlinx.coroutines.withContext(targetDispatcher) { getAccountState(context, profileId) }
+        kotlinx.coroutines.withContext(targetDispatcher) { storeFor(context).export(resolveCreditAccountKey(profileId)) }
 
     suspend fun mergeBackup(context: Context, profileId: String, state: AccountCreditsState) =
         kotlinx.coroutines.withContext(targetDispatcher) { storeFor(context).mergeBackup(profileId, state) }
 
-    fun saveTarget(context: Context, profileId: String, code: String, see: Double?, manual: String?) {
-        val store = storeFor(context)
+    fun saveTarget(context: Context, profileId: String, code: String, see: Double?, manual: String?, edit: TargetEdit = TargetEdit.REPLACE) {
+        val dbName = PortalSyncEnvironment.databaseName()
         targetWrites.launch {
             try {
-                store.saveTarget(profileId, code, see, manual)
+                storeFor(context, dbName).saveTarget(profileId, code, see, manual, edit)
             } catch (_: java.io.IOException) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     android.widget.Toast.makeText(context, "Couldn’t save target", android.widget.Toast.LENGTH_SHORT).show()
@@ -1005,11 +1152,26 @@ internal object CreditsGpaStore {
         }
     }
 
+    suspend fun setCredits(context: Context, profileId: String, code: String, credits: Double, codes: Set<String>) =
+        kotlinx.coroutines.withContext(targetDispatcher) {
+            storeFor(context).saveCourseScenario(profileId, code, credits, null, codes, preserveGrade = true)
+        }
+
     fun saveExamHistory(context: Context, profileId: String, history: ExamHistory) =
         storeFor(context).saveExamHistory(profileId, history)
 
-    fun observeAccountState(context: Context, profileId: String): Flow<AccountCreditsState> =
-        storeFor(context).observeAccountState(resolveCreditAccountKey(profileId))
+    fun observe(context: Context, profileId: String): Flow<CreditsView> = flow {
+        val store = storeFor(context)
+        if (store.reload() == CreditsStatus.UNAVAILABLE) {
+            kotlinx.coroutines.delay(300)
+            store.reload()
+        }
+        emitAll(store.observe(resolveCreditAccountKey(profileId)))
+    }.flowOn(targetDispatcher)
+
+    suspend fun retry(context: Context) = kotlinx.coroutines.withContext(targetDispatcher) {
+        storeFor(context).reload()
+    }
 
     fun getAccountState(context: Context, profileId: String): AccountCreditsState =
         storeFor(context).getAccountState(resolveCreditAccountKey(profileId))

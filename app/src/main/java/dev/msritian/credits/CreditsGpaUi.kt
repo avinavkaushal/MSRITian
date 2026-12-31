@@ -36,33 +36,51 @@ import androidx.compose.ui.text.font.FontWeight
 import dev.msritian.ui.HairlineDivider
 import dev.msritian.ui.MsritianTheme
 import dev.msritian.ui.TertiaryButton
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlin.math.round
 
 @Composable
-private fun rememberAccountCreditsState(profileId: String): AccountCreditsState {
+private fun rememberAccountCreditsState(profileId: String): AccountCreditsState? {
     if (LocalInspectionMode.current) {
         return AccountCreditsState(accountKey = resolveCreditAccountKey(profileId))
     }
     val context = LocalContext.current.applicationContext
     val dbName = PortalSyncEnvironment.databaseName()
-    val initial = remember(context, profileId, dbName) {
-        CreditsGpaStore.getAccountState(context, profileId)
+    val scope = rememberCoroutineScope()
+    val view = key(profileId, dbName) {
+        val flow = remember(context) { CreditsGpaStore.observe(context, profileId) }
+        flow.collectAsStateWithLifecycle(initialValue = null).value
     }
-    val flow = remember(context, profileId, dbName) {
-        CreditsGpaStore.observeAccountState(context, profileId)
+    if (view == null) {
+        Text("Loading GPA records…", color = MsritianTheme.colors.muted)
+        return null
     }
-    val state by flow.collectAsStateWithLifecycle(initialValue = initial)
-    return state
+    if (view.status.failed) {
+        GroupedCard {
+            Text(when (view.status) {
+                CreditsStatus.UNSUPPORTED -> "These GPA records need a newer app version."
+                CreditsStatus.CORRUPT -> "GPA records couldn’t be verified. The file has been kept."
+                CreditsStatus.WRITE_FAILED -> "GPA changes couldn’t be confirmed. Reload and check your entries."
+                else -> "GPA records are unavailable. Reload before editing."
+            })
+            var retrying by remember { mutableStateOf(false) }
+            TertiaryButton(enabled = !retrying, onClick = {
+                retrying = true
+                scope.launch {
+                    try { CreditsGpaStore.retry(context) } finally { retrying = false }
+                }
+            }) { Text("Retry loading GPA") }
+        }
+        return null
+    }
+    return view.account
 }
 
 @Composable
 internal fun ProfileGpa(profileId: String?) {
     val colors = MsritianTheme.colors
     if (profileId != null) {
-        val account = rememberAccountCreditsState(profileId)
+        val account = rememberAccountCreditsState(profileId) ?: return
         val history = account.examHistory?.terms.orEmpty()
         val semesters = account.publishedSemesters.values.sortedBy { it.semester }
         val overall = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa
@@ -126,7 +144,11 @@ internal fun ProfileGpa(profileId: String?) {
 internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
     val profileId = courses.firstOrNull()?.course?.profileId ?: return
     val preview = LocalTour.current
-    val account = if (preview == null) rememberAccountCreditsState(profileId) else AccountCreditsState("sample")
+    dev.msritian.ui.DetailPageHeader(
+        stringResource(R.string.academics_segment_marks), stringResource(R.string.phase11_card_title),
+        stringResource(R.string.gpa_back_marks), onBack,
+    )
+    val account = if (preview == null) rememberAccountCreditsState(profileId) ?: return else AccountCreditsState("sample")
     val colors = MsritianTheme.colors
     val type = MsritianTheme.typography
     val context = LocalContext.current.applicationContext
@@ -141,28 +163,23 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
         else -> null
     }
     val roster = rows.map { it.course.id }
-    val manual = remember(profileId, roster) {
-        rows.map { row -> mutableStateOf(AbsoluteGrade.entries.find { it.name == row.studentScenario?.manualGrade }) }
-    }
-    val scores = remember(profileId, roster) {
-        rows.map { mutableFloatStateOf(it.studentScenario?.seeTarget?.toFloat() ?: 35f) }
-    }
-    fun exam(i: Int) = preview?.let { 35.0 + round(it.motion.value * 16.0) / 2 } ?: scores[i].floatValue.toDouble()
+    val manual = rows.map { row -> AbsoluteGrade.entries.find { it.name == row.studentScenario?.manualGrade } }
+    // Only an active drag is speculative. After release render the committed flow,
+    // including when a failed write and a later successful edit are conflated.
+    val drafts = remember(profileId, roster) { rows.map { mutableStateOf<Float?>(null) } }
+    fun exam(i: Int) = preview?.let { 35.0 + round(it.motion.value * 16.0) / 2 }
+        ?: drafts[i].value?.toDouble() ?: rows[i].studentScenario?.seeTarget ?: 35.0
     val codes = remember(courses) { courses.map { it.course.code }.toSet() }
     val blocks = rows.map { it.course.predictionBlock(it.examEligibility) }
     val predictions = rows.mapIndexed { i, row ->
         val grade = when {
             blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), exam(i))
-            blocks[i]?.manual == true -> manual[i].value
+            blocks[i]?.manual == true -> manual[i]
             else -> null
         }
         ForecastCourse(if (preview == null) row.effectiveCredits else 4.0, grade)
     }
     val result = forecast(predictions, carried, previous)
-    dev.msritian.ui.DetailPageHeader(
-        stringResource(R.string.academics_segment_marks), stringResource(R.string.phase11_card_title),
-        stringResource(R.string.gpa_back_marks), onBack,
-    )
     Surface(shape = MsritianTheme.shapes.card, color = colors.accentContainer, contentColor = colors.onAccentContainer) {
         Row(Modifier.fillMaxWidth().padding(16.dp)) {
             Metric("Est. SGPA", result.sgpa, Modifier.weight(1f))
@@ -179,13 +196,14 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
     rows.forEachIndexed { i, row ->
         key(row.course.id) {
             val course = row.course
-            val dirty = remember { mutableStateOf(false) }
             fun save() {
-                if (preview != null || !dirty.value) return
-                dirty.value = false
-                CreditsGpaStore.saveTarget(context, profileId, course.code, scores[i].floatValue.toDouble(), manual[i].value?.name)
+                val score = drafts[i].value ?: return
+                drafts[i].value = null
+                if (preview == null) CreditsGpaStore.saveTarget(
+                    context, profileId, course.code, score.toDouble(), null, TargetEdit.SEE,
+                )
             }
-            DisposableEffect(roster) { onDispose { save() } }
+            DisposableEffect(profileId, roster) { onDispose { save() } }
             val see = exam(i)
             val cie = course.finalCie?.let(::formatCreditValue) ?: "—"
             val maximum = course.maxCie?.let(::formatCreditValue) ?: "—"
@@ -209,7 +227,7 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                         if (block.manual && row.effectiveCredits != 0.0) {
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 AbsoluteGrade.entries.forEach { option ->
-                                    val selected = manual[i].value == option
+                                    val selected = manual[i] == option
                                     FilterChip(
                                         colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                                             containerColor = MsritianTheme.colors.control,
@@ -217,9 +235,10 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                                         ),
                                         selected = selected,
                                         onClick = {
-                                            manual[i].value = if (selected) null else option
-                                            dirty.value = true
-                                            save()
+                                            if (preview == null) CreditsGpaStore.saveTarget(
+                                                context, profileId, course.code, null,
+                                                option.name, TargetEdit.TOGGLE_GRADE,
+                                            )
                                         },
                                         label = { Text(option.letter) },
                                     )
@@ -229,8 +248,7 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
                     } else ExamSlider(
                         requireNotNull(course.finalCie), see, preview != null || row.effectiveCredits != null, { save() },
                     ) { new ->
-                        scores[i].floatValue = new
-                        dirty.value = true
+                        drafts[i].value = new
                     }
                 }
             }
@@ -350,10 +368,7 @@ private fun CreditPicker(row: ResolvedCourseAcademicInfo, codes: Set<String>) {
                         saving = true
                         scope.launch {
                             try {
-                                withContext(Dispatchers.IO) {
-                                    CreditsGpaStore.saveCourseScenario(context, course.profileId, course.code,
-                                        credit.toDouble(), row.studentScenario?.gradePoint, codes)
-                                }
+                                CreditsGpaStore.setCredits(context, course.profileId, course.code, credit.toDouble(), codes)
                             } catch (_: java.io.IOException) {
                                 android.widget.Toast.makeText(context, "Couldn’t save credits", android.widget.Toast.LENGTH_SHORT).show()
                             } finally {

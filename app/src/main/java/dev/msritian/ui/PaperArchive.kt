@@ -3,6 +3,8 @@ package dev.msritian.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,8 +21,16 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.conflate
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -163,12 +173,7 @@ internal fun ColumnScope.PapersDestination(
         }
         selectedScope = next
     }
-    ResourceTopBar("Question papers", onBack, subtitle = context.label) {
-        IconButton(onClick = refresh, enabled = context.ready && !loading,
-            modifier = Modifier.semantics { contentDescription = "Refresh question papers" }) {
-            RefreshGlyph(MsritianTheme.colors.accentText, Modifier.size(22.dp), spinning = loading)
-        }
-    }
+    PaperHeader(context.label.replace(" · ", ", "), onBack, refresh, context.ready && !loading, loading)
     PullToRefreshBox(modifier = Modifier.weight(1f), isRefreshing = loading && papers != null, indicator = {}, onRefresh = { if (context.ready && !loading) refresh() }) {
         PaperList(results, context, dockClearance, scopes, selectedScope, selectScope, period,
             selectPeriod = { next ->
@@ -250,7 +255,79 @@ private val PaperScope.label get() = when (this) {
 }
 
 @Composable
-private fun PaperList(
+internal fun PaperHeader(subtitle: String, onBack: () -> Unit, refresh: () -> Unit, enabled: Boolean, loading: Boolean) {
+    val colors = MsritianTheme.colors
+    val type = MsritianTheme.typography
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 18.dp)) {
+        Row(Modifier.clickable(role = Role.Button, onClick = tactileClick(onBack))
+            .semantics { contentDescription = "Back" }, verticalAlignment = Alignment.CenterVertically) {
+            BackChevronGlyph(colors.accentText, Modifier.width(10.dp).height(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("Resources", style = type.action, fontSize = 16.sp, lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold, color = colors.accentText)
+        }
+        Spacer(Modifier.height(20.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Question papers", Modifier.weight(1f).semantics { heading() }, style = type.largeTitle,
+                fontSize = 30.sp, letterSpacing = 0.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Box(Modifier.size(44.dp).clip(RoundedCornerShape(50))
+                .clickable(enabled = enabled, role = Role.Button, onClick = refresh)
+                .semantics { contentDescription = "Refresh question papers" }, contentAlignment = Alignment.Center) {
+                RefreshGlyph(colors.accentText, Modifier.size(18.dp).rotate(-70f), spinning = loading)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(subtitle, style = type.bodySecondary, fontSize = 14.sp, lineHeight = 20.sp, color = paperSecondaryInk(colors))
+    }
+}
+
+@Composable
+private fun PaperTabs(scopes: List<PaperScope>, selected: PaperScope, select: (PaperScope) -> Unit) {
+    val colors = MsritianTheme.colors
+    val feedback = rememberActionHaptics()
+    val index by animateFloatAsState(scopes.indexOf(selected).toFloat(), tween(SegmentedSelectionMillis),
+        label = "Paper scope")
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("paper_scope")
+        .background(colors.track, RoundedCornerShape(14.dp)).padding(3.dp)) {
+        val width = maxWidth / scopes.size
+        Box(Modifier.matchParentSize().offset(x = width * index).wrapContentWidth(Alignment.Start)
+            .width(width).background(colors.selectedTab, RoundedCornerShape(11.dp)))
+        Row(Modifier.fillMaxWidth().selectableGroup()) {
+            scopes.forEach { scope ->
+                val active = selected == scope
+                Box(Modifier.weight(1f).heightIn(min = 38.dp).clip(RoundedCornerShape(11.dp))
+                    .selectable(active, role = Role.Tab) {
+                        if (!active) feedback.trigger(ActionHapticKind.SELECTION)
+                        select(scope)
+                    }, contentAlignment = Alignment.Center) {
+                    Text(scope.label, style = MsritianTheme.typography.action, fontSize = 14.sp,
+                        lineHeight = 18.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                        color = if (active) colors.textPrimary else paperSecondaryInk(colors, colors.track))
+                }
+            }
+        }
+    }
+}
+
+internal fun paperChipInk(colors: MsritianColors) = paperInk(colors, colors.accentText,
+    colors.accent.copy(alpha = .22f).compositeOver(colors.background))
+
+internal fun paperSecondaryInk(colors: MsritianColors, surface: Color = colors.background) =
+    paperInk(colors, colors.textSecondary, surface)
+
+private fun paperInk(colors: MsritianColors, preferred: Color, fill: Color): Color {
+    val base = fill.luminance() + .05f
+    // Darken light-mode inks or lift dark-mode inks only as far as the tinted surface needs.
+    for (step in 0..20) {
+        val ink = lerp(preferred, colors.textPrimary, step / 20f)
+        val light = ink.luminance() + .05f
+        if (maxOf(light, base) >= 4.5f * minOf(light, base)) return ink
+    }
+    return colors.textPrimary
+}
+
+@Composable
+internal fun PaperList(
     results: ArchiveResults?,
     context: ResourceContext,
     dockClearance: Dp,
@@ -276,7 +353,7 @@ private fun PaperList(
 ) {
     val studyYear = context.year ?: 1
     val semester = period.semester(studyYear)
-    var prepared by remember(context, results == null, selectedScope, period) { mutableStateOf<PaperGroups?>(null) }
+    var prepared by remember(context, results, selectedScope, period) { mutableStateOf<PaperGroups?>(null) }
     LaunchedEffect(results, selectedScope, period) {
         if (results != null) prepared = withContext(Dispatchers.Default) {
             PaperGroups(results.visible(selectedScope, semester))
@@ -301,7 +378,7 @@ private fun PaperList(
     val source = prepared
     val years = source?.years.orEmpty()
     val types = source?.types.orEmpty()
-    var filtered by remember(context, selectedScope, period, source == null, query, year, type) {
+    var filtered by remember(context, selectedScope, period, source, query, year, type) {
         mutableStateOf<List<ArchiveSubject>?>(null, referentialEqualityPolicy())
     }
     val unfiltered = query.isBlank() && year == null && type == null
@@ -322,48 +399,74 @@ private fun PaperList(
     val skeleton = paperSkeletonVisible(loading, preparing, groups.isEmpty(), listMessage)
     val reveal = animateFloatAsState(if (skeleton) 0f else 1f, tween(200), label = "Paper results")
     val colors = MsritianTheme.colors
+    val emptyMotion = remember { PlannerEmptyMotion() }
+    val empty = results != null && groups.isEmpty() && listMessage == null && !loading && !preparing
     Column(Modifier.fillMaxSize()) {
-        val compact = LocalDensity.current.fontScale >= 1.25f || LocalConfiguration.current.screenWidthDp < 360
-        if (compact) Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp).testTag("paper_scope")) {
-            PaperFilter("scope", selectedScope.label, scopes, selectedScope, { it.label }, selectScope)
-        } else SegmentedControl(scopes, selectedScope, selectScope, { it.label },
-            Modifier.padding(horizontal = 20.dp, vertical = 4.dp).testTag("paper_scope"), fitLabels = true)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = resourceListPadding(dockClearance)) {
-            item {
-                if (compact) {
-                    Row(Modifier.fillMaxWidth()) {
-                        PaperFilter("semester", label(period), periods, period, ::label, selectPeriod)
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 16.dp)) {
+            PaperTabs(scopes, selectedScope, selectScope)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PaperFilter("semester", semester?.let { "Sem $it" } ?: label(period), periods,
+                    period, ::label, selectPeriod)
+                PaperFilter("type", type?.label ?: "Exam type", listOf(null) + types, type,
+                    { it?.label ?: "All exam types" }) { type = it }
+                PaperFilter("year", year?.toString() ?: "Year", listOf(null) + years, year,
+                    { it?.toString() ?: "All years" }) { year = it }
+            }
+        }
+        if (empty) {
+            // Scaffold measures the search dock including its IME inset.
+            Column(Modifier.weight(1f).fillMaxWidth().padding(bottom = dockClearance)
+                .padding(horizontal = 20.dp)) {
+                feedback()
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val available = maxHeight
+                    val filteredByChip = period != PaperPeriod.YEAR || type != null || year != null
+                    val actionsHeight = if (filteredByChip) 96.dp else 48.dp
+                    Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = available),
+                        contentAlignment = Alignment.Center) {
+                        EmptyStateGroup(
+                            resource = R.drawable.empty_papers,
+                            title = "No matching papers",
+                            subtitle = "Try a different search or change the filters.",
+                            motionKey = "papers",
+                            bottomClearance = dockClearance,
+                            motion = emptyMotion,
+                            testTag = "papers_empty",
+                            artTestTag = "papers_empty_art",
+                            centeredSpace = available - actionsHeight,
+                            artAspectRatio = 200f / 160f,
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                TextButton(colors = accentButtonColors(), onClick = onArchiveWebsite) {
+                                    Text("Library website ↗")
+                                }
+                                if (filteredByChip) TextButton(colors = accentButtonColors(), onClick = {
+                                    year = null
+                                    type = null
+                                    selectPeriod(PaperPeriod.YEAR)
+                                }) { Text("Clear filters") }
+                            }
+                        }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!compact) PaperFilter("semester", semester?.let { "Sem $it" } ?: label(period), periods,
-                        period, ::label, selectPeriod)
-                    PaperFilter("type", type?.label ?: "Exam type", listOf(null) + types, type,
-                        { it?.label ?: "All exam types" }) { type = it }
-                    PaperFilter("year", year?.toString() ?: "Year", listOf(null) + years, year,
-                        { it?.toString() ?: "All years" }) { year = it }
-                }
             }
+            return@Column
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(top = 16.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = dockClearance + 24.dp)) {
             listMessage?.let { item { ResourceStatus(it, retry) } }
             if (!loading && selectedScope == PaperScope.BRANCH && query.isBlank() && semester in results?.archiveFallback.orEmpty()) {
                 item { ResourceStatus("No confirmed subject matches. Showing the semester archive.") }
             }
             item { feedback() }
-            if (skeleton) item(key = "paper_loading") { PaperSkeleton() }
-            if (groups.isEmpty() && listMessage == null && !loading && !preparing) item {
-                val next = when (selectedScope) {
-                    PaperScope.BRANCH -> PaperScope.ALL
-                    PaperScope.ALL -> null
-                }
-                ResourceStatus("No matching papers")
-                if (next != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { selectScope(next) }) { Text(next.label) }
-            }
+            if (skeleton) item(key = "paper_loading") { PaperSkeleton(query.isNotBlank()) }
             itemsIndexed(visible, key = { _, group -> group.key }) { index, group ->
                 val subject = group.title
                 val entries = group.papers
                 var expanded by rememberSaveable(selectedScope, query, period, year, type) {
-                    mutableStateOf(query.isNotBlank() || groups.firstOrNull()?.key == group.key)
+                    mutableStateOf(query.isNotBlank())
                 }
                 val codes = remember(entries, enrolled, period, context, curriculum) {
                     entries.groupCourseCode(context, period, enrolled, curriculum)
@@ -417,24 +520,23 @@ private fun <T> RowScope.PaperFilter(
     val colors = MsritianTheme.colors
     var open by remember { mutableStateOf(false) }
     val active = selected != null && selected != PaperPeriod.YEAR
-    val ink = if (active) colors.accentText else colors.textSecondary
-    Box(Modifier.weight(1f, fill = false), contentAlignment = Alignment.CenterStart) {
-        val shape = RoundedCornerShape(50)
-        Row(Modifier.heightIn(min = 48.dp).clip(shape)
+    val ink = if (active) paperChipInk(colors) else paperSecondaryInk(colors)
+    Box(Modifier.weight(1f)) {
+        val shape = RoundedCornerShape(12.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(shape)
+            .then(if (active) Modifier.background(colors.accent.copy(alpha = .22f))
+                else Modifier.border(1.dp, colors.divider, shape))
             .clickable(role = Role.Button, onClick = tactileClick { open = true })
             .testTag("paper_filter_$id")
             .semantics { stateDescription = if (active) "Filtered" else "All" }
-            .padding(vertical = 5.dp)
-            .clip(shape)
-            .then(if (active) Modifier.background(colors.accentContainer) else Modifier)
-            .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.Start),
+            .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, Modifier.weight(1f, fill = false), style = MsritianTheme.typography.captionMedium,
+                fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center,
                 color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(11.dp).rotate(90f),
-                ink)
+            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(14.dp).rotate(90f), ink)
         }
         val menuColor = if (colors.isDark) lerp(colors.surfaceElevated, GlassWhite, .09f)
         else lerp(colors.surfaceElevated, colors.background, .42f)
@@ -450,7 +552,7 @@ internal fun paperSkeletonVisible(loading: Boolean, preparing: Boolean, empty: B
     (loading || preparing) && empty && message == null
 
 @Composable
-private fun PaperSkeleton() {
+private fun PaperSkeleton(searching: Boolean) {
     val sweep = rememberSkeletonSweep()
     val palette = homeSkeletonPalette(MsritianTheme.colors.isDark)
     @Composable fun line(modifier: Modifier) =
@@ -458,7 +560,6 @@ private fun PaperSkeleton() {
 
     Column(Modifier.fillMaxWidth().testTag("paper_loading_skeleton")
         .clearAndSetSemantics { contentDescription = "Loading question papers" }) {
-        // Match the expanded first subject and the collapsed subjects below it.
         listOf(.68f, .52f, .76f, .61f, .48f).forEachIndexed { index, width ->
             ResourceGroupItem(index, 4) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -468,7 +569,7 @@ private fun PaperSkeleton() {
                     }
                     line(Modifier.size(14.dp))
                 }
-                if (index == 0) for (fraction in listOf(.58f, .72f, .46f)) {
+                if (searching && index == 0) for (fraction in listOf(.58f, .72f, .46f)) {
                     Row(Modifier.height(48.dp).padding(start = 30.dp, end = 18.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         line(Modifier.fillMaxWidth(fraction).height(12.dp))

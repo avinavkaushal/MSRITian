@@ -112,7 +112,7 @@ open class PortalSyncActivity : ComponentActivity() {
     }
 
     private sealed interface SaveOutcome {
-        data class Success(val profileId: String, val semester: Int, val partial: Int) : SaveOutcome
+        data class Success(val profileId: String, val semester: Int, val partial: Int, val historySaved: Boolean) : SaveOutcome
         data object AccountChanged : SaveOutcome
         data object AccountUnavailable : SaveOutcome
         data object SemesterUnresolved : SaveOutcome
@@ -2017,14 +2017,16 @@ open class PortalSyncActivity : ComponentActivity() {
                         else -> SyncOutcome.SAVED
                     }
                     diagnostics?.mark(SyncMark.SAVED)
+                    val sectionWarning = listOfNotNull(preview.warning, "Exam History".takeUnless { outcome.historySaved })
+                        .joinToString(", ").ifEmpty { null }
                     finishAttempt(result, restriction, saved = true,
-                        partial = outcome.partial > 0 || preview.warning != null, warning = preview.warning)
+                        partial = outcome.partial > 0 || sectionWarning != null, warning = sectionWarning)
                     if (outcome.partial > 0) {
                         android.widget.Toast.makeText(applicationContext,
                             "${preview.courses.size - outcome.partial} of ${preview.courses.size} courses fully updated. Check Academics for details.",
                             android.widget.Toast.LENGTH_LONG).show()
                     }
-                    preview.warning?.let { warning ->
+                    sectionWarning?.let { warning ->
                         android.widget.Toast.makeText(applicationContext,
                             "Courses saved. Couldn’t refresh $warning. Previous data kept where available.",
                             android.widget.Toast.LENGTH_LONG).show()
@@ -2125,8 +2127,10 @@ open class PortalSyncActivity : ComponentActivity() {
                     studentName = verifiedName,
                 )
             }
-            preview.examHistory?.let { history ->
-                dev.msritian.credits.CreditsGpaStore.saveExamHistory(app, savedBatch.profile.id, history)
+            val historySaved = saveHistoryAfterCommit {
+                preview.examHistory?.let { history ->
+                    dev.msritian.credits.CreditsGpaStore.saveExamHistory(app, savedBatch.profile.id, history)
+                }
             }
             if (!PortalAccountStore(app).completeSync(captured.login)) {
                 return@withContext SaveOutcome.AccountChanged
@@ -2142,7 +2146,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 .onSuccess { diagnostics?.mark(SyncMark.CACHE_RECORDED) }
                 .onFailure { diagnostics?.mark(SyncMark.CACHE_WRITE_FAILED) }
             SaveOutcome.Success(savedBatch.profile.id, savedBatch.profile.semester,
-                savedBatch.courses.count { it.course.attendanceIssue != null || it.course.marksStale })
+                savedBatch.courses.count { it.course.attendanceIssue != null || it.course.marksStale }, historySaved)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: SemesterConflictException) {

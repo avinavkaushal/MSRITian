@@ -167,9 +167,10 @@ fun Dashboard(
                     if (intent.action == Intent.ACTION_USER_PRESENT) model.reloadAccount()
                 }
             }
+            // SystemUI can have a separate UID. Keep this filter limited to protected USER_PRESENT.
             androidx.core.content.ContextCompat.registerReceiver(
                 context, unlock, android.content.IntentFilter(Intent.ACTION_USER_PRESENT),
-                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
             )
             onDispose { context.unregisterReceiver(unlock) }
         }

@@ -17,10 +17,17 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.provider.Settings
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.room.withTransaction
+import dev.msritian.portal.PortalAccountStore
+import dev.msritian.diagnostics.AppLogs
+import dev.msritian.diagnostics.AppEvent
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -35,14 +42,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
 import java.time.Clock
 
 internal object PlannerReminderPrefs {
@@ -69,6 +74,7 @@ internal object PlannerReminderIntents {
 internal const val PLANNER_REMINDER_CHANNEL_ID = "planner_reminders"
 internal const val PLANNER_NOTIFICATION_ID = 6101
 internal const val PLANNER_ALARM_REQUEST_CODE = 6102
+private const val TOKEN_ACTION = "dev.msritian.reminders.TOKEN_ACTION"
 private const val REMINDER_ACCENT_COLOR = 0xFF1B4ED8.toInt()
 private const val BROADCAST_TIMEOUT_MS = 8_000L
 
@@ -182,7 +188,7 @@ internal fun buildPlannerReminderNotification(
 
     val completeIntent = Intent(context, PlannerReminderReceiver::class.java).apply {
         action = PlannerReminderIntents.ACTION_COMPLETE_REMINDER
-        identifier = notificationTag
+        identifier = item.toReminderToken()?.encode()
         putExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID, item.profileId)
         putExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID, item.id)
     }
@@ -206,8 +212,7 @@ internal fun buildPlannerReminderNotification(
         .setContentText(context.getString(R.string.planner_reminder_public_text))
         .setCategory(Notification.CATEGORY_REMINDER)
         .setAutoCancel(true)
-        .setShowWhen(true)
-        .setWhen(triggerAtMillis)
+        .setShowWhen(false)
         .build()
 
     val details = formatPrivateNotificationDetails(
@@ -226,6 +231,7 @@ internal fun buildPlannerReminderNotification(
         .setCategory(Notification.CATEGORY_REMINDER)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setPublicVersion(publicSummary)
+        .addExtras(android.os.Bundle().apply { putBoolean(TOKEN_ACTION, true) })
         .setAutoCancel(true)
         .setOnlyAlertOnce(true)
         .setShowWhen(true)
@@ -243,6 +249,7 @@ internal interface ReminderAlarmPort {
 
 internal interface ReminderNotifierPort {
     fun post(item: PlanItem, courseCode: String?, triggerAtMillis: Long, notificationTag: String)
+    fun matches(item: PlanItem, courseCode: String?, trigger: Long, tag: String): Boolean
     fun cancelOutside(validTags: Set<String>)
     fun cancelAll()
     fun activeNotificationTags(): Set<String>
@@ -286,8 +293,8 @@ internal class AndroidReminderNotifierPort(private val context: Context) : Remin
         triggerAtMillis: Long,
         notificationTag: String,
     ) {
-        if (!notificationStatus(context, PLANNER_REMINDER_CHANNEL_ID).canPost) return
-        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        check(notificationStatus(context, PLANNER_REMINDER_CHANNEL_ID).canPost)
+        val nm = requireNotNull(context.getSystemService(NotificationManager::class.java))
         ensureReminderNotificationChannel(context)
         val notification = buildPlannerReminderNotification(
             context = context,
@@ -297,6 +304,15 @@ internal class AndroidReminderNotifierPort(private val context: Context) : Remin
             notificationTag = notificationTag,
         )
         nm.notify(notificationTag, PLANNER_NOTIFICATION_ID, notification)
+    }
+
+    override fun matches(item: PlanItem, courseCode: String?, trigger: Long, tag: String): Boolean {
+        val active = context.getSystemService(NotificationManager::class.java)?.activeNotifications
+            ?.firstOrNull { it.id == PLANNER_NOTIFICATION_ID && it.tag == tag }?.notification ?: return false
+        return active.extras.getBoolean(TOKEN_ACTION) && active.`when` == trigger &&
+            active.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == item.title &&
+            active.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() ==
+                formatPrivateNotificationDetails(item.kind, courseCode, requireNotNull(item.minute))
     }
 
     override fun cancelOutside(validTags: Set<String>) {
@@ -343,6 +359,10 @@ internal object PlannerReminderManager {
         alarmPortOverride = null
         notifierPortOverride = null
         statusOverride = null
+        storeOverride = null
+        plansOverride = null
+        accountOverride = null
+        lockedOverride = null
     }
 
     private fun alarmPort(context: Context): ReminderAlarmPort =
@@ -351,125 +371,238 @@ internal object PlannerReminderManager {
     private fun notifierPort(context: Context): ReminderNotifierPort =
         notifierPortOverride ?: AndroidReminderNotifierPort(context)
 
+    @Volatile internal var storeOverride: DataStore<Preferences>? = null
+    @Volatile internal var plansOverride: (suspend (String) -> List<PlanItem>)? = null
+    @Volatile internal var accountOverride: (() -> String?)? = null
+    @Volatile internal var lockedOverride: Boolean? = null
+
+    private fun locked(app: Application) = lockedOverride ?:
+        (app.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceLocked == true)
+
+    private fun verifiedAccount(app: Application, prefs: Preferences) =
+        reminderAccount(prefs[PlannerReminderPrefs.activeAccountId], locked(app)) {
+            val reader = accountOverride
+            if (reader != null) reader() else PortalAccountStore(app).current()?.id
+        }
+
+    suspend fun <T> mutate(block: suspend () -> T): T = reconcileMutex.withLock { block() }
+
     suspend fun reconcile(context: Context) {
-        val app = context.applicationContext as? Application ?: return
-        withContext(Dispatchers.IO) {
-            reconcileMutex.withLock {
-                reconcileLocked(app)
+        handleBroadcast(context, "", null, null)
+    }
+
+    suspend fun bindAccount(app: Application, id: String?): Boolean = withContext(Dispatchers.IO) {
+        mutate {
+            val store = PortalSyncEnvironment.preferences(app)
+            val previous = store.data.first()[PlannerReminderPrefs.activeAccountId]
+            if (previous == id || locked(app) || PortalAccountStore(app).current()?.id != id) {
+                return@mutate false
             }
+            if (previous != null) clearLocked(app, removeSelection = id == null)
+            if (id != null) store.edit { it[PlannerReminderPrefs.activeAccountId] = id }
+            previous != null
         }
     }
 
-    suspend fun onSignedOut(context: Context) {
-        val app = context.applicationContext as? Application ?: return
-        withContext(Dispatchers.IO) {
-            reconcileMutex.withLock {
-                runCatching {
-                    alarmPort(app).cancel()
-                    notifierPort(app).cancelAll()
-                    PortalSyncEnvironment.preferences(app).edit { prefs ->
-                        prefs.remove(PlannerReminderPrefs.activeAccountId)
-                        prefs.remove(PlannerReminderPrefs.activeProfile)
-                        prefs.remove(PlannerReminderPrefs.armedReminders)
-                        prefs.remove(PlannerReminderPrefs.deliveredReminders)
-                        prefs.remove(PlannerReminderPrefs.nextTriggerAt)
-                        prefs.remove(PlannerReminderPrefs.scheduledCount)
+    suspend fun onSignedOut(context: Context, forget: () -> Unit = {}) {
+        val app = context.applicationContext as Application
+        withContext(Dispatchers.IO + NonCancellable) {
+            mutate {
+                try {
+                    forget()
+                } finally {
+                    try {
+                        clearLocked(app, removeSelection = true)
+                    } catch (_: Exception) {
+                        defer(app, 0, locked(app))
                     }
                 }
             }
         }
     }
 
-    suspend fun onAccountChanged(context: Context) {
-        val app = context.applicationContext as? Application ?: return
-        withContext(Dispatchers.IO) {
-            reconcileMutex.withLock {
-                runCatching {
-                    alarmPort(app).cancel()
-                    notifierPort(app).cancelAll()
-                    PortalSyncEnvironment.preferences(app).edit { prefs ->
-                        prefs.remove(PlannerReminderPrefs.armedReminders)
-                        prefs.remove(PlannerReminderPrefs.deliveredReminders)
-                        prefs.remove(PlannerReminderPrefs.nextTriggerAt)
-                        prefs.remove(PlannerReminderPrefs.scheduledCount)
-                    }
+    private suspend fun clearLocked(app: Application, removeSelection: Boolean) {
+        val notifications = runCatching { notifierPort(app).cancelAll() }
+        val alarm = runCatching { alarmPort(app).cancel() }
+        val recovery = runCatching { PlannerRecovery.cancel(app, resetAttempt = false) }
+        (storeOverride ?: PortalSyncEnvironment.preferences(app)).edit { prefs ->
+            if (removeSelection) {
+                prefs.remove(PlannerReminderPrefs.activeAccountId)
+                prefs.remove(PlannerReminderPrefs.activeProfile)
+            }
+            prefs.remove(PlannerReminderPrefs.armedReminders)
+            prefs.remove(PlannerReminderPrefs.deliveredReminders)
+            prefs.remove(PlannerReminderPrefs.nextTriggerAt)
+            prefs.remove(PlannerReminderPrefs.scheduledCount)
+        }
+        notifications.getOrThrow()
+        alarm.getOrThrow()
+        recovery.getOrThrow()
+        PlannerRecovery.cancelAlarmOnly(app)
+    }
+
+    suspend fun setEnabled(app: Application, account: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        mutate {
+            val store = PortalSyncEnvironment.preferences(app)
+            val updated = store.edit { prefs ->
+                if (prefs[PlannerReminderPrefs.activeAccountId] == account) {
+                    prefs[PlannerReminderPrefs.enabledForAccount(account)] = enabled
                 }
-                reconcileLocked(app)
+            }
+            if (!enabled && updated[PlannerReminderPrefs.activeAccountId] == account) {
+                // Explicit opt-out supersedes recovery even if the device just locked.
+                try {
+                    clearLocked(app, removeSelection = false)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    defer(app, 0, locked(app))
+                }
             }
         }
     }
+
+    suspend fun onAccountChanged(context: Context) = reconcile(context)
 
     private val widgetRefreshActions = setOf(
-        Intent.ACTION_BOOT_COMPLETED,
-        Intent.ACTION_DATE_CHANGED,
-        Intent.ACTION_TIME_CHANGED,
-        Intent.ACTION_TIMEZONE_CHANGED,
-        Intent.ACTION_MY_PACKAGE_REPLACED,
+        Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_DATE_CHANGED, Intent.ACTION_TIME_CHANGED,
+        Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_MY_PACKAGE_REPLACED,
     )
 
     suspend fun handleBroadcast(
-        context: Context,
-        action: String,
-        profileId: String?,
-        itemId: String?,
+        context: Context, action: String, profileId: String?, itemId: String?,
+        attempt: Int = 0, actionToken: String? = null,
     ) {
         val app = context.applicationContext as? Application ?: return
         withContext(Dispatchers.IO) {
-            reconcileMutex.withLock {
+            var completed = false
+            mutate {
+                var snapshot: Preferences? = null
                 try {
-                    var completedFromNotification = false
-                    if (action == PlannerReminderIntents.ACTION_COMPLETE_REMINDER &&
-                        !profileId.isNullOrBlank() &&
-                        !itemId.isNullOrBlank()
-                    ) {
-                        completedFromNotification = completePlanFromNotificationLocked(app, profileId, itemId)
+                    val prefs = (storeOverride ?: PortalSyncEnvironment.preferences(app)).data.first()
+                    snapshot = prefs
+                    val state = verifiedAccount(app, prefs)
+                    withReminderAccount(state) { account ->
+                        if (account == null) {
+                            // A cleanup failure must never re-arm the previous account's tokens.
+                            snapshot = null
+                            clearLocked(app, removeSelection = false)
+                        } else {
+                            if (action == PlannerReminderIntents.ACTION_COMPLETE_REMINDER &&
+                                !profileId.isNullOrBlank() && !itemId.isNullOrBlank()
+                            ) {
+                                completed = completeLocked(app, prefs, account, profileId, itemId, actionToken)
+                            }
+                            reconcileLocked(app, prefs, account)
+                            PlannerRecovery.cancel(app)
+                        }
                     }
-                    reconcileLocked(app)
-                    if (completedFromNotification || action in widgetRefreshActions) {
-                        HomeWidgetManager.refresh(app)
+                    when (state) {
+                        is ReminderAccount.Available, ReminderAccount.SignedOut, ReminderAccount.Mismatch -> Unit
+                        ReminderAccount.Invalid -> {
+                            PlannerRecovery.cancel(app)
+                            AppLogs.event(app, AppEvent.REMINDER_EXHAUSTED)
+                        }
+                        else -> {
+                            defer(app, attempt, state == ReminderAccount.Locked, prefs)
+                        }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
+                } catch (e: CancellationException) {
+                    defer(app, attempt, locked(app), snapshot, storageFailure = true)
+                    throw e
                 } catch (_: Exception) {
-                    // Never crash a system broadcast receiver on transient storage or OS state errors.
+                    defer(app, attempt, locked(app), snapshot, storageFailure = true)
                 }
             }
+            if (completed || action in widgetRefreshActions) HomeWidgetManager.refresh(app)
         }
     }
 
-    private fun verifiedAccount(app: Application, prefs: Preferences): String? =
-        prefs[PlannerReminderPrefs.activeAccountId]?.takeIf { expected ->
-            runCatching { dev.msritian.portal.PortalAccountStore(app).current()?.id }.getOrNull() == expected
+    private fun defer(
+        app: Application, attempt: Int, locked: Boolean, prefs: Preferences? = null,
+        storageFailure: Boolean = false,
+    ) {
+        val armed = prefs?.get(PlannerReminderPrefs.armedReminders).orEmpty()
+        val expected = prefs?.get(PlannerReminderPrefs.activeAccountId)
+        if (prefs != null && armed.isEmpty() && prefs[PlannerReminderPrefs.deliveredReminders].isNullOrEmpty() &&
+            (expected == null || prefs[PlannerReminderPrefs.enabledForAccount(expected)] != true) &&
+            runCatching { notifierPort(app).activeNotificationTags().isEmpty() }.getOrDefault(false)
+        ) {
+            // A partial opt-out may have cleared tracking before cancellation succeeded.
+            if (runCatching { alarmPort(app).cancel() }.isSuccess) {
+                runCatching { PlannerRecovery.cancel(app) }
+                return
+            }
+            PlannerRecovery.setCleanupPending(app, true)
         }
+        val clock = PortalSyncEnvironment.clock()
+        val nowMillis = clock.millis()
+        val zoneId = clock.zone
+        // A consumed alarm or reboot must not strand later entries if Room is unavailable.
+        runCatching {
+            nextTrackedAlarm(armed, nowMillis, zoneId)?.let { alarmPort(app).scheduleAt(it) }
+        }
+        val newestDue = newestDueSlot(armed, nowMillis, zoneId)
+        val effectiveAttempt = recoveryAttempt(
+            PlannerRecovery.completedAttempts(app), attempt, PlannerRecovery.previousDue(app), newestDue,
+        )
+        if (prefs == null) PlannerRecovery.setCleanupPending(app, true)
+        val cleanupPending = PlannerRecovery.isCleanupPending(app)
 
-    private suspend fun completePlanFromNotificationLocked(
-        app: Application,
-        profileId: String,
-        itemId: String,
+        // Dismissed historical deliveredReminders must not force locked retry polling; pending failed cleanups must.
+        val keepWithoutOverdue = prefs == null || cleanupPending || storageFailure || !locked
+        val exhausted = recoveryDelayMillis(effectiveAttempt) == null
+        val delay = if (prefs == null) {
+            recoveryDelayMillis(effectiveAttempt)
+        } else {
+            adaptiveRecoveryDelayMillis(effectiveAttempt, armed, nowMillis, zoneId, keepWithoutOverdue)
+        }
+        runCatching {
+            if (delay == null) {
+                // Zero-alarm live unlock listener catches pre-lock edits without unregister/re-register gaps.
+                if (locked && (armed.isNotEmpty() || prefs == null)) {
+                    PlannerRecovery.cancelAlarmOnly(app, resetAttempt = !exhausted && armed.isEmpty())
+                    PlannerRecovery.listen(app, true)
+                } else {
+                    PlannerRecovery.cancel(app, resetAttempt = !exhausted)
+                }
+            } else {
+                PlannerRecovery.schedule(app, effectiveAttempt, delay, newestDue)
+                PlannerRecovery.listen(app, locked)
+            }
+            AppLogs.event(app, when {
+                exhausted -> AppEvent.REMINDER_EXHAUSTED
+                locked -> AppEvent.REMINDER_LOCKED
+                else -> AppEvent.REMINDER_DEFERRED
+            })
+        }
+    }
+
+    private suspend fun completeLocked(
+        app: Application, prefs: Preferences, account: String, profileId: String, itemId: String,
+        actionToken: String?,
     ): Boolean {
-        val store = PortalSyncEnvironment.preferences(app)
-        val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.first()
-        val accountId = verifiedAccount(app, prefs) ?: return false
-        val selectedProfileId = prefs[PlannerReminderPrefs.activeProfile]
-        val repo = DashboardModel.sharedRepository(app)
-        val visible = repo.profiles.first().filter { it.belongsToPortalAccount(accountId) }
-        val activeProfile = visible.firstOrNull { it.id == selectedProfileId }
-            ?: visible.maxByOrNull { it.semester }
-            ?: return false
-        if (activeProfile.id != profileId || !activeProfile.belongsToPortalAccount(accountId)) return false
-        val plan = repo.plans(profileId).first().firstOrNull { it.id == itemId } ?: return false
-        if (!plan.completed) {
-            repo.savePlan(profileId, plan.copy(completed = true))
-            return true
+        if (prefs[PlannerReminderPrefs.enabledForAccount(account)] != true) return false
+        val db = DashboardModel.sharedDatabase(app)
+        val dao = db.academicDao()
+        return db.withTransaction {
+            val visible = dao.findAllProfiles().filter { it.belongsToPortalAccount(account) }
+            val active = visible.firstOrNull { it.id == prefs[PlannerReminderPrefs.activeProfile] }
+                ?: visible.maxByOrNull { it.semester }
+            if (active?.id != profileId) return@withTransaction false
+            val plan = dao.findPlan(profileId, itemId) ?: return@withTransaction false
+            val token = plan.toReminderToken()?.encode() ?: return@withTransaction false
+            if (token !in prefs[PlannerReminderPrefs.deliveredReminders].orEmpty() ||
+                actionToken != token || locked(app)
+            ) return@withTransaction false
+            dao.savePlan(plan.copy(completed = true))
+            true
         }
-        return false
     }
 
-    private suspend fun reconcileLocked(app: Application) {
-        val store = PortalSyncEnvironment.preferences(app)
-        val prefs = store.data.catch { if (it is IOException) emit(emptyPreferences()) else throw it }.first()
-        val accountId = verifiedAccount(app, prefs)
-        val enabled = accountId != null && prefs[PlannerReminderPrefs.enabledForAccount(accountId)] == true
+    private suspend fun reconcileLocked(app: Application, prefs: Preferences, accountId: String) {
+        val store = storeOverride ?: PortalSyncEnvironment.preferences(app)
+        val enabled = prefs[PlannerReminderPrefs.enabledForAccount(accountId)] == true
         val selectedProfileId = prefs[PlannerReminderPrefs.activeProfile]
         val previousArmed = prefs[PlannerReminderPrefs.armedReminders].orEmpty()
         val previousDelivered = prefs[PlannerReminderPrefs.deliveredReminders].orEmpty()
@@ -479,13 +612,13 @@ internal object PlannerReminderManager {
         val zoneId = clock.zone
 
         val repo = DashboardModel.sharedRepository(app)
-        val activeProfile = if (accountId != null) {
+        val activeProfile = run {
             val visible = repo.profiles.first().filter { it.belongsToPortalAccount(accountId) }
             visible.firstOrNull { it.id == selectedProfileId } ?: visible.maxByOrNull { it.semester }
-        } else {
-            null
         }
-        val plans = if (activeProfile != null) repo.plans(activeProfile.id).first() else emptyList()
+        val plans = if (activeProfile != null) {
+            plansOverride?.invoke(activeProfile.id) ?: repo.plans(activeProfile.id).first()
+        } else emptyList()
         val status = checkSystemNotificationStatus(app)
 
         val result = reconcilePlannerReminders(
@@ -503,7 +636,7 @@ internal object PlannerReminderManager {
         val alarm = alarmPort(app)
         val notifier = notifierPort(app)
 
-        val needCourses = activeProfile != null && (
+        val needCourses = (
             result.dueReminders.any { it.item.courseId != null } ||
                 result.validNotificationTags.isNotEmpty()
             )
@@ -513,16 +646,28 @@ internal object PlannerReminderManager {
             emptyMap()
         }
 
+        val latest = store.data.first()
+        check(latest[PlannerReminderPrefs.activeProfile] == selectedProfileId)
+        check(latest[PlannerReminderPrefs.enabledForAccount(accountId)] == prefs[PlannerReminderPrefs.enabledForAccount(accountId)])
+        check(verifiedAccount(app, latest) == ReminderAccount.Available(accountId))
+        check(checkSystemNotificationStatus(app).canPost == status.canPost)
         val justPostedTags = HashSet<String>()
         if (status.canPost && result.dueReminders.isNotEmpty()) {
             for (due in result.dueReminders) {
                 val courseCode = due.item.courseId?.let { coursesById[it] }
-                notifier.post(
-                    item = due.item,
-                    courseCode = courseCode,
-                    triggerAtMillis = due.triggerAtMillis,
-                    notificationTag = due.notificationTag,
-                )
+                currentCoroutineContext().ensureActive()
+                withContext(NonCancellable) {
+                    check(!locked(app))
+                    if (!notifier.matches(due.item, courseCode, due.triggerAtMillis, due.notificationTag)) {
+                        notifier.post(due.item, courseCode, due.triggerAtMillis, due.notificationTag)
+                    }
+                    // Commit each delivery before another due item can fail or cancellation resumes.
+                    store.edit { editable ->
+                        val key = PlannerReminderPrefs.deliveredReminders
+                        editable[key] = editable[key].orEmpty() + due.token.encode()
+                    }
+                    AppLogs.event(app, AppEvent.REMINDER_DELIVERED)
+                }
                 justPostedTags += due.notificationTag
             }
         }
@@ -538,6 +683,9 @@ internal object PlannerReminderManager {
                 if (tag in activeTags && tag !in justPostedTags) {
                     val date = parsePlanDateOrNull(item.date) ?: continue
                     val triggerAt = computeReminderTriggerMillis(date, token.minute, zoneId) ?: continue
+                    currentCoroutineContext().ensureActive()
+                    check(!locked(app))
+                    if (notifier.matches(item, item.courseId?.let { coursesById[it] }, triggerAt, tag)) continue
                     notifier.post(
                         item = item,
                         courseCode = item.courseId?.let { coursesById[it] },
@@ -611,20 +759,31 @@ class PlannerReminderReceiver : BroadcastReceiver() {
         val appContext = context?.applicationContext ?: return
         val action = intent?.action ?: return
         if (action !in SUPPORTED_ACTIONS) return
-        val pendingResult = goAsync()
+        val attempt = intent.getIntExtra(RETRY_ATTEMPT, 0)
         val profileId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_PROFILE_ID)
         val itemId = intent.getStringExtra(PlannerReminderIntents.EXTRA_PLANNER_ITEM_ID)
-        receiverScope.launch {
+        val pendingResult = goAsync()
+        val work = receiverScope.launch {
+            runCatching {
+                PlannerRecovery.scheduleIfAbsent(appContext, attempt,
+                    consumed = action == RETRY_REMINDERS || action == Intent.ACTION_BOOT_COMPLETED)
+            }
             try {
-                withTimeoutOrNull(BROADCAST_TIMEOUT_MS) {
-                    PlannerReminderManager.handleBroadcast(
-                        context = appContext,
-                        action = action,
-                        profileId = profileId,
-                        itemId = itemId,
-                    )
-                }
+                PlannerReminderManager.handleBroadcast(
+                    appContext, action, profileId, itemId, attempt, intent.identifier,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The pre-armed retry covers failures before reconciliation started.
+            }
+        }
+        // A blocking platform call may not observe coroutine cancellation immediately.
+        receiverScope.launch(Dispatchers.Default) {
+            try {
+                withTimeoutOrNull(BROADCAST_TIMEOUT_MS) { work.join() }
             } finally {
+                work.cancel()
                 pendingResult.finish()
             }
         }
@@ -633,6 +792,7 @@ class PlannerReminderReceiver : BroadcastReceiver() {
     private companion object {
         val receiverScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val SUPPORTED_ACTIONS = setOf(
+            RETRY_REMINDERS, UNLOCK_REMINDERS,
             PlannerReminderIntents.ACTION_FIRE_REMINDER,
             PlannerReminderIntents.ACTION_COMPLETE_REMINDER,
             Intent.ACTION_BOOT_COMPLETED,

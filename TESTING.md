@@ -1,5 +1,45 @@
 # Testing MSRITian
 
+## Cached recovery follow-up · 31 December 2026
+
+**Host checks.** 322 JVM, 53 JavaScript and 11 Python tests passed. Debug, instrumentation and unsigned R8 release assembly and both lint tasks passed. APK hashes under `app/build/planner-audit/outputs/apk` follow.
+
+- `androidTest/debug/app-debug-androidTest.apk` SHA-256 `2e4448e6c4cd092ba05bf3553d1dfc733f711567670598d704aab65ec784b81e`
+- `debug/app-debug.apk` SHA-256 `b11e7a62d79231aab93b0291aba03a5f6b403bad11ba68da78f94b1c59d8688f`
+- `release/app-release-unsigned.apk` SHA-256 `a93af3e44e607c162eb371bcfb365827208b00a2e4419d574718fb0cff677a22`
+
+**Issue #2 closure · external PASS.** Antigravity reported seven successful targeted checks on a disposable offline API 37.1 emulator with synthetic data. All three local APK hashes above match the closure report. No further retest is pending for this scope.
+
+- Android restored each missing alarm at the original requested deadline with one operation. Simulated widget exhaustion survived repeated updates and process death. Simulated clock rollback preserved the Planner step, including attempt 98.
+- Injected preference and cancellation failures verified error reporting and eventual cleanup. Six Planner tests, two widget tests and the Thursday-to-Friday year-boundary calendar test passed.
+- With debug removed, a temporarily signed R8 release copy delivered a private, redacted notification about 95 seconds after its requested time. Evidence was specific to the release package.
+
+Evidence is in the external MSRITian-Planner-Reminder-Closure/FINAL-REPORT.md. API 30/34, physical devices, launcher drag-and-drop and production signing were outside this verification.
+
+## Planner reminder reliability final verification (DEF-REM-002 & DEF-UI-001) · 30 December 2026
+
+**External audit build.** Adaptive deadline-aware recovery (`1, 5, 15`, then `47 × 30 min = 50` attempts, `1,431 min < 24 h`, non-waking `ELAPSED_REALTIME`, strict 1-minute expiry margin before the 24-hour cutoff), `scheduleIfAbsent` receiver pre-arming, persisted non-sensitive `attempt` counter and 1-bit `cleanup_pending` flag, `cancelAlarmOnly` gap-free listener retention, and removal of `hasDelivered` from locked polling. The external report describes fixes following a read-only review. The independent follow-up below supersedes its retry accounting and calendar diagnosis. `PortalDashboardTest#homeCalendarTimetableCrudOverlapRefreshAndIsolation` (`DEF-UI-001`) was updated to match the current UI (`"EEE, d MMM"` / `"EEE, d MMM yyyy"`, separate stacked Home times, `SheetPage("Course")` picker switching from default-checked `CS301` to `CSL302` and back because Compose strips `ACTION_CLICK` from checked `Role.RadioButton`, and `Planner → Week → Edit recurring weekly class`).
+
+**Host and instrumentation results (API 37.1 disposable emulator, airplane mode, synthetic fixtures).** JVM `319/319` passed (`PlannerReminderPolicyTest 13/13`), JS `53/53`, Python `11/11`, debug/release lint `0 errors` (`67` debug / `63` release warnings), R8 release assembly passed. `PlannerRemindersTest 6/6`, `Phase6PlannerUiTest 5/5`, and `Phase11CreditsGpaUiTest 3/3` passed on the post-review build; `DEF-UI-001` passed 4/5 (`pass6`) and 3/5 (`final-5`) with three failures during timetable field readback. The generic timeout message incorrectly named semester sync. Real runtime journeys verified `AppWidgetHost` binding/locking/completion/isolation/sign-out/unbind for both widgets, `adj=900` cached-process deferral and fallback `RETRY` delivery (`+1m → +5m → +15m` progression observed in `dumpsys alarm`), `am kill` process death (`stopped=false`, persistent `RETRY` PendingIntent surviving), real reboot + BFU privacy + `BOOT_COMPLETED` recovery (`12.4 s`), forced Doze/Battery Saver/`RARE` bucket recovery (`29.3 s`), account switching, sign-out, permission toggling, and rapid lock/unlock stress with zero crashes, ANRs, or receiver leaks.
+
+**Limits.** Only `android-37.1/google_apis_ps16k/arm64-v8a` is installed locally; no `sdkmanager` is present, so API 30 and API 34 runtime verification remain pending alongside physical-device fingerprint/Keystore, OEM battery management, and real `NexusLauncher` drag-and-drop widget placement.
+
+**Independent follow-up.** The external pass6 run 1 and final-5 runs 1 and 2 all show setEditableField at line 246 called from line 1579, after successful sync. The exact reason for the failed readback remains unproven. Reacquire editable nodes and retry replacement within the original deadline. Check merged row descriptions for stale content after editing and deletion. Run the calendar test five times on a disposable emulator before closing DEF-UI-001.
+
+**Pending runtime regression.** Exercise the real receiver, including provisional arming, then verify 1, 5, 15 and 30 minute nominal intervals. Send unrelated events before the first and final retry and verify no postponement or budget consumption. Test overlapping deadlines, a new occurrence after exhaustion, reboot, process death and cleanup failures. Verify no extra polling for a visible historical notification alone. The previous emulator evidence predates these changes.
+
+## GPA storage recovery · audit #1
+
+**Regression evidence.** Against 0d69901, the injected initial IOException test failed at the byte comparison after account A wrote over B. The repaired store rejects the edit. Phase11CreditsGpaTest covers missing, empty and historical v1 files, invalid UTF-8, blank, truncated, duplicate, unrecognized and malformed data, wrong ownership, unsupported versions, disappearing files, repeated retries, failed reload and commit, export and merge refusal, cancellation, history corrections, nulls, zeroes, individual picker edits and concurrent edits across reopened handles. The corrupt-store and negative-summary assertions now require rejection.
+
+**Independent review.** Before final verification, added validation before AtomicFile promotes a legacy backup, protected against an ambiguous read followed by absence, captured the target database before dispatch, retained grade points on credit-only changes and limited local slider state to an active drag. Manual grade toggles use the latest stored value. Added a distinct malformed semester, a damaged backup beside a good base, a separate restart check and a synthetic post-commit sync test.
+
+**Build isolation.** The shared checkout changed during testing. One early Planner test failed during concurrent edits. A later JVM run passed 318 tests, but Android dex packaging collided with another build. Superseded runs were stopped. For reproducible results the isolated run uses git archive of 0d69901 plus the ten GPA-related Kotlin files, compared byte-for-byte with the checkout. Use the wrapper offline with --max-workers=1 :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease :app:lintDebug :app:lintRelease --continue. Node passed 53/53 with node --test app/src/test/js/*.mjs. Python passed 11/11 with python3 -m unittest discover -s tools -p 'test_*.py'.
+
+**Isolated results.** All 314 JVM tests passed, including 15 Phase11 tests, with no skips. Debug, Android test and unsigned R8 release assemblies passed. Lint reported zero errors, 61 debug warnings and 57 release warnings, with three hints each. Local copies are app/build/gpa-verification/app-debug.apk, app/build/gpa-verification/app-debug-androidTest.apk and app/build/gpa-verification/app-release-unsigned.apk.
+
+**Device evidence.** Six tests passed on a fresh disposable Pixel 6 API 37 ARM64 emulator. Phase11CreditsGpaUiTest exercised profile privacy, credits and SEE edits, offline reopening, switching accounts, temporary file loss and retry, legacy and interrupted AtomicFile recovery. offlineProcessRestart also passed separate seed and reopen invocations with a force-stop between them. Phase12FeaturesTest covered both backup scenarios including unavailable GPA. PortalDashboardTest.committedImportSurvivesUnavailableExamHistoryStore used loopback fixtures, verified the history request, saved courses and sync timestamp and unchanged damaged bytes. Initially its request counter ran only for holiday fixtures. After extending the counter, Android test assembly, debug lint and all six tests passed. No real portal, physical phone, API 30 runtime, power cut or physical disk failure was tested. Corrupt files require separate recovery. No automatic repair or cross-store transaction is claimed.
+
 ## Signed 1.0.45 (75) · 30 December 2026
 
 Production APK `app/build/verified/1.0.45/MSRITian-v1.0.45.apk`, SHA-256 `d85a7b6c90ec46845d355a9c37e5a36f5216d6bcfec23f8c67c26dd9f15c69a2`. Verified packaging, production certificate and checksum. Archived matching R8 mapping locally. Compact builds, 308 JVM tests, 53 JavaScript tests and 11 Python tests passed. Lint reported zero errors, 67 debug warnings and 63 release warnings.
@@ -1087,3 +1127,45 @@ The revised signed APK is `app/build/verified/1.0.26/MSRITian-v1.0.26.apk`, SHA-
 API 37 read-only emulator, isolated debug package. Both the focused teacher correction test and broader Phase 3 course test passed. The former simulated 10/15 → 12/15 locally, verified Room stayed at 10/15, imported 11/15 twice, and verified 11/15 with recovery cleared. Also exercised future misses, toggle off, reset, manual counts and offline reopening. The broader test now uses the current chart label and Latest calendar action, and waits for count updates.
 
 Galaxy A52s, Android 14. In-place install succeeded. Installed SHA-256 matched the revised APK and first-install time was preserved. No live portal sync on this revision.
+
+## Planner reminder recovery · audit #2 · 30 December 2026
+
+**Reproduction.** The original account predicate was extracted for a focused JVM test. Injecting an IOException caused failedCredentialReadMustNotRunSignedOutReconciliation to fail at the armed/delivered assertion (one run, one failure). This reproduces the destructive mapping in code. There is no observation of a hardware Keystore failure here.
+
+**Coverage.** PlannerReminderPolicyTest checks the account gate, cancellation, lock short-circuit, invalid credentials, simultaneous deadlines, edits, completion, deletion, time rollback, timezone, bounded backoff, next future alarm and the inclusive 24-hour boundary. PlannerRemindersTest uses synthetic Room data, test DataStore, a controlled clock, alarm and notifier spies and fault injection. It checks locked completion refusal, repeated key failures, failed DataStore reads and writes, Room failure, persisted metadata, concurrent recovery, account mismatch with cleanup failure, locked opt-out and delayed callbacks after sign-out. PendingIntent checks establish identity and cancellation only when executed. Direct manager calls cannot prove Android delivery.
+
+**Pending Android verification.** Hold all emulator runs for the user's instruction. No phone installation. On disposable API 30, 34 and 37 images, run PlannerRemindersTest, Phase6PlannerUiTest, DashboardRecoveryTest, TodoWidgetControlsTest and account isolation tests with synthetic offline fixtures. Check these journeys separately.
+
+1. Arm two timed entries and one untimed entry. Background the app and verify one notification and the next alarm. Edit the title and course, move the date, then complete and delete. Confirm no stale action mutates a changed entry.
+2. Securely lock through a due time. Check the generic public version and no completion while locked. Unlock without opening the app, check one eligible delivery and the next alarm. Repeat through Doze, permission or channel denial and regrant, and after the 24-hour cutoff.
+3. Kill the background process without force-stop after deferral and during recovery. Verify the explicit retry survives, revalidates local state, releases the listener and cancels the retry on success. Check exhausted backoff separately.
+4. While recovery is pending, disable reminders, switch semester, switch account and sign out in separate runs. Replay stale actions and verify no cross-scope post or mutation. Restore a backup and verify only current future timed entries arm.
+5. Reboot with pending reminders, check before and after first unlock, then exercise package replacement, date, clock and timezone changes. Inspect only synthetic alarm and notification state. Compare with explicit force-stop as a separate restriction.
+
+Physical follow-up requires independent authorization. Check fingerprint and weak biometric unlock, real Keystore unavailability, OEM battery restrictions and lock-screen settings. Emulator results cannot establish these.
+
+**Host results.** PASS on the isolated Gradle wrapper run with offline mode and one worker. All 141 tasks executed. The 318 JVM tests passed without skips, including 12 reminder and 14 widget policy tests. Node passed 53/53 and Python unittest passed 11/11. Debug, Android test and unsigned release assembly passed with release R8 and mapping output. A compile typo was fixed. A shared-output D8 FileAlreadyExistsException prompted a fresh build with a temporary Gradle init script setting the app build directory to `app/build/planner-audit` and a separate project cache. No project build configuration changed.
+
+Both lint tasks passed with zero errors and three hints each. Warnings changed from 67 to 61 debug and 63 to 57 release. Each variant added two and lost eight version advisories. No new code findings. The merged release manifest retained all 11 permissions, 94 services and four exported components. The sole diff was extractNativeLibs true to false, consistent with default versus compact packaging. The Planner receiver remains private with no exact-alarm access.
+
+Generated under `app/build/planner-audit/outputs/apk/` as `debug/app-debug.apk`, `androidTest/debug/app-debug-androidTest.apk` and `release/app-release-unsigned.apk`. No installation or distribution. Android runtime tests remain NOT TESTED by request.
+
+**Independent review.** Fixed the broadcast timeout race, cancellation between posts, sign-out cleanup after exceptions, stale account selection writes, recovery after Room errors, legacy completion action migration and locked stale callbacks. Follow-up review found that failed cleanup could reuse an obsolete scheduling snapshot. Clear the snapshot before cleanup and retain a bounded retry if private notifications still need cancellation.
+
+### DEF-REM-001 · superseding runtime evidence
+
+Antigravity reported 41/42 instrumentation passes on a disposable offline API 37.1 emulator before the listener fix. Journey B preserved tracking but failed immediate unlock recovery. The unrelated calendar test failed twice waiting for Wed 6 Jan. API 30 and 34 were unavailable. See the external MSRITian-Planner-Reminder-Audit report and 04-journey-locked evidence.
+
+**Post-change regression pending.** Repeat Journey B with a real PIN lock, an active process, an armed due item and a future item. Confirm the unlock listener and pending retry before unlocking. Unlock without opening the app. Record system USER_PRESENT, explicit dev.msritian.reminders.UNLOCK, notification and retry timestamps. Require exactly one delivery within seconds via UNLOCK before RETRY, preserved delivery history, the next future alarm, and removal of the retry and listener. A retry-only delivery fails this check. Repeat with hidden widgets and dashboard recovery. Kill the process separately to verify the fallback. No emulator or phone execution in this follow-up.
+
+**Post-change host results.** Passed 318 JVM tests including 12 reminder tests, debug and instrumentation APK assembly in the isolated planner-audit directory, and debug lint with zero errors, 61 warnings and three hints. The earlier unsigned release APK predates this change.
+
+### DEF-REM-001 external retest · supersedes pending Journey B
+
+Antigravity's MSRITian-Planner-Reminder-Audit-Retest on a disposable offline API 37.1 emulator used debug and test APKs matching the local planner-audit SHA-256 prefixes 5775431d and 19c43fba. Non-cached Journey B passed 5/5 via UNLOCK with no retries or duplicates. Times including PIN entry ranged from 1.734 to 2.374 seconds. The targeted suite passed 29/29, dashboard recovery passed 5/5 and normal process death recovered via retry. Cached immediate delivery failed twice (DEF-REM-002). The separate calendar failure DEF-UI-001 remains reproducible. API 30, API 34 and visual checks of pinned widgets were blocked. No local device execution in this evidence review. Validate short and overnight locks, biometric unlock, cached retry timing and both pinned widgets on hardware before release.
+
+### Independent evidence correction · cached recovery
+
+The external journey-2-cached-recovery log confirms fallback delivery in two of three trials (30.014 and 30.175 seconds). Trial 1 observed zero posts at 162.181 seconds and ended with another retry still pending. This is inconclusive for eventual delivery, not evidence of a third pass or a permanent loss. Observe through the next scheduled alarm and its batching window on retest. The temporary widget host did not establish stock-launcher refresh timing.
+
+**Independent host verification after corrections.** 320 JVM tests including 14 Planner policy tests, 53 JavaScript and 11 Python tests passed. Debug, Android test and unsigned R8 release APKs rebuilt under `app/build/planner-audit/outputs/apk/`. Debug/release lint passed with 61/57 warnings and three hints each. No Android runtime execution in this follow-up.

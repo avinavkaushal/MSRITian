@@ -70,11 +70,17 @@ internal object LocalBackupStorage {
             accountUsn = accountUsn,
             activeProfileId = activeProfileId,
             semesters = semesters,
-            credits = semesters.firstOrNull()?.let { CreditsGpaStore.backupState(context, it.profile.id) },
+            credits = semesters.firstOrNull()?.let { readCredits(context, it.profile.id) },
             passphrase = passphrase,
             exportedAtMillis = clock.millis(),
             today = today,
         )
+    }
+
+    private suspend fun readCredits(context: Context, profileId: String) = try {
+        CreditsGpaStore.backupState(context, profileId)
+    } catch (_: java.io.IOException) {
+        throw BackupException("GPA records unavailable. Retry after reloading GPA records.")
     }
 
     suspend fun restoreAccountBackupNonDestructive(
@@ -97,6 +103,7 @@ internal object LocalBackupStorage {
         )
 
         val dao = database.academicDao()
+        if (decoded.credits != null) readCredits(context, decoded.semesters.first().profile.id)
         val changes = mutableListOf<SmartTimetableOverride>()
         val summary = database.withTransaction {
             var coursesAdded = 0

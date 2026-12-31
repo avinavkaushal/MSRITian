@@ -310,7 +310,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
 
         internal suspend fun selectActiveProfile(context: Context, id: String) {
-            PortalSyncEnvironment.preferences(context).edit { it[activeProfile] = id }
+            PlannerReminderManager.mutate {
+                PortalSyncEnvironment.preferences(context).edit { it[activeProfile] = id }
+            }
         }
 
         internal suspend fun recordPortalSync(
@@ -319,20 +321,22 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             profileId: String,
             syncedAt: Long,
         ) {
-            PortalSyncEnvironment.preferences(context).edit { prefs ->
-                prefs[activeProfile] = profileId
-                if (accountId != null) {
-                    if (prefs[tourAccount] == accountId) {
-                        prefs.remove(tourAccount)
-                        prefs[tourProfile] = profileId
+            PlannerReminderManager.mutate {
+                PortalSyncEnvironment.preferences(context).edit { prefs ->
+                    prefs[activeProfile] = profileId
+                    if (accountId != null) {
+                        if (prefs[tourAccount] == accountId) {
+                            prefs.remove(tourAccount)
+                            prefs[tourProfile] = profileId
+                        }
+                        prefs[onboardingDismissedKey] = true
+                        prefs[PlannerReminderPrefs.activeAccountId] = accountId
                     }
-                    prefs[onboardingDismissedKey] = true
-                    prefs[PlannerReminderPrefs.activeAccountId] = accountId
-                }
-                if (accountId != null && syncedAt > 0L) {
-                    val key = lastPortalSyncKey(accountId)
-                    val previous = prefs[key] ?: 0L
-                    prefs[key] = maxOf(previous, syncedAt)
+                    if (accountId != null && syncedAt > 0L) {
+                        val key = lastPortalSyncKey(accountId)
+                        val previous = prefs[key] ?: 0L
+                        prefs[key] = maxOf(previous, syncedAt)
+                    }
                 }
             }
             PlannerReminderManager.reconcile(context)
@@ -549,35 +553,19 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 // Let sign-out, account changes and a new resume supersede this retry.
                 delay(accountRetryDelays[attempt++])
             }
-            val summaryId = result.summary?.id
-            if (!result.loadError) {
-                val currentStored = store.data
-                    .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
-                    .first()[PlannerReminderPrefs.activeAccountId]
-                val activeAccountId = summaryId
-                if (activeAccountId != null) {
-                    if (currentStored != activeAccountId) {
-                        store.edit { it[PlannerReminderPrefs.activeAccountId] = activeAccountId }
-                        if (currentStored != null) {
-                            PlannerReminderManager.onAccountChanged(getApplication())
-                            HomeWidgetManager.onSignedOut(getApplication())
-                        } else {
-                            PlannerReminderManager.reconcile(getApplication())
-                            HomeWidgetManager.refresh(getApplication())
-                        }
-                    } else {
-                        PlannerReminderManager.reconcile(getApplication())
-                        HomeWidgetManager.refresh(getApplication())
-                    }
-                } else if (currentStored != null) {
-                    PlannerReminderManager.onSignedOut(getApplication())
-                    HomeWidgetManager.onSignedOut(getApplication())
-                } else {
-                    HomeWidgetManager.refresh(getApplication())
+            val app = getApplication<Application>()
+            val changed = accountMutex.withLock {
+                if (generation != accountReadGeneration || result.loadError) return@withLock false
+                try {
+                    PlannerReminderManager.bindAccount(app, result.summary?.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
                 }
-            } else {
-                HomeWidgetManager.refresh(getApplication())
             }
+            if (!result.loadError) PlannerReminderManager.reconcile(app)
+            if (changed) HomeWidgetManager.onSignedOut(app) else HomeWidgetManager.refresh(app)
         }
     }
 
@@ -601,7 +589,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 val previousAccountId = _accountState.value.summary?.id
                 val (saved, needsLogin) = accountMutex.withLock {
                     val configured = withContext(Dispatchers.IO) {
-                        accountStore().stage(cleanUsn, dob, verification).also {
+                        PlannerReminderManager.mutate { accountStore().stage(cleanUsn, dob, verification) }.also {
                             if (previousAccountId != it.id) resetHomePreferences()
                         }
                     }
@@ -656,10 +644,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 val app = getApplication<Application>()
                 enableRemindersOnSettingsReturn = false
                 _reminderDeniedHint.value = false
-                PlannerReminderManager.onSignedOut(app)
                 accountMutex.withLock {
+                    PlannerReminderManager.onSignedOut(app) { accountStore().forget() }
                     withContext(Dispatchers.IO) {
-                        accountStore().forget()
                         resetHomePreferences()
                         dev.msritian.history.AcademicChangeManager.reconcileActiveAccount(app, null)
                     }
@@ -844,7 +831,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                             visible.any { it.id == id }
                         } ?: visible.maxByOrNull { it.semester }?.id
                         if (fallbackId != null) {
-                            store.edit { it[activeProfile] = fallbackId }
+                            PlannerReminderManager.mutate {
+                                store.edit { it[activeProfile] = fallbackId }
+                            }
                         }
                     }
                     restored
@@ -947,7 +936,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     internal fun changePlan(item: PlanItem, delete: Boolean, done: () -> Unit) = write(done, saving = _planSaving) {
         val profile = requireNotNull(state.value.profile)
         require(profile.id == item.profileId)
-        if (delete) repository.deletePlan(profile.id, item.id) else repository.savePlan(profile.id, item)
+        PlannerReminderManager.mutate {
+            if (delete) repository.deletePlan(profile.id, item.id) else repository.savePlan(profile.id, item)
+        }
         PlannerReminderManager.reconcile(getApplication())
         HomeWidgetManager.refresh(getApplication())
     }
@@ -955,7 +946,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
     internal fun deletePlans(profileId: String, ids: Set<String>, done: () -> Unit) =
         write(done, saving = _planSaving) {
             require(state.value.profile?.id == profileId)
-            repository.deletePlans(profileId, ids)
+            PlannerReminderManager.mutate {
+                repository.deletePlans(profileId, ids)
+            }
             PlannerReminderManager.reconcile(getApplication())
             HomeWidgetManager.refresh(getApplication())
         }
@@ -965,7 +958,9 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         require(profile.id == item.profileId)
         // Finish an accepted toggle even if Activity teardown clears the ViewModel.
         withContext(NonCancellable) {
-            repository.setPlanCompleted(profile.id, item.id, !item.completed)
+            PlannerReminderManager.mutate {
+                repository.setPlanCompleted(profile.id, item.id, !item.completed)
+            }
             PlannerReminderManager.reconcile(getApplication())
             HomeWidgetManager.refresh(getApplication())
         }
@@ -985,10 +980,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
             val accountId = accountState.summary?.id ?: return@launch
             if (autoEnable && status.canPost) {
                 ensureReminderNotificationChannel(getApplication())
-                store.edit {
-                    it[PlannerReminderPrefs.activeAccountId] = accountId
-                    it[PlannerReminderPrefs.enabledForAccount(accountId)] = true
-                }
+                PlannerReminderManager.setEnabled(getApplication(), accountId, true)
             }
             PlannerReminderManager.reconcile(getApplication())
         }
@@ -1042,10 +1034,7 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
         }
         accountMutex.withLock {
             if (_accountState.value.summary?.id != accountId) return@write
-            store.edit { prefs ->
-                prefs[PlannerReminderPrefs.activeAccountId] = accountId
-                prefs[PlannerReminderPrefs.enabledForAccount(accountId)] = enabled
-            }
+            PlannerReminderManager.setEnabled(getApplication(), accountId, enabled)
         }
         PlannerReminderManager.reconcile(getApplication())
     }

@@ -31,7 +31,69 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.time.LocalDate
 
+internal fun syntheticCreditsFile(context: android.content.Context, database: String): java.io.File {
+    require(database.startsWith("test-"))
+    val hash = java.security.MessageDigest.getInstance("SHA-256").digest(database.toByteArray())
+        .take(16).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+    return context.noBackupFilesDir.resolve("phase11-credits-v1-$hash.json")
+}
+
 class Phase11CreditsGpaUiTest {
+    // Run once with -e gpaRestart seed, force-stop, then run with -e gpaRestart reopen.
+    @Test
+    fun offlineProcessRestart() = runBlocking {
+        val phase = InstrumentationRegistry.getArguments().getString("gpaRestart")
+        PortalSyncEnvironment.configureTestEnvironment("test-gpa-restart.db") { error("Offline only") }
+        val profile = "fixture"
+        try {
+            if (phase != "reopen") {
+                CreditsGpaStore.clearForTests(app)
+                CreditsGpaStore.saveCourseScenario(app, profile, "CS401", 3.0, 0.0)
+                CreditsGpaStore.saveTarget(app, profile, "CS401", 0.0, "A")
+                CreditsGpaStore.backupState(app, profile)
+            }
+            val saved = CreditsGpaStore.getAccountState(app, profile)
+            assertEquals(dev.msritian.credits.CourseScenarioInput("CS401", 3.0, 0.0, 0.0, "A"),
+                saved.semesterInputs[profile]?.get("CS401"))
+        } finally {
+            if (phase != "seed") CreditsGpaStore.clearForTests(app)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test
+    fun interruptedAtomicWritesRespectCommittedBaseAndLegacyBackup() {
+        val file = syntheticCreditsFile(app, "test-atomic.db")
+        val legacy = java.io.File(file.path + ".bak")
+        val pending = java.io.File(file.path + ".new")
+        val atomic = android.util.AtomicFile(file)
+        atomic.delete()
+        try {
+            val store = dev.msritian.credits.CreditsGpaFileStore.atomic(file)
+            val saved = store.saveTarget("fixture", "CS401", 0.0, "A")
+            val bytes = file.readBytes()
+            legacy.writeText("{")
+            assertEquals(dev.msritian.credits.CreditsStatus.CORRUPT, store.reload())
+            check(runCatching { store.saveTarget("fixture", "CS401", 20.0, null) }.isFailure)
+            check(bytes.contentEquals(file.readBytes()) && legacy.readText() == "{")
+            check(legacy.delete())
+            check(file.renameTo(legacy))
+            val recovered = dev.msritian.credits.CreditsGpaFileStore.atomic(file)
+            assertEquals(saved, recovered.getAccountState(saved.accountKey))
+            pending.writeText("{")
+            assertEquals(saved, recovered.export(saved.accountKey))
+            check(bytes.contentEquals(file.readBytes()))
+            check(!pending.exists())
+            check(file.delete())
+            pending.writeText("{")
+            val interrupted = dev.msritian.credits.CreditsGpaFileStore.atomic(file)
+            check(runCatching { interrupted.saveTarget("fixture", "CS401", 20.0, null) }.isFailure)
+            check(!file.exists() && pending.readText() == "{")
+        } finally {
+            atomic.delete()
+        }
+    }
+
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
 
@@ -316,6 +378,19 @@ class Phase11CreditsGpaUiTest {
             click("Academics")
             click("Marks")
             click(app.getString(R.string.phase11_card_title))
+            awaitLabel("4 cr")
+            awaitLabel("Score 41/50 in SEE for an O")
+            val file = syntheticCreditsFile(app, dbName)
+            val held = java.io.File(file.path + ".held")
+            check(file.renameTo(held))
+            try {
+                CreditsGpaStore.reloadForTests(app)
+                awaitLabel("Retry loading GPA")
+                assertNoLabel("Set credits")
+            } finally {
+                check(held.renameTo(file))
+            }
+            click("Retry loading GPA")
             awaitLabel("4 cr")
             awaitLabel("Score 41/50 in SEE for an O")
 

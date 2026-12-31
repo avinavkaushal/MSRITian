@@ -29,6 +29,17 @@ import java.time.ZoneId
 import java.util.Locale
 
 class HomeWidgetPolicyTest {
+    @org.junit.Test fun ordinaryUpdatesPreserveDeadlinesAndExhaustion() {
+        var retry = nextWidgetRetry(null, 0, 100)
+        org.junit.Assert.assertEquals(WidgetRetry(1, 60100), retry)
+        for (index in 1..4) {
+            org.junit.Assert.assertEquals(retry, nextWidgetRetry(retry, 0, retry.deadline + 1))
+            retry = nextWidgetRetry(retry, index, retry.deadline)
+        }
+        org.junit.Assert.assertEquals(WidgetRetry(4, 0), retry)
+        org.junit.Assert.assertEquals(retry, nextWidgetRetry(retry, 0, 9999999))
+    }
+
     @Test fun unlockedReadFailureHidesDataWithoutAnUnlockPrompt() {
         val display = formatHomeWidgetDisplayModel(HomeWidgetSnapshot.ReadError)
         assertTrue(display.rows.isEmpty())
@@ -529,5 +540,11 @@ class HomeWidgetPolicyTest {
             assertFalse("Snapshot must not contain $term", snapshotProps.any { term in it })
             assertFalse("DisplayModel must not contain $term", displayProps.any { term in it })
         }
+    }
+
+    @org.junit.Test fun hiddenWidgetRetriesAreBounded() {
+        org.junit.Assert.assertEquals(listOf(1L, 5L, 15L, 30L),
+            (0..100).mapNotNull(::widgetRetryDelay).map { it / 60_000 })
+        org.junit.Assert.assertNull(widgetRetryDelay(-1))
     }
 }

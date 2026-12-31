@@ -39,3 +39,13 @@ Debug builds still include a share receiver and a temporary loopback sync servic
 ### Screen capture on Credits & GPA
 
 Profile, Settings, widget previews and PDF report options allow screenshots, including any visible student details. Account setup, login editing, backup passphrases and portal sync retain their own window protection.
+
+### Planner reminders during lock and recovery
+
+A reminder alarm is a request to recheck local state. It grants no access. The non-exported receiver checks device lock and compares the saved encrypted account with dashboard selection. [Unlocked-device Keystore protection](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec.Builder#setUnlockedDeviceRequired(boolean)) remains enabled on both keys. Android documents limitations on Android 12–14, including some biometric unlocks. A locked or unreadable account cannot authorize posting or completion. There is no Direct Boot copy of account data.
+
+The private notification keeps a generic public version without the title, course, scheduled time or actions. Android and the user's notification visibility settings control lock-screen presentation. Completion uses an immutable, occurrence-specific action. A current account, active semester, delivered token and open manual timed item must agree. Unlock and retries repeat reconciliation only. They never replay an attempted completion. Opening a notification still goes through the dashboard's account checks.
+
+Planner, widget and dashboard recovery dynamically register exported listeners exclusively for [ACTION_USER_PRESENT](https://developer.android.com/reference/android/content/Intent#ACTION_USER_PRESENT), a system-protected broadcast. This allows delivery from SystemUI under a separate UID. Never extend these filters with custom actions. Listeners ignore extras and request a fresh local check. The downstream Planner and widget action receivers remain non-exported. Planner uses a single immutable explicit retry PendingIntent carrying only a backoff counter, plus private `planner_recovery_state` preferences holding the backoff index (`0..98`), latest due local calendar minute, elapsed retry deadline and a 1-bit `cleanup_pending` flag (no account IDs, tokens, or planner content). Fixed opt-in diagnostics record locked, deferred, exhausted and delivered outcomes. Recovery uses local storage and makes no portal requests.
+
+Shared preferences are explicitly excluded from cloud backup and device transfer alongside files and databases. The recovery marker contains timing information and stays device-local. A widget retry carries only an index. Its private state records the index, elapsed deadline and boot count. Neither retry authorizes access to protected content.

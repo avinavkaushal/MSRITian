@@ -394,4 +394,176 @@ class PlannerReminderPolicyTest {
         )
         assertEquals(listOf("tz"), shiftedEast.dueReminders.map { it.item.id })
     }
+
+    @Test fun failedCredentialReadMustNotRunSignedOutReconciliation() {
+        val plans = listOf(timedPlan(), timedPlan("later", minute = 700), timedPlan("earlier", minute = 480))
+        val armed = plans.take(2).map { it.toReminderToken()!!.encode() }.toSet()
+        val delivered = setOf(plans.last().toReminderToken()!!.encode())
+        var tracking = armed to delivered
+        withReminderAccount(reminderAccount(accountA, false) { throw java.io.IOException() }) { account ->
+            val result = reconcilePlannerReminders(true, true, account, profileA4, plans, armed, delivered,
+                istMillis(2026, 12, 15, 9, 1), zoneIst)
+            tracking = result.nextArmed to result.nextDelivered
+        }
+        assertEquals(armed to delivered, tracking)
+    }
+
+    @Test fun accountGateNeverReadsLockedKeysAndSeparatesAbsenceFromFailure() {
+        assertEquals(ReminderAccount.Locked, reminderAccount(accountA, true) { throw AssertionError() })
+        assertEquals(ReminderAccount.SignedOut, reminderAccount(accountA, false) { null })
+        assertEquals(ReminderAccount.Mismatch, reminderAccount(accountA, false) { accountB })
+        assertEquals(ReminderAccount.MissingMetadata, reminderAccount(null, false) { accountA })
+        assertEquals(ReminderAccount.Invalid, reminderAccount(accountA, false) { throw javax.crypto.AEADBadTagException() })
+        repeat(3) {
+            assertEquals(ReminderAccount.Unavailable, reminderAccount(accountA, false) { throw java.io.IOException() })
+        }
+        assertEquals(ReminderAccount.Available(accountA), reminderAccount(accountA, false) { accountA })
+        org.junit.Assert.assertThrows(java.util.concurrent.CancellationException::class.java) {
+            reminderAccount(accountA, false) { throw java.util.concurrent.CancellationException() }
+        }
+    }
+
+    @Test fun boundedRecoveryPreservesTheNextFutureTrigger() {
+        val delays = (0..100).mapNotNull(::recoveryDelayMillis)
+        assertEquals(MAX_RECOVERY_ATTEMPTS, delays.size)
+        assertEquals(98, delays.size)
+        assertEquals(listOf(1L, 5L, 5L, 15L), delays.take(4).map { it / 60000 })
+        assertEquals(1_436L * 60_000L, delays.sum())
+        assertTrue(delays.sum() < MAX_REMINDER_DELIVERY_LAG_MS)
+        assertEquals(delays.sorted(), delays)
+        assertEquals(15L * 60_000L, delays.maxOrNull())
+        assertNull(recoveryDelayMillis(-1))
+        assertNull(recoveryDelayMillis(MAX_RECOVERY_ATTEMPTS))
+        val armed = setOf("bad", timedPlan().toReminderToken()!!.encode(),
+            timedPlan("next", minute = 600).toReminderToken()!!.encode())
+        assertEquals(istMillis(2026, 12, 15, 10, 0),
+            nextTrackedAlarm(armed, istMillis(2026, 12, 15, 9, 1), zoneIst))
+    }
+
+    @Test fun adaptiveRecoveryCoversExtendedLocksClampsToDeadlineAndStopsWithoutWork() {
+        val due0900 = timedPlan("due-1", date = "2026-12-15", minute = 540)
+        val due1000 = timedPlan("due-2", date = "2026-12-15", minute = 600)
+        val future1200 = timedPlan("fut-1", date = "2026-12-15", minute = 720)
+        val t0900 = istMillis(2026, 12, 15, 9, 0)
+        val armedDue = setOf(due0900.toReminderToken()!!.encode())
+
+        // Verify simulated lock durations across 5m..23h stay bounded at <= 30m and eligible.
+        var elapsedMs = 0L
+        var attempt = 0
+        val checkpointsMinutes = listOf(5L, 15L, 30L, 60L, 180L, 360L, 480L, 720L, 1080L, 1380L)
+        val seenCheckpoints = mutableSetOf<Long>()
+        while (attempt < MAX_RECOVERY_ATTEMPTS + 5) {
+            val now = t0900 + elapsedMs
+            val delay = adaptiveRecoveryDelayMillis(attempt, armedDue, now, zoneIst, keepWithoutOverdue = false)
+                ?: break
+            assertTrue("Delay must be <= 15 min: $delay", delay <= 15L * 60_000L)
+            assertTrue("Delay must be >= 1 min: $delay", delay >= 60_000L)
+            // Confirm reminder would still be delivered if unlocked at this tick.
+            val check = reconcilePlannerReminders(true, true, accountA, profileA4, listOf(due0900),
+                armedDue, emptySet(), now, zoneIst)
+            assertEquals(listOf("due-1"), check.dueReminders.map { it.item.id })
+            for (cp in checkpointsMinutes) {
+                if (elapsedMs >= cp * 60_000L) seenCheckpoints += cp
+            }
+            elapsedMs += delay
+            attempt++
+        }
+        assertEquals(checkpointsMinutes.toSet(), seenCheckpoints)
+        assertTrue("Total elapsed must stay strictly within 24h window: $elapsedMs", elapsedMs < MAX_REMINDER_DELIVERY_LAG_MS)
+
+        // Near 24h cutoff: 12 min left clamps 15m base delay to 11m (1m safety margin).
+        val t12MinLeft = t0900 + MAX_REMINDER_DELIVERY_LAG_MS - 12L * 60_000L
+        assertEquals(
+            11L * 60_000L,
+            adaptiveRecoveryDelayMillis(10, armedDue, t12MinLeft, zoneIst, keepWithoutOverdue = false),
+        )
+        // 2 min left clamps to 1m.
+        val t2MinLeft = t0900 + MAX_REMINDER_DELIVERY_LAG_MS - 2L * 60_000L
+        assertEquals(
+            60_000L,
+            adaptiveRecoveryDelayMillis(10, armedDue, t2MinLeft, zoneIst, keepWithoutOverdue = false),
+        )
+        // < 2 min left, at exact cutoff, and past cutoff return null (strictly preserves 1m margin before 24h cutoff).
+        assertNull(adaptiveRecoveryDelayMillis(10, armedDue, t0900 + MAX_REMINDER_DELIVERY_LAG_MS - 90_000L, zoneIst, false))
+        assertNull(adaptiveRecoveryDelayMillis(10, armedDue, t0900 + MAX_REMINDER_DELIVERY_LAG_MS - 30_000L, zoneIst, false))
+        assertNull(adaptiveRecoveryDelayMillis(10, armedDue, t0900 + MAX_REMINDER_DELIVERY_LAG_MS, zoneIst, false))
+        assertNull(adaptiveRecoveryDelayMillis(10, armedDue, t0900 + MAX_REMINDER_DELIVERY_LAG_MS + 1L, zoneIst, false))
+
+        // After one item expires, the next eligible deadline still gets retries.
+        val mixedOverdue = setOf(due0900.toReminderToken()!!.encode(), due1000.toReminderToken()!!.encode())
+        val afterDue1Expires = t0900 + MAX_REMINDER_DELIVERY_LAG_MS + 10L * 60_000L
+        assertEquals(
+            15L * 60_000L,
+            adaptiveRecoveryDelayMillis(10, mixedOverdue, afterDue1Expires, zoneIst, keepWithoutOverdue = false),
+        )
+
+        // Future-only armed reminder with keepWithoutOverdue=false schedules zero wasted retries.
+        val futureOnly = setOf(future1200.toReminderToken()!!.encode())
+        assertNull(adaptiveRecoveryDelayMillis(0, futureOnly, t0900, zoneIst, keepWithoutOverdue = false))
+        // Transient unlocked/cleanup failure (keepWithoutOverdue=true) still keeps bounded retry.
+        assertEquals(60_000L, adaptiveRecoveryDelayMillis(0, futureOnly, t0900, zoneIst, keepWithoutOverdue = true))
+        // Future reminder alongside overdue keeps retrying until overdue expires.
+        val futureAndOverdue = futureOnly + armedDue
+        assertEquals(
+            5L * 60_000L,
+            adaptiveRecoveryDelayMillis(2, futureAndOverdue, t0900 + 6L * 60_000L, zoneIst, keepWithoutOverdue = false),
+        )
+        // Exhaustion still returns null even with keepWithoutOverdue=true.
+        assertNull(adaptiveRecoveryDelayMillis(MAX_RECOVERY_ATTEMPTS, armedDue, t0900 + 60_000L, zoneIst, true))
+
+        // Timezone shift moving due0900 into Tokyo past expires cleanly and stops retries once > 24h.
+        val zoneTokyo = ZoneId.of("Asia/Tokyo")
+        val tokyoTrigger = computeReminderTriggerMillis(LocalDate.of(2026, 12, 15), 540, zoneTokyo)!!
+        assertEquals(
+            11L * 60_000L,
+            adaptiveRecoveryDelayMillis(10, armedDue, tokyoTrigger + MAX_REMINDER_DELIVERY_LAG_MS - 12L * 60_000L, zoneTokyo, false),
+        )
+        assertNull(adaptiveRecoveryDelayMillis(10, armedDue, tokyoTrigger + MAX_REMINDER_DELIVERY_LAG_MS + 1_000L, zoneTokyo, false))
+    }
+
+    @Test fun simultaneousDueRecoveryUsesLatestPlansAndNeverReplaysAfterClockRollback() {
+        val plans = (1..5).map { timedPlan("item-$it") }
+        val armed = plans.map { it.toReminderToken()!!.encode() }.toSet()
+        val current = listOf(plans[0], plans[1].copy(title = "Changed"), plans[2].copy(completed = true),
+            plans[3].copy(minute = 720))
+        val now = istMillis(2026, 12, 15, 9, 1)
+        val recovered = reconcilePlannerReminders(true, true, accountA, profileA4, current, armed, emptySet(), now, zoneIst)
+        assertEquals(current.take(2), recovered.dueReminders.map { it.item })
+        assertEquals(setOf(current.last().toReminderToken()!!.encode()), recovered.nextArmed)
+        for (time in listOf(now, now - 120000, now + 60000)) {
+            val next = reconcilePlannerReminders(true, true, accountA, profileA4, current,
+                recovered.nextArmed, recovered.nextDelivered, time, zoneIst)
+            assertTrue(next.dueReminders.isEmpty())
+            assertEquals(recovered.nextDelivered, next.nextDelivered)
+        }
+        for (delta in listOf(0L, 1L)) {
+            val late = reconcilePlannerReminders(true, true, accountA, profileA4, plans, armed,
+                emptySet(), now - 60000 + MAX_REMINDER_DELIVERY_LAG_MS + delta, zoneIst)
+            assertEquals(if (delta == 0L) 5 else 0, late.dueReminders.size)
+        }
+    }
+
+    @Test fun recoveryProtectsEarlierDeadlinesAndRenewsOnlyForNewOccurrences() {
+        val first = istMillis(2026, 12, 15, 9, 0)
+        val second = first + 3600000L
+        val tokens = setOf(timedPlan().toReminderToken()!!.encode(),
+            timedPlan("second", minute = 600).toReminderToken()!!.encode())
+        val now = first + MAX_REMINDER_DELIVERY_LAG_MS - 5 * 60000L
+        assertEquals(4 * 60000L, adaptiveRecoveryDelayMillis(10, tokens, now, zoneIst, false))
+        val slot = requireNotNull(newestDueSlot(tokens, now, zoneIst))
+        val west = ZoneId.of("America/Los_Angeles")
+        assertEquals(slot, newestDueSlot(tokens, now, west))
+        val earlier = requireNotNull(newestDueSlot(tokens, first, zoneIst))
+        assertTrue(earlier < slot)
+        assertEquals(10, recoveryAttempt(10, 0, slot, earlier))
+        assertEquals(10, recoveryAttempt(10, 0, slot, slot))
+        assertEquals(0, recoveryAttempt(MAX_RECOVERY_ATTEMPTS, 0, earlier, slot))
+        assertEquals(0, recoveryAttempt(50, 50, first, second))
+        assertEquals(50, recoveryAttempt(50, 0, second, second))
+        assertTrue(keepPendingRetry(3000, 1000, 3000))
+        assertFalse(keepPendingRetry(3000, 1000, 1000))
+        assertTrue(keepPendingRetry(3000, 3000, 1000))
+        assertTrue(keepPendingRetry(3000, 4000, 1000))
+        assertFalse(keepPendingRetry(0, 4000, 1000))
+    }
 }
