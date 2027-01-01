@@ -10,17 +10,21 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.activity.BackEventCompat
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -40,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -58,6 +65,7 @@ import dev.msritian.data.AcademicBatch
 import dev.msritian.data.Course
 import dev.msritian.data.CourseSnapshot
 import dev.msritian.data.CourseType
+import dev.msritian.data.TimetableEntry
 import dev.msritian.data.PlanItem
 import dev.msritian.data.PlanKind
 import dev.msritian.data.Profile
@@ -65,6 +73,8 @@ import dev.msritian.data.courseKey
 import dev.msritian.portal.ExamHistory
 import dev.msritian.portal.ExamPeriod
 import dev.msritian.portal.PortalAccountStore
+import dev.msritian.portal.PillStage
+import dev.msritian.portal.RefreshHandle
 import dev.msritian.portal.PortalRefreshActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.portal.configure
@@ -111,38 +121,35 @@ class PhysicalHeaderTest {
                         val materialSurface = MaterialTheme.colorScheme.surface
                         SideEffect { renderedColors.set(background to materialSurface) }
                         val inset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                        CollapsingPage(
-                            tab = Tab.HOME,
-                            scroll = scroll,
-                            inset = inset,
-                            enabled = true,
-                            modifier = Modifier.fillMaxSize().background(background)
-                                .padding(top = inset).verticalScroll(scroll)
-                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    greeting,
-                                    Modifier.weight(1f).largeHeaderTitle().semantics { heading() },
-                                    color = MsritianTheme.colors.textPrimary,
-                                    style = MaterialTheme.typography.headlineLarge,
-                                )
-                                HeaderActions {
-                                    SyncSemesterButton(busy = false, onClick = { syncClicks.incrementAndGet() })
-                                }
-                            }
-                            Canvas(Modifier.fillMaxWidth().height(1800.dp)) {
-                                val stripeHeight = 28.dp.toPx()
-                                repeat((size.height / stripeHeight).toInt()) { row ->
-                                    repeat(3) { column ->
-                                        val width = size.width / 3
-                                        val colors = listOf(Color(0xFFF25C54), Color(0xFF047CBB), Color(0xFFF6BF35))
-                                        drawRect(colors[(row + column) % colors.size],
-                                            Offset(column * width, row * stripeHeight), Size(width, stripeHeight))
+                        val layer = rememberGraphicsLayer()
+                        val range = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.toPx() }
+                        Box(Modifier.fillMaxSize().background(background)) {
+                            Column(Modifier.fillMaxSize().drawWithContent {
+                                layer.record { this@drawWithContent.drawContent() }
+                                drawLayer(layer)
+                            }.verticalScroll(scroll).padding(top = inset + headerHeight()).padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Text(greeting, Modifier.greetingFade(scroll) { 2f * range }.semantics { heading() }, color = MsritianTheme.colors.textPrimary,
+                                    style = MaterialTheme.typography.headlineLarge)
+                                Canvas(Modifier.fillMaxWidth().height(1800.dp)) {
+                                    val stripeHeight = 28.dp.toPx()
+                                    repeat((size.height / stripeHeight).toInt()) { row ->
+                                        repeat(3) { column ->
+                                            val width = size.width / 3
+                                            val colors = listOf(Color(0xFFF25C54), Color(0xFF047CBB), Color(0xFFF6BF35))
+                                            drawRect(colors[(row + column) % colors.size],
+                                                Offset(column * width, row * stripeHeight), Size(width, stripeHeight))
+                                        }
                                     }
                                 }
                             }
+                            val sync = HeaderAction(HeaderIcon.SYNC, syncLabel, "home_sync_semester_button") {
+                                syncClicks.incrementAndGet()
+                            }
+                            GlassHeader(HeaderPage("Home", null, sync), null, null, layer, inset,
+                                fraction = { 0f }, progress = { (scroll.value / range).coerceIn(0f, 1f) },
+                                reveal = { (scroll.value / range - 2f).coerceIn(0f, 1f) },
+                                cancel = {}, toTop = {})
                         }
                     }
                 }
@@ -159,8 +166,7 @@ class PhysicalHeaderTest {
                 awaitVisible(syncLabel)
                 assertTrue(visibleNodes(Tab.HOME.label).isEmpty())
                 clickAction(syncLabel)
-                runner.waitForIdleSync()
-                assertEquals(index * 2 + 1, syncClicks.get())
+                eventually("expanded sync dispatched once") { syncClicks.get() == index * 2 + 1 }
 
                 val theme = if (useDark) "dark" else "light"
                 captureFrame(activity, "home-$theme-expanded")
@@ -172,8 +178,7 @@ class PhysicalHeaderTest {
                 assertTrue(visibleNodes(greeting).isEmpty())
                 captureFrame(activity, "home-$theme-collapsed")
                 clickAction(syncLabel)
-                runner.waitForIdleSync()
-                assertEquals(index * 2 + 2, syncClicks.get())
+                eventually("pinned sync dispatched once") { syncClicks.get() == index * 2 + 2 }
 
                 scrollTo(activity, 0)
                 awaitVisible(greeting) { it.isHeading }
@@ -211,8 +216,16 @@ class PhysicalHeaderTest {
             }
             runBlocking {
                 val repository = DashboardModel.sharedRepository(app)
-                repository.savePortalBatch(AcademicBatch(Profile(profileId, "Sample Learner", 4), courses), savedAt)
+                repository.savePortalBatch(AcademicBatch(Profile(profileId, "Sample Learner", 4, branch = "EIE"), courses), savedAt)
                 DashboardModel.selectActiveProfile(app, profileId)
+                // Guarantee a scrollable Home even on a tall display. Use the fixture clock's local day.
+                courses.forEachIndexed { index, snapshot ->
+                    val start = 480 + 60 * index
+                    repository.saveTimetableEntry(profileId, TimetableEntry(
+                        "header-class-$index", profileId, snapshot.course.id,
+                        LocalDate.now(clock).dayOfWeek.value, start, start + 50,
+                    ))
+                }
                 List(16) { index ->
                     PlanItem(
                         profileId, "sample-task-$index", PlanKind.entries[index % 4], "Sample plan ${index + 1}",
@@ -239,6 +252,64 @@ class PhysicalHeaderTest {
                 runBlocking { withTimeout(5000) { model.state.first { it.appearance == appearance } } }
                 val theme = appearance.name.lowercase()
 
+                if (InstrumentationRegistry.getArguments().getString("frameRuns") == "true") {
+                    if (appearance == Appearance.LIGHT) continue
+                    fun shell(command: String) = android.os.ParcelFileDescriptor.AutoCloseInputStream(
+                        runner.uiAutomation.executeShellCommand(command)
+                    ).bufferedReader().use { it.readText() }
+                    fun measure(name: String, action: () -> Unit) {
+                        SystemClock.sleep(900)
+                        repeat(6) { i ->
+                            shell("dumpsys gfxinfo ${app.packageName} reset")
+                            action()
+                            SystemClock.sleep(500)
+                            val stats = shell("dumpsys gfxinfo ${app.packageName} framestats")
+                            java.io.File(app.filesDir, "frames-$name-$i").writeText(stats)
+                        }
+                        java.io.File(app.filesDir, "frames-$name-mem").writeText(shell("dumpsys meminfo ${app.packageName}"))
+                    }
+                    fun scroll() {
+                        shell("input swipe 540 1740 540 620 700")
+                        SystemClock.sleep(450)
+                        shell("input swipe 540 620 540 1740 700")
+                    }
+                    measure("home", ::scroll)
+                    val handle = RefreshHandle()
+                    runner.runOnMainSync {
+                        handle.stage = PillStage.FETCHING
+                        model.refresh.value = handle
+                    }
+                    measure("sync") { SystemClock.sleep(2500) }
+                    selectTab(Tab.ACADEMICS)
+                    measure("active", ::scroll)
+                    runner.runOnMainSync { model.refresh.value = null }
+                    measure("academics", ::scroll)
+                    clickAction("Resources")
+                    awaitVisible("Change branch and semester")
+                    clickAction("Syllabus")
+                    awaitVisible("Back to Resources")
+                    val dispatcher = screen.onBackPressedDispatcher
+                    measure("back") {
+                        fun event(p: Float) = BackEventCompat(400f * p, 400f, p, BackEventCompat.EDGE_LEFT)
+                        runner.runOnMainSync { dispatcher.dispatchOnBackStarted(event(0f)) }
+                        for (step in 1..24) {
+                            runner.runOnMainSync { dispatcher.dispatchOnBackProgressed(event(step / 30f)) }
+                            SystemClock.sleep(30)
+                        }
+                        runner.runOnMainSync { dispatcher.dispatchOnBackCancelled() }
+                    }
+                    continue
+                }
+                if (InstrumentationRegistry.getArguments().getString("headerPreview") == "true") {
+                    previewHeader(screen, model)
+                    continue
+                }
+                runner.uiAutomation.waitForIdle(400, 5000)
+                captureFrame(screen, "dashboard-home-$theme")
+                val nameBounds = bounds(awaitVisible("Sample") { it.isHeading })
+                val syncBounds = bounds(awaitVisible(syncLabel))
+                assertTrue("Greeting should share the sync row", nameBounds.top < syncBounds.bottom)
+                assertTrue("Name must clear Sync", !Rect.intersects(nameBounds, syncBounds))
                 selectTab(Tab.ACADEMICS)
                 checkDashboardHeader(screen, Tab.ACADEMICS, theme, listOf(syncLabel)) {
                     val monitor = runner.addMonitor(PortalRefreshActivity::class.java.name,
@@ -264,7 +335,7 @@ class PhysicalHeaderTest {
                     // The incoming page exposes its heading before the Back hit target settles.
                     runner.uiAutomation.waitForIdle(400, 3000)
                     // Back is fixture navigation. Exercise the actual header controls by touch.
-                    val back = generateSequence(awaitVisible("Back")) { it.parent }
+                    val back = generateSequence(awaitVisible("Back to Planner")) { it.parent }
                         .first { it.isEnabled && it.isClickable }
                     check(back.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     awaitVisible(Tab.PLANNER.label) { it.isHeading }
@@ -286,8 +357,16 @@ class PhysicalHeaderTest {
                     clickAction("Back to Profile")
                     awaitVisible(Tab.PROFILE.label) { it.isHeading }
                 }
+                assertTrue("Hidden Home heading", visibleNodes("Sample").none { it.isHeading })
                 selectTab(Tab.HOME)
                 awaitVisible("Sample") { it.isHeading }
+                clickAction("Month")
+                awaitVisible("Week")
+                selectTab(Tab.PROFILE)
+                awaitVisible(Tab.PROFILE.label) { it.isHeading }
+                selectTab(Tab.HOME)
+                awaitVisible("Sample") { it.isHeading }
+                awaitVisible("Month")
             }
         } finally {
             activity?.let { runner.runOnMainSync { it.finish() } }
@@ -334,21 +413,22 @@ class PhysicalHeaderTest {
                 runner.runOnMainSync { model.chooseAppearance(appearance) }
                 runBlocking { withTimeout(5000) { model.state.first { it.appearance == appearance } } }
                 scrollTo(screen, 0)
-                val title = awaitVisible(app.getString(R.string.phase11_card_title))
-                val card = generateSequence(title) { it.parent }.first { it.isClickable }
-                val cardArea = bounds(card).apply { inset(-pixels(12), -pixels(12)) }
+                val title = app.getString(R.string.phase11_card_title)
+                awaitVisible(title)
+                val (entry, _) = settledCardBounds(screen, "credits_gpa_entry", title)
+                val cardArea = Rect(entry).apply { inset(-pixels(12), -pixels(12)) }
                 val theme = appearance.name.lowercase()
                 captureFrame(screen, "credits-card-$theme", cardArea)
-                clickAction(app.getString(R.string.phase11_card_title))
+                tapCenter(entry)
                 awaitVisible("Back to marks")
                 clickAction("Back to marks")
                 awaitVisible(app.getString(R.string.credits_gpa_entry_subtitle))
 
-                val profileTab = generateSequence(awaitVisible(Tab.PROFILE.label)) { it.parent }.first { it.isClickable }
-                val slot = bounds(profileTab)
-                // Sample the inactive tab interior above its icon, away from the dock rim.
-                val area = Rect(slot.left + pixels(12), slot.top + pixels(1),
-                    slot.right - pixels(12), slot.top + pixels(6))
+                val homeTab = generateSequence(awaitVisible(Tab.HOME.label)) { it.parent }.first { it.isClickable }
+                val slot = bounds(homeTab)
+                // Sample behind the moving subject names, inside the inactive Home slot.
+                val area = Rect(slot.left + pixels(12), slot.top + pixels(6),
+                    slot.right - pixels(12), slot.bottom - pixels(6))
                 val initial = dockPixels(area)
                 val sawContent = listOf(61, 117, 181, 237).any { offset ->
                     scrollTo(screen, pixels(offset))
@@ -366,12 +446,30 @@ class PhysicalHeaderTest {
                 scrollTo(screen, Int.MAX_VALUE)
                 runner.uiAutomation.waitForIdle(400, 5000)
                 val lastTitle = courses.last().course.name
-                val lastRow = generateSequence(awaitVisible(lastTitle)) { it.parent }.first { it.isClickable }
-                assertTrue("The final course should clear the dock", bounds(lastRow).bottom <= slot.top)
-                clickAction(lastTitle)
-                awaitVisible(lastTitle) { it.isHeading }
-                clickAction(AcademicsSection.MARKS.label)
-                awaitVisible(lastTitle) { !it.isHeading }
+                val tag = "marks_card_${courses.last().course.code}"
+                // Exercise both the title and the original card centre. Neither tap
+                // may fall back to a semantics action or depend on a cached icon rect.
+                for (target in listOf("title", "centre")) {
+                    awaitVisible("Open $lastTitle")
+                    val lastRow = generateSequence(awaitVisible(lastTitle)) { it.parent }
+                        .first { it.isVisibleToUser && it.isEnabled && it.isClickable }
+                    val row = bounds(lastRow)
+                    // Wait for the real scroll and return transition to settle before one physical tap.
+                    val (card, titleArea) = settledCardBounds(screen, tag, lastTitle)
+                    val hit = if (target == "title") titleArea else card
+                    assertTrue("The final course should clear the dock", maxOf(card.bottom, row.bottom) <= slot.top)
+                    assertTrue("Tap $hit outside card $card", card.contains(hit.centerX(), hit.centerY()))
+                    tapCenter(hit)
+                    try {
+                        awaitVisible("Back to marks")
+                    } catch (failure: AssertionError) {
+                        throw AssertionError("Missed $target in $theme, hit=$hit card=$card accessibility=$row dock=$slot", failure)
+                    }
+                    awaitVisible(lastTitle) { it.isHeading }
+                    clickAction("Back to marks")
+                    eventually("Marks detail dismissed") { visibleNodes("Back to marks").isEmpty() }
+                    awaitVisible(lastTitle) { !it.isHeading }
+                }
             }
         } finally {
             activity?.let { runner.runOnMainSync { it.finish() } }
@@ -381,6 +479,130 @@ class PhysicalHeaderTest {
             app.deleteDatabase(database)
             PortalSyncEnvironment.clearTestEnvironment()
         }
+    }
+
+    // Opt-in recording sequence. Exercise real dashboard navigation with a synthetic handle.
+    private fun previewHeader(screen: MainActivity, model: DashboardModel) {
+        val sync = app.getString(R.string.portal_sync_action)
+        val cancel = app.getString(R.string.cancel_floating_sync)
+        fun swipe() {
+            val display = app.resources.displayMetrics
+            val x = display.widthPixels / 2
+            val h = display.heightPixels
+            runner.uiAutomation.executeShellCommand("input swipe $x ${h * 3 / 4} $x ${h / 4} 850")
+                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { stream -> stream.readBytes() } }
+            SystemClock.sleep(450)
+        }
+        fun start(): RefreshHandle {
+            val handle = RefreshHandle()
+            runner.runOnMainSync {
+                handle.cancel = { model.refresh.value = null }
+                handle.stage = PillStage.SIGNING_IN
+                model.refresh.value = handle
+            }
+            awaitVisible(cancel) { it.isEnabled && it.isClickable }
+            SystemClock.sleep(650)
+            return handle
+        }
+        awaitVisible(sync)
+        swipe()
+        awaitVisible(Tab.HOME.label) { it.isHeading && it.isClickable }
+        clickAction(Tab.HOME.label) { it.isHeading }
+        awaitVisible("Sample") { it.isHeading }
+        eventually("Home pill hidden at rest") { visibleNodes(Tab.HOME.label).none { it.isHeading } }
+        val first = start()
+        runner.runOnMainSync { first.stage = PillStage.FETCHING }
+        selectTab(Tab.ACADEMICS)
+        awaitVisible(app.getString(R.string.sync_pill_fetching)) { it.isHeading && it.isClickable && it.liveRegion == View.ACCESSIBILITY_LIVE_REGION_POLITE }
+        swipe()
+        clickAction(cancel)
+        awaitVisible(sync)
+        clickAction(Tab.ACADEMICS.label) { it.isHeading }
+        awaitVisible("Resources")
+        SystemClock.sleep(500)
+        clickAction("Resources")
+        awaitVisible("Change branch and semester")
+        val second = start()
+        clickAction("Syllabus")
+        awaitVisible("Back to Resources")
+        runner.runOnMainSync { second.stage = PillStage.CIE }
+        awaitVisible(app.getString(R.string.sync_pill_cie))
+        swipe()
+        runner.runOnMainSync { second.stage = PillStage.SAVING }
+        awaitVisible(cancel) { !it.isEnabled }
+        SystemClock.sleep(750)
+        runner.runOnMainSync { second.stage = PillStage.UPDATED }
+        awaitVisible(app.getString(R.string.sync_pill_updated))
+        awaitVisible("Syllabus") { it.isHeading }
+        SystemClock.sleep(500)
+        clickAction("Syllabus") { it.isHeading }
+        SystemClock.sleep(700)
+        fun swipeBack(commit: Boolean) {
+            val dispatcher = screen.onBackPressedDispatcher
+            runner.runOnMainSync {
+                dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 400f, 0f, BackEventCompat.EDGE_LEFT))
+                dispatcher.dispatchOnBackProgressed(BackEventCompat(140f, 400f, .55f, BackEventCompat.EDGE_LEFT))
+            }
+            SystemClock.sleep(250)
+            runner.runOnMainSync {
+                if (commit) dispatcher.onBackPressed() else dispatcher.dispatchOnBackCancelled()
+            }
+            runner.uiAutomation.waitForIdle(400, 5000)
+        }
+        fun checkResources() {
+            awaitVisible("Change branch and semester")
+            awaitVisible(Tab.ACADEMICS.label) { it.isHeading }
+            awaitVisible(sync) { it.isEnabled }
+            eventually("Syllabus Back removed") { visibleNodes("Back to Resources").isEmpty() }
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            swipeBack(commit = false)
+            awaitVisible("Syllabus") { it.isHeading }
+            awaitVisible("Back to Resources")
+            assertTrue(visibleNodes(sync).isEmpty())
+        }
+        clickAction("Back to Resources")
+        checkResources()
+        if (Build.VERSION.SDK_INT >= 34) {
+            clickAction("Syllabus")
+            awaitVisible("Back to Resources")
+            runner.uiAutomation.waitForIdle(400, 5000)
+            swipeBack(commit = true)
+            checkResources()
+        }
+        clickAction("Favourites")
+        awaitVisible("Import PDF")
+        val third = start()
+        runner.runOnMainSync { third.stage = PillStage.FETCHING }
+        clickAction("Back to Resources")
+        awaitVisible("Change branch and semester")
+        clickAction("Attendance")
+        awaitVisible("Attendance by subject")
+        selectTab(Tab.PLANNER)
+        clickAction("Week")
+        awaitVisible(cancel)
+        clickAction(cancel)
+        awaitVisible(Tab.PLANNER.label) { it.isHeading }
+        assertTrue(visibleNodes(app.getString(R.string.planner_reminders_title)).isEmpty())
+        clickAction("To-do")
+        clickAction("Archive")
+        awaitVisible("Back to Planner")
+        start()
+        clickAction("Back to Planner")
+        awaitVisible("Archive")
+        selectTab(Tab.PROFILE)
+        awaitVisible(cancel)
+        clickAction(cancel)
+        val settings = app.getString(R.string.profile_settings_title)
+        clickAction(settings)
+        awaitVisible("Back to Profile")
+        start()
+        clickAction("Back to Profile")
+        awaitVisible(cancel)
+        clickAction(cancel)
+        awaitVisible(settings)
+        selectTab(Tab.HOME)
+        awaitVisible("Sample")
     }
 
     private fun dockPixels(area: Rect): IntArray {
@@ -403,8 +625,21 @@ class PhysicalHeaderTest {
         verifyActions: () -> Unit,
     ) {
         val name = "${tab.name.lowercase()}-$theme"
-        val heading = awaitVisible(tab.label) { it.isHeading }
-        val expandedTitle = bounds(heading)
+        // The heading label changes before AnimatedContent finishes resizing the pill.
+        fun settledTitle(): Rect {
+            var last: Rect? = null
+            var since = SystemClock.uptimeMillis()
+            eventually("stable $tab heading") {
+                val current = visibleNodes(tab.label).singleOrNull { it.isHeading }?.let(::bounds)
+                if (current != last) {
+                    last = current
+                    since = SystemClock.uptimeMillis()
+                }
+                current != null && SystemClock.uptimeMillis() - since >= 300
+            }
+            return checkNotNull(last)
+        }
+        val expandedTitle = settledTitle()
         val expandedActions = actions.map { bounds(awaitVisible(it)) }
         if (tab != Tab.PROFILE) captureFrame(activity, "$name-expanded")
         verifyActions()
@@ -414,16 +649,18 @@ class PhysicalHeaderTest {
         if (tab != Tab.PROFILE) captureFrame(activity, "$name-partial")
         scrollTo(activity, pixels(160))
         val collapsed = bounds(awaitVisible(tab.label) { it.isHeading })
-        assertTrue("${tab.label} title did not become compact", collapsed.height() < expandedTitle.height())
-        assertTrue("${tab.label} compact title did not move toward the center", collapsed.centerX() > expandedTitle.centerX())
+        assertTrue(abs(expandedTitle.centerX() - collapsed.centerX()) <= 1)
+        assertTrue(abs(expandedTitle.centerY() - collapsed.centerY()) <= 1)
         actions.zip(expandedActions).forEach { (label, expanded) ->
-            assertTrue("$label did not pin above its expanded position", bounds(awaitVisible(label)).top < expanded.top)
+            assertEquals(expanded, bounds(awaitVisible(label)))
         }
         if (tab != Tab.PROFILE) captureFrame(activity, "$name-collapsed")
         verifyActions()
-
-        scrollTo(activity, 0)
-        assertEquals(expandedTitle, bounds(awaitVisible(tab.label) { it.isHeading }))
+        clickAction(tab.label) { it.isHeading }
+        if (tab == Tab.ACADEMICS) eventually("top of Academics") { visibleNodes("Resources").isNotEmpty() }
+        if (tab == Tab.PLANNER) awaitVisible("Week")
+        runner.uiAutomation.waitForIdle(400, 5000)
+        assertEquals(expandedTitle, settledTitle())
     }
 
     private fun selectTab(tab: Tab) {
@@ -432,14 +669,26 @@ class PhysicalHeaderTest {
 
     private fun clickAction(label: String, predicate: (AccessibilityNodeInfo) -> Boolean = { true }) {
         // Compose can expose the icon description below its clickable button.
-        val action = generateSequence(awaitVisible(label, predicate)) { it.parent }
-            .first { it.isVisibleToUser && it.isEnabled && it.isClickable }
-        val hit = bounds(action)
+        awaitVisible(label, predicate)
+        // Reacquire after page movement and movable-content reparenting. The old
+        // bounds can still be present in the accessibility cache during a slide.
+        if (label == "Back to marks") {
+            runner.uiAutomation.waitForIdle(400, 5000)
+        } else runner.uiAutomation.waitForIdle(180, 1500)
+        val hit = bounds(generateSequence(awaitVisible(label, predicate)) { it.parent }
+            .first { it.isVisibleToUser && it.isEnabled && it.isClickable })
+        tapCenter(hit)
+    }
+
+    private fun tapCenter(hit: Rect) {
         val start = SystemClock.uptimeMillis()
         MotionEvent.obtain(start, start, MotionEvent.ACTION_DOWN, hit.exactCenterX(), hit.exactCenterY(), 0).also {
+            it.source = InputDevice.SOURCE_TOUCHSCREEN
             try { runner.sendPointerSync(it) } finally { it.recycle() }
         }
+        SystemClock.sleep(60)
         MotionEvent.obtain(start, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, hit.exactCenterX(), hit.exactCenterY(), 0).also {
+            it.source = InputDevice.SOURCE_TOUCHSCREEN
             try { runner.sendPointerSync(it) } finally { it.recycle() }
         }
     }
@@ -447,16 +696,62 @@ class PhysicalHeaderTest {
     private fun bounds(node: AccessibilityNodeInfo) = Rect().also(node::getBoundsInScreen)
 
     @OptIn(ExperimentalComposeUiApi::class)
-    private fun scrollTo(activity: MainActivity, pixels: Int) {
-        fun composeRoot(view: View): ViewRootForTest? {
-            if (view is ViewRootForTest) return view
-            if (view is ViewGroup) repeat(view.childCount) { index ->
-                composeRoot(view.getChildAt(index))?.let { return it }
-            }
-            return null
+    private fun composeRoot(view: View): ViewRootForTest? {
+        if (view is ViewRootForTest) return view
+        if (view is ViewGroup) repeat(view.childCount) { index ->
+            composeRoot(view.getChildAt(index))?.let { return it }
         }
+        return null
+    }
 
+    // A title becomes accessible before a slide or a theme change finishes.
+    // Require stationary screen coordinates, then send exactly one physical tap.
+    private fun settledCardBounds(activity: MainActivity, tag: String, title: String): Pair<Rect, Rect> {
+        var geometry = courseBounds(activity, tag, title)
+        var since = SystemClock.uptimeMillis()
+        eventually("stationary card $tag") {
+            val next = courseBounds(activity, tag, title)
+            if (next != geometry) {
+                geometry = next
+                since = SystemClock.uptimeMillis()
+            }
+            activity.hasWindowFocus() && SystemClock.uptimeMillis() - since >= 250
+        }
+        return geometry
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun courseBounds(activity: MainActivity, tag: String, title: String): Pair<Rect, Rect> {
+        fun SemanticsNode.findNode(matches: (SemanticsNode) -> Boolean): SemanticsNode? =
+            if (matches(this)) this else children.firstNotNullOfOrNull { it.findNode(matches) }
+
+        lateinit var result: Pair<Rect, Rect>
+        runner.runOnMainSync {
+            val root = checkNotNull(composeRoot(activity.window.decorView))
+            val card = checkNotNull(root.semanticsOwner.unmergedRootSemanticsNode.findNode {
+                it.config.getOrNull(SemanticsProperties.TestTag) == tag
+            })
+            val text = checkNotNull(card.findNode {
+                it.config.getOrNull(SemanticsProperties.Text)?.any { label -> label.text == title } == true
+            })
+            val origin = IntArray(2)
+            root.view.getLocationOnScreen(origin)
+            fun SemanticsNode.screenBounds() = with(boundsInRoot) {
+                Rect(left.roundToInt(), top.roundToInt(), right.roundToInt(), bottom.roundToInt()).apply {
+                    offset(origin[0], origin[1])
+                    check(!isEmpty) { "Course target has no visible bounds" }
+                }
+            }
+            result = card.screenBounds() to text.screenBounds()
+        }
+        return result
+    }
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private fun scrollTo(activity: MainActivity, pixels: Int) {
         fun SemanticsNode.scrollables(): Sequence<SemanticsNode> = sequence {
+            // Unmerged semantics also contains the retained, unplaced academic overview.
+            if (!layoutInfo.isPlaced) return@sequence
             if (config.getOrNull(SemanticsProperties.VerticalScrollAxisRange) != null) yield(this@scrollables)
             children.forEach { yieldAll(it.scrollables()) }
         }
@@ -480,9 +775,23 @@ class PhysicalHeaderTest {
             return position
         }
 
-        eventually("scrollable dashboard viewport") { positionBy(move = true) != null }
+        var requested: Float? = null
+        var settledSince = 0L
         eventually("dashboard scroll to $pixels px") {
-            positionBy(move = false)?.let { (actual, target) -> abs(actual - target) <= 1f } == true
+            val (actual, target) = positionBy(move = false) ?: return@eventually false
+            // A page of additional rows can extend the range while moving to the end.
+            if (requested != target) {
+                requested = target
+                settledSince = 0L
+                positionBy(move = true)
+            }
+            if (abs(actual - target) > 1f) {
+                settledSince = 0L
+                return@eventually false
+            }
+            if (pixels != Int.MAX_VALUE) return@eventually true
+            if (settledSince == 0L) settledSince = SystemClock.uptimeMillis()
+            SystemClock.uptimeMillis() - settledSince >= 250
         }
     }
 

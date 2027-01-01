@@ -197,6 +197,14 @@ class NavigationGlassTest {
                 }
                 glide(Tab.ACADEMICS, Tab.PROFILE)
                 glide(Tab.PROFILE, Tab.HOME)
+                glide(Tab.HOME, Tab.PLANNER)
+                glide(Tab.PLANNER, Tab.HOME)
+                glide(Tab.HOME, Tab.ACADEMICS)
+                glide(Tab.ACADEMICS, Tab.PLANNER)
+                glide(Tab.PLANNER, Tab.ACADEMICS)
+                glide(Tab.ACADEMICS, Tab.PROFILE)
+                glide(Tab.PROFILE, Tab.ACADEMICS)
+                glide(Tab.ACADEMICS, Tab.HOME)
             }
         } finally {
             runner.runOnMainSync { activity.finish() }

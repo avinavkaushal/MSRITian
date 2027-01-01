@@ -14,6 +14,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -84,7 +86,20 @@ data class MsritianColors(
     val terminal get() = surface
     val sidebar get() = background
     val track get() = if (isDark && !inOverlay) surface else control
+    // In dark sheets both control and surface inherit the selected tab color.
+    val segmentTrack get() = if (track == selection) surfaceElevated else track
     val cardStroke get() = if (isDark) androidx.compose.foundation.BorderStroke(1.dp, cardBorder) else null
+}
+
+internal fun MsritianColors.readableInk(preferred: Color, fill: Color): Color {
+    val base = fill.luminance() + .05f
+    // Darken light-mode inks or lift dark-mode inks only as far as the tinted surface needs.
+    for (step in 0..20) {
+        val ink = lerp(preferred, textPrimary, step / 20f)
+        val light = ink.luminance() + .05f
+        if (maxOf(light, base) >= 4.5f * minOf(light, base)) return ink
+    }
+    return textPrimary
 }
 
 internal val GlassWhite = Color.White
@@ -149,7 +164,6 @@ data class MsritianShapes(
     val button: CornerBasedShape = RoundedCornerShape(14.dp),
     val input: CornerBasedShape = RoundedCornerShape(14.dp),
     val card: CornerBasedShape = RoundedCornerShape(16.dp),
-    val segmentedTrack: CornerBasedShape = RoundedCornerShape(18.dp),
     val segmentedThumb: CornerBasedShape = RoundedCornerShape(14.dp),
     val sheet: CornerBasedShape = RoundedCornerShape(24.dp),
 )

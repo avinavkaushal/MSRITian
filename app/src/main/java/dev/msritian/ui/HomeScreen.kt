@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -149,6 +150,9 @@ private const val INITIAL_MONTH_PAGE = 24
 // Time column (min 48dp) + gaps; keeps timetable dividers aligned with the course text.
 private val TIMETABLE_DIVIDER_INDENT = 80.dp
 
+internal fun canReuseHome(todaySelected: Boolean, expanded: Boolean, editing: Boolean, requested: Boolean) =
+    todaySelected && !expanded && !editing && !requested
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun HomeScreen(
@@ -165,6 +169,8 @@ internal fun HomeScreen(
     labBatch: String?,
     onOpenBelowTargetCourses: () -> Unit,
     calendarAnchor: Modifier = Modifier,
+    greetingModifier: Modifier? = null,
+    onReuseChanged: (Boolean) -> Unit = {},
 ) {
     val colors = MsritianTheme.colors
     val active = state.profile
@@ -193,6 +199,7 @@ internal fun HomeScreen(
     var monthExpanded by rememberSaveable { mutableStateOf(false) }
 
     HomeHeader(
+        greetingModifier = greetingModifier,
         firstName = firstName,
         greetingHour = localTime.hour,
         busy = busy,
@@ -239,10 +246,13 @@ internal fun HomeScreen(
     val todaySmartDay = remember(today, now, smartIndex) {
         resolveSmartDaySchedule(today, now, smartIndex)
     }
-    val selectedSmartDay = remember(selectedDate, now, smartIndex) {
+    val selectedSmartDay = if (selectedDate == today) todaySmartDay else remember(selectedDate, now, smartIndex) {
         resolveSmartDaySchedule(selectedDate, now, smartIndex)
     }
     var smartOverrideRequest by remember(active.id) { mutableStateOf<SmartOverrideSheetRequest?>(null) }
+
+    val reusable = canReuseHome(selectedDate == today, monthExpanded, smartOverrideRequest != null, requestedDate != null)
+    androidx.compose.runtime.SideEffect { onReuseChanged(reusable) }
 
     OverallAttendanceCard(
         courses = courses,
@@ -319,6 +329,7 @@ private fun formatGreetingFirstName(firstName: String?, locale: Locale): String?
 
 @Composable
 private fun HomeHeader(
+    greetingModifier: Modifier?,
     firstName: String?,
     greetingHour: Int,
     busy: Boolean,
@@ -336,7 +347,7 @@ private fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
-            modifier = Modifier.weight(1f).largeHeaderTitle(),
+            modifier = Modifier.weight(1f).then(greetingModifier ?: Modifier.largeHeaderTitle()),
             verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
         ) {
             Text(
@@ -355,7 +366,7 @@ private fun HomeHeader(
                     .semantics { heading() },
             )
         }
-        HeaderActions {
+        if (greetingModifier == null) HeaderActions {
             SyncSemesterButton(
                 busy = busy,
                 onClick = onSyncClick,
@@ -779,7 +790,7 @@ private fun CalendarScheduleCard(
         val targetMonth = (INITIAL_MONTH_PAGE + ChronoUnit.MONTHS.between(baseMonth, YearMonth.from(selectedDate)).toInt())
             .coerceIn(0, MONTH_PAGE_COUNT - 1)
         if (monthPagerState.currentPage != targetMonth && !monthPagerState.isScrollInProgress) {
-            monthPagerState.scrollToPage(targetMonth)
+            monthPagerState.requestScrollToPage(targetMonth)
         }
     }
 
@@ -940,6 +951,7 @@ private fun CalendarScheduleCard(
                 animationSpec = if (animatorsEnabled) tween(300) else snap(),
                 label = "Calendar height",
             )
+            val monthVisible by remember { derivedStateOf { expandedFraction > 0f } }
             val gridMonth = baseMonth.plusMonths((monthPagerState.currentPage - INITIAL_MONTH_PAGE).toLong())
             val gridWeeks = remember(gridMonth) { monthGridWeeks(gridMonth) }
             val selectedWeek = gridWeeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0)
@@ -979,7 +991,8 @@ private fun CalendarScheduleCard(
                         Modifier.fillMaxWidth().testTag("home_month_grid_container")
                             .then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {}),
                     ) {
-                        HorizontalPager(
+                        // Keep the pager state, but skip measuring an invisible month on Home entry.
+                        if (monthExpanded || monthVisible) HorizontalPager(
                             state = monthPagerState,
                             userScrollEnabled = monthExpanded,
                             modifier = Modifier
@@ -1273,7 +1286,7 @@ internal fun SyncSemesterButton(
         contentAlignment = Alignment.Center,
     ) {
         GlassActionFill()
-        RefreshGlyph(
+        SyncGlyph(
             tint = colors.onAccentContainer,
             spinning = busy,
             modifier = Modifier.size(24.dp),
@@ -1282,11 +1295,13 @@ internal fun SyncSemesterButton(
 }
 
 @Composable
-internal fun RefreshGlyph(
-    tint: Color,
-    modifier: Modifier = Modifier,
-    spinning: Boolean = false,
-) {
+internal fun SyncGlyph(tint: Color, modifier: Modifier, spinning: Boolean = false) {
+    Icon(painterResource(R.drawable.ic_sync), contentDescription = null,
+        modifier = modifier.spinWhenBusy(spinning), tint = tint)
+}
+
+@Composable
+private fun Modifier.spinWhenBusy(spinning: Boolean): Modifier {
     val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
     val rotation = if (spinning && animatorsEnabled) {
         val transition = rememberInfiniteTransition(label = "refreshGlyphSpin")
@@ -1304,11 +1319,16 @@ internal fun RefreshGlyph(
         0f
     }
 
-    Canvas(
-        modifier.graphicsLayer {
-            if (rotation != 0f) rotationZ = rotation
-        },
-    ) {
+    return graphicsLayer { rotationZ = rotation }
+}
+
+@Composable
+internal fun RefreshGlyph(
+    tint: Color,
+    modifier: Modifier = Modifier,
+    spinning: Boolean = false,
+) {
+    Canvas(modifier.spinWhenBusy(spinning)) {
         val stroke = 1.75.dp.toPx()
         val inset = maxOf(stroke * 1.5f, size.minDimension * 0.14f)
         val radius = ((size.minDimension / 2f) - inset).coerceAtLeast(1f)

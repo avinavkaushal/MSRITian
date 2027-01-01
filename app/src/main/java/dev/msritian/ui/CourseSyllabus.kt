@@ -9,11 +9,15 @@ import dev.msritian.resources.*
 import kotlinx.coroutines.*
 import java.io.File
 
+// Only immutable catalogue entries shipped in this APK. Never cache students or file status.
+@Volatile private var bundledIndexes: Map<String, CourseIndex>? = null
+
 @Composable
 internal fun rememberIndexes(): Map<String, CourseIndex> {
     val assets = LocalContext.current.assets
-    return produceState(emptyMap<String, CourseIndex>(), assets) {
-        value = withContext(Dispatchers.IO) { assets.courseIndexes() }
+    return produceState(bundledIndexes ?: emptyMap(), assets) {
+        if (value.isNotEmpty()) return@produceState
+        value = withContext(Dispatchers.IO) { assets.courseIndexes().also { bundledIndexes = it } }
     }.value
 }
 
@@ -41,6 +45,12 @@ internal fun CoursePicker(entries: List<Destination>, dismiss: () -> Unit, selec
 
 @Composable
 internal fun RowScope.CourseSyllabusAction(code: String, semester: Int) {
+    CourseSyllabusControl(code, semester) { Spacer(Modifier.weight(1f)) }
+}
+
+// The shared header hosts the button, so registering it must not add a list row.
+@Composable
+internal fun CourseSyllabusControl(code: String, semester: Int, beforeButton: @Composable () -> Unit = {}) {
     val indexes = rememberIndexes()
     val context = LocalContext.current
     val matches = remember(indexes, code, semester) {
@@ -77,10 +87,15 @@ internal fun RowScope.CourseSyllabusAction(code: String, semester: Int) {
             }
         }
     }
-    Spacer(Modifier.weight(1f))
-    TextButton(colors = dev.msritian.ui.accentButtonColors(), enabled = !busy, onClick = {
-        if (matches.size == 1) open(matches.single()) else choosing = true
-    }) { Text(if (busy) "Downloading…" else "View syllabus") }
+    val launch = { if (matches.size == 1) open(matches.single()) else choosing = true }
+    val label = if (busy) "Downloading…" else "View syllabus"
+    val controls = LocalPageControls.current
+    if (controls != null) {
+        controls.Publish(if (busy) HeaderIcon.LOADING else HeaderIcon.BOOK, label, !busy, launch)
+    } else {
+        beforeButton()
+        TextButton(colors = accentButtonColors(), enabled = !busy, onClick = launch) { Text(label) }
+    }
     if (choosing) CoursePicker(matches, { choosing = false }, ::open)
     if (failed) AppAlertDialog(onDismissRequest = { failed = false },
         title = { Text("Couldn’t download syllabus") },

@@ -92,10 +92,10 @@ private const val BOUNDARY_HYSTERESIS_FRACTION = 0.07f
 private const val PICKUP_TO_HAPTIC_MIN_GAP_MS = 30L
 private const val BOUNDARY_TO_RELEASE_HAPTIC_GAP_MS = 80L
 
-private val TAP_POSITION_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 430f)
-private val SNAP_POSITION_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.84f, stiffness = 480f)
-private val LIFT_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.80f, stiffness = 500f)
-private val SETTLE_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 460f)
+internal val TAP_POSITION_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 430f)
+internal val SNAP_POSITION_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.84f, stiffness = 480f)
+internal val LIFT_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.80f, stiffness = 500f)
+internal val SETTLE_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 460f)
 
 private class TabSlotLayout {
     val centers = FloatArray(Tab.entries.size)
@@ -227,14 +227,6 @@ internal fun supportsRichHaptics(context: Context): Boolean {
     ).all { it == Vibrator.VIBRATION_EFFECT_SUPPORT_YES }
 }
 
-internal fun triggerThresholdHaptic(
-    view: View,
-    haptic: HapticFeedback,
-    supportsRichHaptics: Boolean,
-) {
-    TabHaptics(view, haptic, supportsRichHaptics).trigger(TabHapticEvent.PICKUP)
-}
-
 @Composable
 internal fun rememberWheelTick(): () -> Unit {
     val view = LocalView.current
@@ -362,6 +354,7 @@ internal fun BrandHeader(demo: Boolean = false) {
 internal class DockMotion {
     val stretch = mutableFloatStateOf(1f)
     private var center: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>? = null
+    val isMoving: Boolean get() = center?.isRunning == true
     fun position(initial: Float) = center ?: Animatable(initial).also { center = it }
 }
 
@@ -502,6 +495,12 @@ internal fun TabBar(
                                 finishDrag(tab, 0f)
                             }
                             return@LaunchedEffect
+                        }
+                        // Let the heavier tabs finish their first layout before starting the spring clock.
+                        if ((tab == Tab.HOME || tab == Tab.ACADEMICS) && motionTarget != tab &&
+                            ValueAnimator.areAnimatorsEnabled()) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            if (isDragging || pendingPress) return@LaunchedEffect
                         }
                         if (motionTarget != tab) {
                             glideTo(tab, pillCenterX.velocity, TAP_POSITION_SPRING)

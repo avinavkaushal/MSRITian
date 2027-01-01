@@ -11,13 +11,21 @@ internal enum class AbsoluteGrade(val letter: String, val minimum: Int, val poin
 
     fun requiredSee(cie: Double): Double? {
         if (this == F || cie !in 20.0..50.0) return null
-        return (ceil((minimum - cie) * 2) / 2).coerceAtLeast(17.5).takeIf { it <= 50.0 }
+        return (ceil((minimum - cie) * 2) / 2).coerceAtLeast(PASS_MINIMUM_SEE).takeIf { it <= 50.0 }
     }
+}
+
+internal const val PASS_MINIMUM_SEE = 17.5
+
+internal fun gradeTargets(cie: Double): List<Pair<AbsoluteGrade, Double?>> {
+    val targets = AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.map { it to it.requiredSee(cie) }
+    val highestAtPass = targets.firstOrNull { it.second == PASS_MINIMUM_SEE }?.first
+    return targets.filter { (grade, need) -> need != PASS_MINIMUM_SEE || grade == highestAtPass }
 }
 
 internal fun predictGrade(cie: Double, see: Double): AbsoluteGrade? {
     if (cie !in 20.0..50.0 || see !in 0.0..50.0) return null
-    if (see < 17.5) return AbsoluteGrade.F
+    if (see < PASS_MINIMUM_SEE) return AbsoluteGrade.F
     return AbsoluteGrade.entries.first { cie + see >= it.minimum }
 }
 

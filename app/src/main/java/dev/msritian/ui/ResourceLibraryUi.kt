@@ -4,6 +4,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import dev.msritian.resources.LibraryDocument
 import dev.msritian.resources.ResourceLibrary
+import dev.msritian.resources.ResourceLibraryState
 import kotlinx.coroutines.delay
 
 @Composable
@@ -39,3 +40,14 @@ internal fun rememberResourceLibrary(): ResourceLibrary {
 @Composable
 internal fun ResourceLibrary.observeState() =
     remember(this) { observe() }.collectAsState(initial = remember(this) { snapshot() })
+
+// The Resources parent stays mounted behind its details. Use its existing snapshot
+// and preference listener instead of reading and parsing the library again on entry.
+internal class ResourceLibrarySession(val library: ResourceLibrary, val documents: State<ResourceLibraryState>)
+
+@Composable
+internal fun rememberLibrarySession(): ResourceLibrarySession {
+    val library = rememberResourceLibrary()
+    val documents = library.observeState()
+    return remember(library, documents) { ResourceLibrarySession(library, documents) }
+}

@@ -5,7 +5,6 @@ import dev.msritian.data.CourseSnapshot
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
-import java.text.NumberFormat
 import java.util.Locale
 
 const val DEFAULT_GRADE_POINT_SCALE = 10.0
@@ -884,10 +883,6 @@ fun formatGpaValue(value: Double?): String {
 fun formatCreditValue(value: Double): String {
     if (!value.isFinite()) return "—"
     val rounded = BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros()
-    val normalized = if (rounded.compareTo(BigDecimal.ZERO) == 0) BigDecimal.ZERO else rounded
-    return NumberFormat.getNumberInstance(Locale.US).apply {
-        maximumFractionDigits = 2
-        minimumFractionDigits = 0
-        isGroupingUsed = false
-    }.format(normalized)
+    // Already rounded and ungrouped. Plain notation also keeps 1000 out of exponent form.
+    return rounded.toPlainString()
 }

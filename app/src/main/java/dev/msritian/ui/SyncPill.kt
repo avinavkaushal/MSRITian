@@ -168,8 +168,13 @@ private fun dotGlow(color: Color) = Brush.radialGradient(
     center = Offset.Zero, radius = 1f,
 )
 
+private val orbitDirections = Array(6) { i ->
+    val angle = i * (PI / 3).toFloat()
+    Offset(cos(angle), sin(angle))
+}
+
 @Composable
-private fun SyncDots(phase: State<Float>, cluster: State<Float>, check: State<Float>, foreground: Color) {
+internal fun SyncDots(phase: State<Float>, cluster: State<Float>, check: State<Float>, foreground: Color) {
     val checkGlow = remember { dotGlow(GlassWhite) }
     val glow = remember(foreground) { if (foreground == GlassWhite) checkGlow else dotGlow(foreground) }
     val glowScale = if (foreground == GlassBlack) 2.2f else 4f
@@ -182,14 +187,16 @@ private fun SyncDots(phase: State<Float>, cluster: State<Float>, check: State<Fl
         // clockwise leading edge, then fades along the longer trailing arc.
         val compact = cluster.value
         val orbit = size.minDimension * .31f * (1f - .62f * compact) * (1f - collapse)
-        if (collapse < 1f) for (i in 0 until 6) {
-            val spacing = (PI / 3).toFloat()
-            val angle = i * spacing - t
-            val age = (4f * t / spacing + 6f - i) % 6f
+        val x = orbit * cos(t)
+        val y = orbit * sin(t)
+        val head = 4f * t / (PI / 3).toFloat() + 6f
+        if (collapse < 1f) for (i in orbitDirections.indices) {
+            val age = (head - i) % 6f
             if (age >= 5f) continue
             val strength = if (age < 1f) sin(age * PI.toFloat() / 2f) else (5f - age) / 4f
             val opacity = (strength * 1.6f).coerceAtMost(1f)
-            val point = center + Offset(cos(angle), sin(angle)) * orbit
+            val unit = orbitDirections[i]
+            val point = center + Offset(unit.x * x + unit.y * y, unit.y * x - unit.x * y)
             val radius = (1.35f + 1.45f * strength + .6f * compact) * density * (1f - collapse)
             translate(point.x, point.y) {
                 scale(radius * glowScale, pivot = Offset.Zero) {

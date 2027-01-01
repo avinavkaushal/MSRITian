@@ -319,6 +319,7 @@ class Phase11CreditsGpaUiTest {
             awaitLabel("Overall CGPA")
             click("Hide GPA records")
             awaitLabel("Show GPA records")
+            awaitLabel("GPA records hidden")
             assertNoLabel("Overall CGPA")
             val predictorLabel = app.getString(R.string.phase11_card_title)
             assertNoLabel(predictorLabel)
@@ -333,7 +334,8 @@ class Phase11CreditsGpaUiTest {
             val heading = awaitNode("Credits title") { it.text?.toString() == predictorLabel }
             val parentBounds = android.graphics.Rect().also { back.getBoundsInScreen(it) }
             val titleBounds = android.graphics.Rect().also { heading.getBoundsInScreen(it) }
-            check(parentBounds.centerY() < titleBounds.top)
+            check(kotlin.math.abs(parentBounds.centerY() - titleBounds.centerY()) <= 1)
+            check(parentBounds.right <= titleBounds.left)
             assertNoLabel("Published records")
             awaitLabelContaining("Below the 20/50 CIE cutoff")
             awaitSecureWindow(false)

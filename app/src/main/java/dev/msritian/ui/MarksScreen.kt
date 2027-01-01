@@ -84,13 +84,11 @@ internal fun MarksSection(
     courses: List<CourseSnapshot>,
     onSelectCourse: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        courses.forEach { snapshot ->
-            MarksCompactCard(
-                snapshot = snapshot,
-                onClick = { onSelectCourse(snapshot.course.id) },
-            )
-        }
+    PageRows(courses, { it.course.id }, gap = 10.dp) { snapshot ->
+        MarksCompactCard(
+            snapshot = snapshot,
+            onClick = { onSelectCourse(snapshot.course.id) },
+        )
     }
 }
 
@@ -339,40 +337,39 @@ internal fun MarksCourseDetailScreen(
         targetCustomized ||
         hasActiveEstimateInput || pendingZeroIds.isNotEmpty()
 
-    DetailPageHeader(AcademicsSection.MARKS.label, course.name, "Back to marks", onBack,
-        backModifier = Modifier.testTag("marks_detail_back_button")) {
+    if (LocalPageControls.current != null) {
+        syllabusSemester?.let { CourseSyllabusControl(course.code, it) }
+    } else DetailPageHeader(AcademicsSection.MARKS.label, course.name, "Back to marks", onBack,
+        subtitle = course.code, backModifier = Modifier.testTag("marks_detail_back_button")) {
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = course.code,
-            style = MsritianTheme.typography.captionMedium,
-            color = colors.muted,
-        )
-        if (course.type != CourseType.OTHER) {
-            Surface(
-                shape = MsritianTheme.shapes.badge,
-                color = colors.highlight,
-                contentColor = colors.text,
-            ) {
+    if (course.type != CourseType.OTHER || course.sourceDate != null) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (course.type != CourseType.OTHER) {
+                Surface(
+                    shape = MsritianTheme.shapes.badge,
+                    color = colors.highlight,
+                    contentColor = colors.text,
+                ) {
+                    Text(
+                        text = course.type.label,
+                        style = MsritianTheme.typography.captionMedium,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    )
+                }
+            }
+            course.sourceDate?.let { date ->
                 Text(
-                    text = course.type.label,
-                    style = MsritianTheme.typography.captionMedium,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    text = "Updated $date",
+                    style = MsritianTheme.typography.caption,
+                    color = colors.muted,
                 )
             }
-        }
-        course.sourceDate?.let { date ->
-            Text(
-                text = "Updated $date",
-                style = MsritianTheme.typography.caption,
-                color = colors.muted,
-            )
         }
     }
 
@@ -695,6 +692,7 @@ private fun MarksTargetControl(
                 selected = presets.firstOrNull { abs(it - target) < 0.01 },
                 onSelect = { onTargetChange(number(it), abs(it - defaultMarksTarget(scenarioMax)) >= 0.01) },
                 label = ::number,
+                trackColor = colors.control,
                 role = Role.RadioButton,
                 fitLabels = true,
                 modifier = Modifier.testTag("marks_target_presets"),

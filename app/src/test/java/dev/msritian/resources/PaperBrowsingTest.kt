@@ -5,6 +5,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PaperBrowsingTest {
+    @Test fun resourceLabelKeepsYearForRoutingOnly() {
+        val selected = profileResourceContext(Profile("sample", "Sample", 5, branch = "EIE"))
+        assertEquals("EIE · Sem 5", selected.label)
+        assertEquals(3, selected.year)
+    }
+
     private val context = profileResourceContext(Profile("sample", "Sample", 2, branch = "EIE"))
     private val curriculum = ArchiveCurriculum(sequenceOf("course|EIE|2|26ZZ21|required|Signals"))
     private val enrollment = ArchiveEnrollment(context, mapOf("26ZZ21" to "SIGNALS"))

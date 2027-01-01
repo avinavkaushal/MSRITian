@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import androidx.test.platform.app.InstrumentationRegistry
@@ -74,6 +75,23 @@ class Phase4MarksUiTest {
                 awaitLabelContaining("Target met at 45/50")
                 click("50")
                 awaitLabelContaining("Max 45/50")
+                click("Decrease CIE target")
+                awaitLabel("49")
+                runner.uiAutomation.waitForIdle(400, 5000)
+                val middle = awaitNode("40 preset") { it.text?.toString() == "40" }
+                val rect = android.graphics.Rect().also(middle::getBoundsInScreen)
+                val image = checkNotNull(runner.uiAutomation.takeScreenshot())
+                try {
+                    val dy = (14 * screen.resources.displayMetrics.density).toInt()
+                    val palette = if (dark) msritianDarkColors() else msritianLightColors()
+                    val expected = palette.control.toArgb()
+                    val pixel = image.getPixel(rect.centerX(), rect.centerY() + dy)
+                    check(kotlin.math.abs(android.graphics.Color.red(pixel) - android.graphics.Color.red(expected)) <= 3) {
+                        "Custom target track lost its contrast in dark=$dark: ${pixel.toUInt().toString(16)}"
+                    }
+                } finally {
+                    image.recycle()
+                }
                 assertNoLabel("Avg 2 tests")
                 assertNoLabel("Best 2 of 3")
             }

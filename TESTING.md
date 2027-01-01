@@ -1,5 +1,157 @@
 # Testing MSRITian
 
+## v1.0.46 (76) · 1 January 2027
+
+**Artifacts.** The production candidate is built at `app/build/outputs/apk/release/app-release-unsigned.apk`. The production signing destination is `app/build/verified/1.0.46/MSRITian-v1.0.46.apk`. Keep the matching checksum and R8 mapping privately beside the signed APK. The debug APK and test APK are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+
+**Pre-release performance.** Measured before the course-code and offline-message changes. The same Galaxy A52s ran the temporary offline optimized fixture in `/tmp/msr-perf-0101/deep/app/build/outputs/apk/release/app-release.apk`. One warm-up and five measured circuits per build, compared with the previous skip-guard run. Medians in ms use FrameMetrics samples by intended vsync in the first second after the scripted action. The second-frame estimate is intended vsync plus duration minus the action timestamp. It is not a measurement of when a pixel first changed on the display.
+
+| Route | Median peak before → after | Second frame completion before → after | Missed deadlines before → after |
+| --- | ---: | ---: | ---: |
+| Course Attendance | 77 → 53 | 92 → 79 | 7 → 10 |
+| Syllabus | 78 → 50 | 91 → 82 | 8 → 10 |
+
+The phone recorded 70 of 75 deadline misses in the first 110 ms before the change and 64 of 67 after it. For the two routes above all misses after the change occurred in that interval. GPA peaked at 46 ms versus 44 and Question Papers at 50 ms versus 40. The runs are small and used synthetic data. The temporary package was removed. The separate manual Optimized app was later uninstalled on request. The installed production 1.0.45 update time was unchanged.
+
+On the API 37 ARM64 emulator, median peak frames fell from 33 to 19 ms for Course Attendance and 34 to 19 ms for Syllabus in the fresh normal-speed comparison. Discarded a run with no intermediate pill positions after the reduced-motion test. The course slide test initially missed the final resting position during compilation and passed in isolation and again after restarting with animations enabled.
+
+**Final release checkout.** All 336 JVM, 53 JavaScript and 11 Python tests passed. The compact debug, test and unsigned release APKs built offline. Debug lint reported 0 errors, 66 warnings and 3 hints. Release lint reported 0 errors, 62 warnings and 3 hints. The Android Gradle plugin warned that compile SDK 37.2 is above its tested 37.1. Package, asset, alignment, version, ARM64 and signer checks passed. The signed APK is 113,704,807 bytes with SHA-256 `160155b909ff9b52f5fc30d7a6dc0fa7c95faf4f4950dfd5ea150bb2c0b82b76`.
+
+**API 37 emulator.** All 20 targeted methods passed. Coverage included course headings with a single code and badge spacing on Attendance and Marks, page motion and Back, GPA, calendars, simulations, large text and RTL header geometry, the connection illustration and Retry with keyboard visible, cached search, favourites, offline PDF opening, navigation glass, header actions and the tour. The connection case injected a failed listing into the UI and simulated recovery. No live library outage, personal sign-in, complete instrumentation suite or Android 11 device test. The final UI changes were exercised on the emulator only.
+
+**Signed install gate.** An isolated offline ARM64 emulator launched the production v1.0.45 APK, upgraded in place to v1.0.46 with the first-install timestamp unchanged, and reopened after force-stop. A separate clean install and launch of the same signed v1.0.46 APK also passed. These checks used ADB and did not exercise the public in-app download and Android confirmation flow.
+
+## Final preparation guard and side-by-side test APK · 1 January 2027
+
+The offline benchmark APK is `/tmp/msr-perf-0101/deep/app/build/outputs/apk/release/app-release.apk`. The manual test APK is `/tmp/msr-perf-0101/personal/app/build/outputs/apk/release/app-release.apk`, built from the checkout with application ID `dev.acadence.sessioncheck.optimized` and launcher label **MSRITian Optimized**. Both use R8, resource shrinking and local test signing. The isolated Gradle builds omit release lint. The manual app uses the ordinary release sources, including networking, and has its own storage. Neither APK is a production upgrade.
+
+**Final phone result.** The same Galaxy A52s completed 72 actions with recorded frame metrics across twelve routes, one warm-up and five measured circuits. Across 15 returns to Marks the 600–1,000 ms interval went from 30/225 recorded samples over deadline with the wait-and-retry version to 1/175 with the skip guard. Across the full first second those counts were 47 and 17. The largest sampled pill step stayed at about 7.7% of travel. Median peak frames in ms changed from 47 to 44 for GPA, 43 to 40 for papers, 47 to 43 for Home → Marks, 51 to 41 for Planner → Marks and 50 to 53 for Profile → Marks. GPA missed 6/213 deadlines and papers missed 11/218. The short run cannot establish small differences as repeatable gains. The synthetic app was removed.
+
+**Manual installation.** Verified the separately signed optimized APK, network permission and non-debuggable flag. It launched in the foreground and remained running after the debug app and its instrumentation runner were removed for the primary phone user. The production package remained at 1.0.45 with its last-update timestamp unchanged. No account migration or live portal test was performed.
+
+## Academic page opening on the Galaxy A52s · 1 January 2027
+
+The synthetic optimized control and candidate used `/tmp/msr-perf-0101/{entry,deep}/app/build/outputs/apk/release/app-release.apk`. Each has a separate package, local test signing, minification, and no Internet permission. The Galaxy A52s ran the same eight-course fixture as the emulator, with one warm-up and five measured circuits of each build. The first control recorded FrameMetrics but the trace stream was empty. Repeated the control with the corrected Perfetto stream. Measurements use scripted Compose actions, not physical finger taps.
+
+The debug APK and instrumentation APK are under `app/build/outputs/apk/{debug/app-debug.apk,androidTest/debug/app-debug-androidTest.apk}`. The offline wrapper completed 336 JVM tests. All 18 targeted API 37 emulator cases passed, including new assertions after a pause on Marks and Resources, an immediate GPA reopening, search restoration, cached favourites, navigation, Home and tour checks. Extra runs passed GPA seed and reopen across process stop and two reduced-motion cases. No full instrumentation suite, live portal requests or personal records were used.
+
+**Phone measurements.** Median longest frame in ms from the first second after a tap. FrameMetrics uses whole milliseconds. The first preparation variant still used the static header local and waited 450 ms. The next used observable header controls and 260 ms. The last phone build also waited for an active dock animation to finish.
+
+| Route | Control | Repeated control | Initial preparation | Scoped header | Wait for glide |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Credits & GPA | 72 | 75 | 75 | 45 | 47 |
+| Question Papers | 58 | 62 | 64 | 44 | 43 |
+| Home → Marks | 54 | 53 | 56 | 61 | 47 |
+| Planner → Marks | 55 | 56 | 59 | 51 | 51 |
+| Profile → Marks | 64 | 63 | 65 | 52 | 50 |
+
+**Perfetto.** In the repeated control, the largest main-thread Compose recomposition and layout slices during the first 350 ms were 38.9 and 23.2 ms for GPA, 36.0 and 18.7 ms for papers. On the last phone run the largest were 24.4 and 6.7 ms for GPA, 28.7 and 9.1 ms for papers. These slices may nest. Only the traced subset of taps is represented. Separately, the largest sampled dock step on all three returns to Marks stayed at about 7.7% of travel.
+
+**Limits.** The last phone run still exceeded the recorded frame deadline on 6/215 GPA and 10/220 papers samples versus 11/215 and 6/220 in the repeated control. Reducing peak latency did not eliminate jank. The three returns to Marks collectively rose from 8 to 47 over-deadline frames. Inspection showed late work after the glide, including a burst about 830 ms after one Home → Marks tap. The final source skips that preparation when scrolling or gliding at the check instead of retrying. This last adjustment has no phone timing result. A fast tap before preparation still takes the ordinary entry path. Test packages were removed and the production 1.0.45 timestamp was unchanged. The last two isolated profiling builds omitted release lint, which ran on the initial profiling build.
+
+**Final guard verification.** On the final source, 16/18 emulator tests passed in the grouped run. The Planner keyboard assertion and a calendar collapse with only three distinct positions failed again separately. Both passed after a no-snapshot emulator restart with the same APKs, normal animation settings and unchanged assertions. This leaves two intermittent results with no proven cause. The 14 focused GPA, navigation, header and resource cases passed together. The extra process restart and reduced-motion tests also passed. The emulator was shut down.
+
+## GPA, Home and Question Papers · 1 January 2027
+
+**Scope.** Offline synthetic API 37 emulator only. The debug artifacts are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Temporary optimized test APKs live under `/tmp/msr-perf-0101/{fix,entry}/app/build/outputs/apk/release/app-release.apk` with separate application IDs, local signing, R8 and no Internet permission. The existing release app and phone were outside this pass.
+
+**Checks.** The project wrapper ran `:app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest` offline with one worker. After cancelling a stalled compiler, the successful build used in-process Kotlin and a temporary 3 GB Gradle heap. All 336 JVM tests passed. The targeted instrumentation groups passed 4 GPA and slide tests, 4 header and navigation tests, 6 papers and resources tests, and 4 calendar, Planner and tour tests. The new assertions cover hidden Home accessibility, week reset after an expanded month and loading shape geometry in both layout directions.
+
+**Timing method.** Each optimized fixture used eight courses, eight timetable entries and sixteen plans. One warm-up and five measured circuits used the same scripted Compose actions on the same emulator. Each cell gives the median first sampled frame, longest frame and highest draw duration in milliseconds for the first second by intended vsync. These whole-millisecond FrameMetrics samples do not measure touch latency. Draw duration excludes GPU work.
+
+| Route | Before · first / peak / draw | After · first / peak / draw |
+| --- | ---: | ---: |
+| Credits & GPA | 27 / 34 / 12 | 24 / 33 / 6 |
+| Academics → Home | 24 / 35 / 6 | 17 / 20 / 2 |
+| Planner → Home | 26 / 34 / 5 | 17 / 20 / 1 |
+| Profile → Home | 19 / 34 / 6 | 17 / 20 / 2 |
+| Question Papers | 31 / 36 / 10 | 33 / 34 / 7 |
+
+The median largest sampled Home pill step stayed at about 14% of travel. Question Papers exceeded the recorded deadline in 5/120 samples after vs 8/120 before. GPA did so in 6/115 vs 7/115. Small changes can be noise. The runs were separated by several hours. There is no evidence of a faster initial Question Papers frame or of smoothness on a physical 120 Hz display.
+
+**Extra passes.** GPA seed and reopen passed across a forced debug app stop. Course/GPA navigation and paper empty search with the keyboard passed again with animator scale zero. Restored settings, removed the temporary benchmark packages and closed the emulator. Live downloads, a long memory soak and physical-device performance remain untested in this pass.
+
+## Interaction fixes and targeted retest · 1 January 2027
+
+The emulator uses `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. The separate synthetic phone variants are built under `/tmp/msr-perf-0101/fix/app/build/outputs/apk/` as `debug/app-debug.apk` and `release/app-release.apk`. The phone packages use the test IDs `dev.msritian.perflabfix.debug` and `dev.msritian.perflabfix`. Both have local test signing and no Internet permission. Only the latter uses R8 and resource shrinking. Neither is a distribution or upgrade APK.
+
+**Phone procedure.** On the same Galaxy A52s (Android 14, 120 Hz), each build ran one warm-up and five measured circuits of twelve routes. The fixture used eight courses, eight timetable slots and sixteen tasks. The earlier debug and optimized results are from the interaction audit. After running the new builds, repeated the pre-fix optimized fixture from `/tmp/msr-perf-0101/opt/app/build/outputs/apk/release/app-release.apk` as a timing control. The first USB install lost the connection. Testing resumed after reconnection. All three temporary phone packages were removed. Read-only checks confirmed release 1.0.45 had the same last-update time before and after. No live portal activity, personal data or production upgrade.
+
+**Median longest frame per activation in ms.** Frames are grouped by intended vsync in the first second after the scripted action. The device emitted whole-ms FrameMetrics samples. Differences of a few milliseconds may reflect ordinary variation.
+
+| Route | Debug before | Debug after | R8 before | R8 after | R8 before repeated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Home → Marks | 290 | 163 | 78 | 49 | 81 |
+| Planner → Marks | 285 | 173 | 86 | 50 | 82 |
+| Profile → Marks | 315 | 217 | 79 | 59 | 85 |
+| Home → Attendance | 332 | 134 | 97 | 55 | 99 |
+| Attendance detail | 308 | 269 | 89 | 82 | 96 |
+| Credits & GPA | 202 | 299 | 58 | 92 | 57 |
+| Syllabus | 186 | 184 | 69 | 65 | 67 |
+| Question papers | 151 | 144 | 56 | 59 | 57 |
+| Home → Resources | 112 | 108 | 50 | 48 | 54 |
+| Academics → Home | 197 | 242 | 65 | 72 | 72 |
+| Planner → Home | 213 | 201 | 68 | 65 | 68 |
+| Profile → Home | 226 | 232 | 64 | 76 | 71 |
+
+The updated debug and R8 builds showed intermediate pill positions on all 15 measured entries into Marks per build. On R8 the median largest sampled step was 7.7% of the trip from each source. The repeated pre-fix control still measured 43.9% from both Home and Planner. Graphics-layer samples cannot establish what the display actually presented. Whole-run gfxinfo reported 630/8,364 janky frames in debug and 278/9,625 in R8. These runs include startup and navigation between measured windows.
+
+The GPA peak increased. In the optimized runs the median time to the end of the last frame over 32 ms was 113 ms before, 106 ms after and 120 ms for the repeated control. Across five measured windows, 13/195, 5/215 and 10/193 frames respectively exceeded their truncated deadline. This is a change in when work occurs, with a remaining initial pause. Profile to Home and Question papers also had higher peaks than both optimized controls. No claim of universal speedup or sustained 120 Hz.
+
+**Regression coverage.** Offline wrapper build and 333 JVM tests passed. Thirty distinct targeted methods passed on the API 37 emulator across the original run and reruns. These include the glass dock, segmented control, headers, course and GPA navigation, calculator corrections, hidden GPA records, Planner, Archive, offline timetable import, search restoration and Quick Tour. Initial failures included a stale scroll extent, restored header geometry, a GPA visibility assertion, the first task lookup and a selector tap. Retests used placed nodes, waited for the hidden state, followed the growing list extent and avoided injecting scrolling during first-viewport checks. The final drag followed by a tap passed 3/3. The 300 ms calendar motion passed at normal speed using the easing-aware check and at 5× with the original 5 dp bound. Both offline benchmark APKs also completed six emulator circuits each.
+
+For 501 synthetic tasks, the final five debug emulator runs kept all tasks and peaked at 83, 166, 167, 183 and 167 ms. The earlier median was 1,734 ms. The changed first-task lookup no longer scrolls while waiting, so accessibility lookup times are not directly comparable. Five repeated left swipe edits showed the editor in 93, 46, 51, 48 and 76 ms. The final right swipe persisted through activity closure. Large-list stress was emulator-only. Full gesture permutations, old Android versions, real sync, all 118 original audit tests and prolonged heap profiling were outside this targeted rerun.
+
+## Dashboard navigation performance · 1 January 2027
+
+**Phone.** Galaxy A52s (SM-A528B), Android 14, 120 Hz. The installed release and debug apps were left alone. Temporary R8 builds used separate application IDs, local test signing, no Internet permission and a synthetic fixture with eight courses, eight timetable slots and sixteen plans. Temporary APK paths were `/tmp/msr-perf-0101/{old,now,opt}/app/build/outputs/apk/release/app-release.apk`, respectively from v1.0.45 (0d69901), staged sources and the updated checkout. Removed all three test packages and device traces. No live portal or personal records.
+
+**Measurement.** One warm-up then five automated semantics taps per route per pass. The two numbers are separate medians, in ms, of the longest FrameMetrics total duration with intended vsync in the first second after each tap. First pass included a 24 s Perfetto sample, second pass had no trace. Frame timings are truncated to ms. This measures stalls, not complete animation duration, input latency or displayed FPS. The baseline is a rebuilt release with instrumentation. Small differences can be noise.
+
+| Route | v1.0.45 | Staged | Updated |
+| --- | ---: | ---: | ---: |
+| Academics → Home | 98 / 95 | 105 / 94 | 78 / 79 |
+| Planner → Home | 90 / 80 | 91 / 92 | 75 / 72 |
+| Profile → Home | 107 / 94 | 105 / 94 | 75 / 74 |
+| Course attendance | 89 / 79 | 107 / 100 | 82 / 96 |
+| Credits & GPA | 141 / 149 | 127 / 125 | 58 / 60 |
+| Syllabus | 48 / 48 | 50 / 51 | 68 / 79 |
+| Question papers | 55 / 56 | 59 / 59 | 63 / 59 |
+
+The median largest consecutive sampled pill position change on Planner → Home fell from 56% to 8% of travel in both passes. Academics and Profile were already near 8% on warm runs. These are graphics-layer samples, not video. The Syllabus median time from tap to the end of the last frame exceeding 32 ms (intended vsync plus duration) fell from 103 / 111 to 77 / 86 ms, versus 92 / 99 ms on v1.0.45. Its worst frame grew, and Question Papers still trails the baseline. GPA still has several long frames. These measurements do not demonstrate steady 120 Hz rendering or parity on every route.
+
+**Local checks.** Offline wrapper built `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. All 333 JVM tests passed. Synthetic offline API 37 emulator checks covered course and GPA push/pop, GPA storage and editing, glass navigation from all tabs, headers and 2× font sizing. The first normal-speed calendar run reached the correct height monotonically but exceeded the late-step threshold. The documented 5× calendar run passed on both iterations, including the final build across all 12 theme/date cases. The final normal-speed run also exceeded the late-step threshold, with correct final geometry. No threshold or motion spec was changed. Offline resource navigation and cached search across activity recreation both passed. The opt-in public syllabus download was skipped.
+
+## Selector QA corrections · 1 January 2027
+
+The offline wrapper assembled `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. All 333 debug JVM tests passed. Final combined run on an isolated offline Pixel 6 API 37 emulator passed 7/7 in 37.847 s with synthetic data. Coverage included the shortcut endpoints and live wipe, paper contrast and search/filter restoration, Marks preset and custom targets in both themes, accent selection and dashboard dock navigation through GPA. Earlier runs missed a wipe frame, GPA navigation and the paper list's return to the top. The final run used revised sampling and waits for stable geometry and scroll completion. Reviewed both morph directions in the synthetic Settings recording. No physical device, older API, live portal or full instrumentation run.
+
+## Individual course headers · 1 January 2027
+
+Both debug APKs built and 333 JVM tests passed. On an isolated offline API 37 emulator, Phase3CoursesUiTest#courseAndGpaSlideInAndBack passed with one visible course title and 16 dp from Back to the type badge on both pages (19 dp to its text including padding, ±1 dp). Inspected both synthetic captures. No hardware or live portal run.
+
+## Resource subtitles, Home and Archive · 1 January 2027
+
+Offline wrapper build passed 333 JVM tests in 59 suites and assembled both debug APKs. Isolated Pixel 6 API 37 synthetic instrumentation passed 3/3 together. PhysicalHeaderTest checked the Home name shares the Sync row without intersection. Phase6PlannerUiTest measured a 16 dp Archive gap (±1 dp) before selection and after recreation in selection mode. Phase3CoursesUiTest checked both resource heading descriptions, root context, search and reader return. Captures confirm branch and semester under both titles. The scrolled two-line pill was not separately captured. No hardware, portal, release or older API run for this change.
+
+## Header stabilisation · 31 December 2026
+
+Isolated offline API 37 Pixel 6, host GPU, synthetic data. Both debug APKs assembled. PhysicalHeaderTest passed 3/3 with and without preview, including last Marks taps and overflowing Profile. Navigation glass, independent lab 40/50, four loopback refresh tests and eight Planner/GPA tests passed. Paper empty-state rerun passed 2/2 after checking the actual scroll boundary. Broader Phase 3 initially failed PDF toolbar timing and reopening Settings. Original section gesture also missed Marks. Updated those tests, pending full repeat. Node 53/53 and Python 11/11. JVM 331/332 before correcting the new retry fixture (empty responses count as failures).
+
+Local debug comparison, one warm-up then five runs each, no video. Median jank % and p50/90/95/99 ms, PSS MiB before → intermediate build. Home 2.33 17/19/19/20 289 → 2.33 17/19/19/20 287. Academics 3.12 17/19/20/20 294 → 3.79 17/19/20/20 293. Back cancel 6.78 17/19/19/20 303 → 3.23 17/19/19/20 301. Idle sync 0 17/18/19/20 290 → 0 19/21/22/24 288. Active scroll 0 17/19/19/20 290 → 0 20/23/23/24 289. Median valid frame count over 33.3 ms was zero throughout. Removed the experimental dot layer after the slower sync timings. Concurrent host work and different fixtures preclude direct comparison to Desktop retest Home 54.55% and Academics 26.75%. No final speed claim. No hardware, older APIs or live portal.
+
+## Shared selectors and icons · 31 December 2026
+
+**Phase 2 host checks.** The project wrapper assembled debug and instrumentation APKs. The first full JVM run stopped with an EOFException. A forced rerun of `testDebugUnitTest` passed 331 tests across 59 suites with no skips, including three new checks for segment coordinates in both directions, label space and contrast on pages and sheets. The earlier EOF cause is unconfirmed. Both `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk` passed ZIP integrity checks. The debug APK contains the new sync vector. A local geometry preview showed the upright crescent and opposing arrows. No Phase 2 emulator or physical-device tests were run. Phase 1 footage covers the earlier Academics preview only.
+
+## Academics selector preview · 31 December 2026
+
+`PortalDashboardTest#semesterFromHomeHidesNonAccountDataNavigatesFourTabsAndReopens` passed after updating obsolete detail Back labels. Pulling down left the synthetic session unchanged. Tapping Sync semester started a new session, preserved the Academics tab and retained the saved data after refresh.
+
+The project wrapper built debug and instrumentation APKs at `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. All 14 UiPolishTest cases passed. Disposable offline Pixel 6 API 37 emulators used synthetic records only.
+
+`Phase3CoursesUiTest#academicSelectorDragAndTap` passed on the updated build, including the host GPU capture run. It drags from Attendance to Marks and taps back. For an interactive recording, optionally pass `-e selectorPreviewSeconds 52` to the runner. The dark-theme capture shows a downward swipe at the top, taps, a drag through the middle tab, settling, vertical scrolling starting on the control and return via the title. Local videos are `captures/academics-phase1/academics.mp4` and `captures/academics-phase1/selector-closeup.mp4`. The close-up is cropped at normal speed. Variable frame timing limits judgments about physical refresh rates. No physical device, API 30, live portal, spoken TalkBack or full regression run.
+
 ## Cached recovery follow-up · 31 December 2026
 
 **Host checks.** 322 JVM, 53 JavaScript and 11 Python tests passed. Debug, instrumentation and unsigned R8 release assembly and both lint tasks passed. APK hashes under `app/build/planner-audit/outputs/apk` follow.
@@ -1169,3 +1321,42 @@ Antigravity's MSRITian-Planner-Reminder-Audit-Retest on a disposable offline API
 The external journey-2-cached-recovery log confirms fallback delivery in two of three trials (30.014 and 30.175 seconds). Trial 1 observed zero posts at 162.181 seconds and ended with another retry still pending. This is inconclusive for eventual delivery, not evidence of a third pass or a permanent loss. Observe through the next scheduled alarm and its batching window on retest. The temporary widget host did not establish stock-launcher refresh timing.
 
 **Independent host verification after corrections.** 320 JVM tests including 14 Planner policy tests, 53 JavaScript and 11 Python tests passed. Debug, Android test and unsigned R8 release APKs rebuilt under `app/build/planner-audit/outputs/apk/`. Debug/release lint passed with 61/57 warnings and three hints each. No Android runtime execution in this follow-up.
+
+## Shared header preview · 31 December 2026
+
+Use Antigravity with an isolated offline emulator and synthetic debug installation. Build with the project wrapper and Android Studio JBR using `./gradlew --offline :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`. Expected outputs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Install only those test builds. Record the display during the following opt-in sequence on the targeted emulator.
+
+```sh
+adb -e shell am instrument -w -e headerPreview true -e class 'dev.msritian.ui.PhysicalHeaderTest#dashboardHeadersPinWorkingActionsInBothThemes' dev.acadence.sessioncheck.debug.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The preview injects RefreshHandle stages without portal requests. Verify Home greeting exit and reverse scrolling, Academics tab changes, Syllabus list underlap, single status, cancel, disabled saving, Updated and title recovery in both palettes. Check for duplicate headings, occlusion, flicker and glass recursion. Separately run PhysicalHeaderTest without the preview flag, NavigationGlassTest and the loopback floating refresh tests. Check large fonts, landscape, reduced motion and API 30–32 fallback. Report active display Hz, recorder capability and measured video fps separately. Preserve native frame timing. This section is a procedure, pending runtime evidence.
+
+### Shared header correction retest
+
+Antigravity's initial API 37.1 run passed 322 JVM tests, NavigationGlassTest and four loopback refresh tests. The preview and all three standard PhysicalHeaderTest cases failed. The external showcase used an extended timetable. The revised fixture now supplies eight classes itself. Repeat both commands with and without the preview flag on an isolated debug install. Check that the greeting scrolls away in each theme, the labelled heading itself is clickable and announces stage changes, and the labelled cancel action is disabled during saving and completion. Check the last Marks row and the legacy Home action after a palette change. Review the status icons and header over chips, the outgoing check, reduced motion at native timestamps, and 1.6× and 2× text with Syllabus opened before scrolling. Antigravity subsequently reported a passing preview, NavigationGlassTest and loopback tests. The standard suite reported a one-pixel Profile heading discrepancy and a last-row Marks navigation failure.
+
+### Status fade and Syllabus Back retest
+
+Rebuild both debug APKs. Run the preview and standard PhysicalHeaderTest cases again. On API 34+ record Syllabus at rest and scrolled, then use the Back button, cancel a half swipe and complete a swipe. Inspect intermediate frames as well as the final accessibility nodes. Back and Syllabus should fade together as Academics and Sync appear. Cancellation must reverse the blend. Repeat during sync and confirm one status and one cancel control throughout. Check coloured chart bars behind the clock in both themes for a rectangular edge. With animations off check the first Updated frame for the check mark. At 2× font scale verify Attendance fits. Repeat the last Marks row round trip and Profile scroll restoration. Antigravity verified the smooth fade, first-frame check and Profile restoration. The remaining cases need another emulator run after the follow-up edits.
+
+### Focused header and Marks retest
+
+Use the same offline build and synthetic preview above. In both themes pause predictive Back at 25%, 50%, 55% and 75%, then cancel and commit separately. Check that the titles travel on distinct baselines within one pill. Repeat while syncing. At 1.6× and 2× check uniform segment lettering, clock contrast and Updated padding. Run PhysicalHeaderTest#dashboardDockSamplesScrollingContentInBothThemes. The last Marks card must open from both the title and centre, with Back restoring the last row each time. Preserve the failure coordinates and recording if either physical tap misses. Do not substitute a semantic click for a physical tap.
+
+### Full shared header acceptance · 31 December 2026
+
+Use the offline wrapper build and debug APK paths above on an isolated synthetic emulator. Run the headerPreview sequence followed by PhysicalHeaderTest without the flag, NavigationGlassTest, floating refresh loopback tests and the relevant Phase3CoursesUiTest, Phase6PlannerUiTest and Phase11CreditsGpaUiTest flows. The preview now carries sync through Favourites, Planner Week, Archive, Profile and Settings. Capture failures with the precise case and timestamp.
+
+- Compare the active title and both controls to the table in DESIGN_SYSTEM.md in both themes. Check inset safety, one centred heading, 48 dp targets, accessibility traversal, live announcements and tap to top.
+- Verify normal and cancelled Back progress on all detail types. Check the last Marks title and card centre with physical taps and verify the list position after each return.
+- Scroll Question papers with populated and empty results, including with the keyboard open. The subtitle, tabs and filters must leave together. Keep Favourites import, paper refresh, course syllabus and Settings theme switching functional after sync.
+- Select items in Archive and Favourites. Verify Done, count, Select all, deletion confirmation, system Back and unchanged selection after cancelled predictive Back.
+- Verify cancellable reads, disabled saving, Updated, action restoration and error recovery. Inspect motion off, 1.6× and 2× fonts, landscape and API 30–32. Report display Hz, recorder limit and measured frame rate separately with original video evidence.
+- Keep the legacy source until the device checks pass. Record skips independently from passes.
+
+### Header follow-up · 31 December 2026
+
+The cached Kotlin and Compose compiler accepted the changed app and instrumentation sources against the debug classpath. JUnitCore passed 328 tests across 58 suites, including cached paper search feedback, greeting opacity and predictive Back glyph separation. The wrapper was blocked by the Gradle lock socket and ADB could not bind its listener. No fresh APK, emulator, phone or post-change performance measurements in this run.
+
+Repeat full shared header acceptance above. Run PaperEmptyStateTest in both scopes, with cached results and a refresh warning, and check both actions above the keyboard. Confirm the warning and retry remain reachable, clearing filters preserves the query, and actual filters scroll away with results. Check the Planner Type menu with a focused title, the separate lab target and maximum, and paper chevron expansion after clearing search. Repeat the combined header and loopback suites before isolated retries. Check Favourites during sync, the selected grade outline, landscape search entry and scrolled contrast in both themes. Compare Home and Academics with recording disabled on the same emulator. Collect a separate predictive Back trace with multiple frames. A passing isolated tap does not resolve an intermittent combined failure.

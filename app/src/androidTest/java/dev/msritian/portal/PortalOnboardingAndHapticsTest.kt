@@ -539,7 +539,7 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
-    fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh { portal, handle, host, bounds ->
+    fun floatingRefreshRevealsSameSessionForManualVerification() = withFloatingRefresh(holdResponse = true) { portal, handle, host, bounds ->
         tapBounds(bounds)
         dashboardBounds(host, "Motion Sample")
         dashboardBounds(host, "Syncing…")

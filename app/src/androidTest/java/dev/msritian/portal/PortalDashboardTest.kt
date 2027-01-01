@@ -672,6 +672,9 @@ class PortalDashboardTest {
             awaitLabel(app.getString(R.string.academics_segment_courses))
             advanceSyncWindow()
             pullToRefresh()
+            runner.waitForIdleSync()
+            assertTrue(target === original)
+            click("Sync semester")
             eventually { target !== original && target.closed }
             // Floating refresh preserves the current tab.
             awaitLabel(app.getString(R.string.academics_segment_courses))
@@ -700,7 +703,7 @@ class PortalDashboardTest {
             click("Fictional Systems")
             awaitLabel("Components")
             awaitLabel("Pending")
-            click(app.getString(R.string.academics_segment_marks))
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
 
             click(app.getString(R.string.academics_segment_courses))
@@ -715,7 +718,7 @@ class PortalDashboardTest {
                 DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
                     .format(LocalDate.of(2026, 5, 1)),
             )
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
             awaitLabel("Fictional Systems")
 
             click("Planner")
@@ -821,7 +824,7 @@ class PortalDashboardTest {
             click(app.getString(R.string.course_detail_calendar_latest))
             awaitLabelContaining("Recorded in advance")
             awaitLabelContaining("Portal recorded total")
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
             awaitLabel("Attendance by subject")
             click("Home")
             awaitLabel(app.expectedHomeGreeting())
@@ -2010,7 +2013,7 @@ class PortalDashboardTest {
             val twoWeeksOutMonday = mondayThisWeek.plusWeeks(2)
             click(app.getString(R.string.home_calendar_month_toggle))
             val monthsAhead = java.time.temporal.ChronoUnit.MONTHS.between(
-                java.time.YearMonth.now(),
+                java.time.YearMonth.from(mondayThisWeek),
                 java.time.YearMonth.from(twoWeeksOutMonday),
             ).toInt()
             repeat(monthsAhead.coerceAtLeast(0)) {

@@ -64,7 +64,7 @@ internal fun ProfileScreen(
     onBatch: (String?) -> Unit,
 ) {
     val colors = MsritianTheme.colors
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (LocalPageControls.current == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).largeHeaderTitle()) { Title(stringResource(R.string.profile_title)) }
         HeaderActions {
             val gear = remember { MutableInteractionSource() }
@@ -194,7 +194,7 @@ internal fun ProfileSettingsScreen(
     val account = state.account
     var confirmSignOut by remember { mutableStateOf(false) }
 
-    DetailPageHeader(stringResource(R.string.profile_title), stringResource(R.string.profile_settings_title),
+    if (LocalPageControls.current == null) DetailPageHeader(stringResource(R.string.profile_title), stringResource(R.string.profile_settings_title),
         "Back to Profile", onBack) {
         ThemeShortcut(colors.isDark, !busy, onAppearance)
     }

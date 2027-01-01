@@ -96,6 +96,26 @@ class ArchiveEngineTest {
         assertTrue(engine.listings(plan.copy(semester = 1)).last().papers.isEmpty())
     }
 
+    @Test fun manualRetryReplacesOfflineRowsAndClearsFailures() = runBlocking {
+        val store = Store()
+        store.write(fy, listOf(paper))
+        var online = false
+        val corrected = paper.copy(subject = "Revised")
+        val engine = ArchiveEngine(index, store, {
+            if (!online) throw IOException()
+            listOf(corrected)
+        }, { 101 })
+        val offline = engine.listings(plan, force = true).last()
+        assertEquals(setOf(fy, mat), offline.failed)
+        assertEquals("Subject", offline.papers.single().subject)
+        online = true
+        val events = engine.listings(plan, force = true).toList()
+        assertEquals(offline.papers, events.first().papers)
+        assertTrue(events.last().failed.isEmpty())
+        assertEquals("Revised", events.last().papers.single().subject)
+        assertEquals("Revised", store.read(fy)!!.papers.single().subject)
+    }
+
     @Test fun oldCacheIsImmediatelyVisibleOfflineAndRetried() = runBlocking {
         val store = Store()
         store.write(fy, listOf(paper.copy(programmes = emptySet())))

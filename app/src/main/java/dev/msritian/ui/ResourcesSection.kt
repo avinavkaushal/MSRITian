@@ -75,10 +75,11 @@ internal fun rememberResourceSelection(profile: Profile?, accountId: String?): R
 internal fun ResourcesSection(
     selection: ResourceSelection,
     openDestination: (ResourceDestination) -> Unit,
-    visible: Boolean = true,
+    visible: Boolean,
+    session: ResourceLibrarySession,
 ) {
-    val library = rememberResourceLibrary()
-    val documents by library.observeState()
+    val library = session.library
+    val documents by session.documents
     val removals = rememberSavedRemovals()
     val pending by removals.state.collectAsState()
     val opener = rememberResourceOpener()
@@ -154,7 +155,11 @@ internal fun ResourcesSection(
 @Composable
 internal fun ResourceDestinationScreen(
     destination: ResourceDestination,
+    resourceScroll: androidx.compose.foundation.lazy.LazyListState,
     selection: ResourceSelection,
+    librarySession: ResourceLibrarySession,
+    preparing: Boolean,
+    offscreen: () -> Boolean,
     topInset: Dp,
     bottomInset: Dp,
     query: String = "",
@@ -164,10 +169,9 @@ internal fun ResourceDestinationScreen(
     emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
 ) {
     // Keep the scroll viewport behind the glass. The lists reserve dock clearance at their end.
-    val insets = PaddingValues(top = topInset)
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     CompositionLocalProvider(LocalResourceQuery provides query) {
-    Column(Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets)
+    Column(Modifier.fillMaxSize()
         .pointerInput(focus) {
             awaitPointerEventScope {
                 while (true) if (awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
@@ -176,9 +180,11 @@ internal fun ResourceDestinationScreen(
         }
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
         when (destination) {
-            ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack, emptyMotion)
-            ResourceDestination.PAPERS -> PapersDestination(selection.value, enrollment, bottomInset, onBack)
-            ResourceDestination.SAVED -> FavouritesDestination(saved, bottomInset, onBack, emptyMotion)
+            ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack, emptyMotion, resourceScroll, topInset, offscreen)
+            ResourceDestination.PAPERS -> key(selection.value, enrollment) {
+                PapersDestination(selection.value, enrollment, bottomInset, onBack, librarySession, resourceScroll, topInset, preparing)
+            }
+            ResourceDestination.SAVED -> FavouritesDestination(saved, bottomInset, onBack, emptyMotion, resourceScroll, topInset)
         }
     }
     }

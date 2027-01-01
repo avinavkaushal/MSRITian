@@ -5,6 +5,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,6 +102,9 @@ internal fun CourseDetailScreen(
     snapshot: CourseSnapshot,
     today: LocalDate = PortalSyncEnvironment.currentDate(),
     syllabusSemester: Int? = null,
+    list: LazyListState? = null,
+    padding: PaddingValues = PaddingValues(0.dp),
+    offscreen: () -> Boolean = { false },
     onBack: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -108,60 +113,75 @@ internal fun CourseDetailScreen(
 
 
     // Back navigation bar
-    DetailPageHeader(stringResource(R.string.course_detail_back), course.name, "Back to courses", onBack,
-        backModifier = Modifier.testTag("course_detail_back_button")) {
+    if (LocalPageControls.current != null) {
+        syllabusSemester?.let { CourseSyllabusControl(course.code, it) }
+    } else DetailPageHeader(stringResource(R.string.course_detail_back), course.name, "Back to courses", onBack,
+        subtitle = course.code, backModifier = Modifier.testTag("course_detail_back_button")) {
         syllabusSemester?.let { CourseSyllabusAction(course.code, it) }
     }
 
-    // Course header
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = course.code,
-                style = MsritianTheme.typography.captionMedium,
-                color = colors.muted,
-            )
-            if (course.type != CourseType.OTHER) {
-                Surface(
-                    shape = MsritianTheme.shapes.badge,
-                    color = colors.highlight,
-                    contentColor = colors.text,
-                ) {
+    @Composable
+    fun Overview() {
+        if (course.type != CourseType.OTHER || course.attendanceIssue != null || course.sourceDate != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (course.type != CourseType.OTHER) {
+                    Surface(
+                        shape = MsritianTheme.shapes.badge,
+                        color = colors.highlight,
+                        contentColor = colors.text,
+                    ) {
+                        Text(
+                            text = course.type.label,
+                            style = MsritianTheme.typography.captionMedium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+                course.attendanceIssue?.let { reason ->
+                    val explanation = if (course.conducted == null) "History unavailable." else "Showing previous history."
+                    Text("Portal percentage updated. $explanation Predictions paused. ($reason)",
+                        style = MsritianTheme.typography.caption, color = colors.muted)
+                }
+                course.sourceDate?.let { date ->
                     Text(
-                        text = course.type.label,
-                        style = MsritianTheme.typography.captionMedium,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        text = "Source date $date",
+                        style = MsritianTheme.typography.caption,
+                        color = colors.muted,
                     )
                 }
             }
         }
-        course.attendanceIssue?.let { reason ->
-            val explanation = if (course.conducted == null) "History unavailable." else "Showing previous history."
-            Text("Portal percentage updated. $explanation Predictions paused. ($reason)",
-                style = MsritianTheme.typography.caption, color = colors.muted)
-        }
-        course.sourceDate?.let { date ->
-            Text(
-                text = "Source date $date",
-                style = MsritianTheme.typography.caption,
-                color = colors.muted,
-            )
-        }
+
+        CourseOverviewCard(partition = partition)
     }
 
-    CourseOverviewCard(partition = partition)
+    @Composable
+    fun Calendar() {
+        CourseCalendarCard(
+            course = partition.portalCourse,
+            slots = snapshot.slots,
+            today = today,
+        )
+    }
 
-    CourseCalendarCard(
-        course = partition.portalCourse,
-        slots = snapshot.slots,
-        today = today,
-    )
-
-    CourseSimulationsSection(partition = partition)
+    val recovery = remember(partition) { androidx.compose.runtime.mutableStateOf<Int?>(null) }
+    if (list == null) {
+        Overview()
+        Calendar()
+        CourseSimulationsSection(partition, recovery)
+    } else {
+        val summaryOnly = stageDetail(list, offscreen)
+        LazyColumn(state = list, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item("overview") { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Overview() } }
+            if (summaryOnly) return@LazyColumn
+            item("calendar") { Calendar() }
+            item("simulations") {
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    CourseSimulationsSection(partition, recovery)
+                }
+            }
+        }
+    }
 
 }
 
@@ -354,6 +374,7 @@ private fun CourseCalendarCard(
 ) {
     val colors = MsritianTheme.colors
     val locale = LocalLocale.current.platformLocale
+    val dateFormatter = remember(locale) { DateTimeFormatter.ofPattern("EEEE d MMMM", locale) }
     val slotsByDate = remember(slots) { groupCourseSlotsByDate(slots) }
     val latestSlotDate = remember(slotsByDate, today) { initialCourseCalendarDate(slotsByDate, today) }
 
@@ -509,6 +530,7 @@ private fun CourseCalendarCard(
                         } else {
                             val dayAttendance = slotsByDate[date]
                             CourseCalendarDayCell(
+                                dateFormatter = dateFormatter,
                                 date = date,
                                 dayAttendance = dayAttendance,
                                 isSelected = date == selectedDate,
@@ -627,6 +649,7 @@ private fun CourseCalendarCard(
 
 @Composable
 private fun CourseCalendarDayCell(
+    dateFormatter: DateTimeFormatter,
     date: LocalDate,
     dayAttendance: CourseDayAttendance?,
     isSelected: Boolean,
@@ -635,11 +658,10 @@ private fun CourseCalendarDayCell(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val locale = LocalLocale.current.platformLocale
     val status = dayAttendance?.status ?: DayAttendanceStatus.NONE
 
     val description = buildString {
-        append(DateTimeFormatter.ofPattern("EEEE d MMMM", locale).format(date))
+        append(dateFormatter.format(date))
         if (isToday) append(", today")
         if (dayAttendance == null || dayAttendance.slots.isEmpty()) {
             append(", no recorded sessions")
@@ -817,7 +839,10 @@ private fun SessionSlotRow(
 
 @OptIn(ExperimentalLayoutApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
+private fun CourseSimulationsSection(
+    partition: CourseAttendancePartition,
+    recoveryState: androidx.compose.runtime.MutableState<Int?>,
+) {
     val colors = MsritianTheme.colors
     val course = partition.throughTodayCourse
     val baseline = remember(partition) { partition.simulationBaseline() }
@@ -860,9 +885,7 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
         (activeConducted - originalPresent).coerceAtLeast(0)
     } else 0
     // null means off. Replacing the underlying counts discards the temporary scenario.
-    var recovery by remember(partition, manualPresentInput, manualConductedInput) {
-        mutableStateOf<Int?>(null)
-    }
+    var recovery by recoveryState
     val recovered = recovery ?: 0
     val activePresent = originalPresent?.plus(recovered)
 
@@ -1059,7 +1082,10 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
             ) {
                 AppTextField(
                     value = manualPresentInput,
-                    onValueChange = { manualPresentInput = it },
+                    onValueChange = {
+                        if (it != manualPresentInput) recovery = null
+                        manualPresentInput = it
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("manual_whatif_present_input"),
@@ -1074,7 +1100,10 @@ private fun CourseSimulationsSection(partition: CourseAttendancePartition) {
                 )
                 AppTextField(
                     value = manualConductedInput,
-                    onValueChange = { manualConductedInput = it },
+                    onValueChange = {
+                        if (it != manualConductedInput) recovery = null
+                        manualConductedInput = it
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .testTag("manual_whatif_conducted_input"),

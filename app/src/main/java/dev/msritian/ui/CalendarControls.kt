@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -92,9 +95,7 @@ internal fun CalendarDateButton(
                 text = day.toString(),
                 modifier = Modifier.weight(1f, fill = false).semantics { hideFromAccessibility() },
                 style = type.copy(lineHeight = TextUnit.Unspecified),
-                autoSize = TextAutoSize.StepBased(
-                    minFontSize = 8.sp, maxFontSize = type.fontSize, stepSize = 0.5.sp,
-                ),
+                autoSize = androidx.compose.runtime.remember(type.fontSize) { CalendarNumberSize(type.fontSize) },
                 color = when {
                     isSelected -> colors.onAccent
                     isAdvance -> colors.accentText
@@ -107,5 +108,16 @@ internal fun CalendarDateButton(
             Box(Modifier.height(6.dp), contentAlignment = Alignment.Center, content = { indicator() })
             Spacer(Modifier.height(3.dp))
         }
+    }
+}
+
+// Calendar cells usually fit at full size. Avoid a binary search for every day in that case.
+private data class CalendarNumberSize(val maximum: TextUnit) : TextAutoSize {
+    private val fallback = TextAutoSize.StepBased(8.sp, maximum, 0.5.sp)
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val result = performLayout(constraints, text, maximum)
+        if (!result.hasVisualOverflow && !result.isLineEllipsized(0)) return maximum
+        return with(fallback) { getFontSize(constraints, text) }
     }
 }

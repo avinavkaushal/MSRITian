@@ -237,6 +237,28 @@ private fun ReminderRecoveryActions(
 }
 
 @Composable
+internal fun reminderStateText(reminders: PlannerReminderUiState, today: LocalDate): String {
+    val recovery = reminderRecovery(reminders)
+    val glyph = reminderBellGlyph(reminders.optedIn)
+    return when {
+        recovery == ReminderRecovery.SETTINGS -> stringResource(R.string.planner_reminders_state_paused)
+        recovery == ReminderRecovery.DENIED -> stringResource(R.string.planner_reminders_state_denied)
+        glyph == ReminderBellGlyph.OFF -> stringResource(R.string.planner_reminders_state_off)
+        else -> {
+            val next = reminders.nextTriggerAtMillis
+            if (reminders.scheduledCount > 0 && next != null) {
+                stringResource(
+                    R.string.planner_reminders_state_on_next,
+                    formatNextReminderLabel(next, today),
+                )
+            } else {
+                stringResource(R.string.planner_reminders_state_on)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ReminderBellToggle(
     reminders: PlannerReminderUiState,
     today: LocalDate,
@@ -262,22 +284,7 @@ private fun ReminderBellToggle(
         label = "reminderBellContent",
     )
     val title = stringResource(R.string.planner_reminders_title)
-    val stateText = when {
-        recovery == ReminderRecovery.SETTINGS -> stringResource(R.string.planner_reminders_state_paused)
-        recovery == ReminderRecovery.DENIED -> stringResource(R.string.planner_reminders_state_denied)
-        glyph == ReminderBellGlyph.OFF -> stringResource(R.string.planner_reminders_state_off)
-        else -> {
-            val next = reminders.nextTriggerAtMillis
-            if (reminders.scheduledCount > 0 && next != null) {
-                stringResource(
-                    R.string.planner_reminders_state_on_next,
-                    formatNextReminderLabel(next, today),
-                )
-            } else {
-                stringResource(R.string.planner_reminders_state_on)
-            }
-        }
-    }
+    val stateText = reminderStateText(reminders, today)
 
     Box(
         modifier = Modifier.tourAnchor(QuickTourStep.BELL)
@@ -498,9 +505,16 @@ internal fun PlannerScreen(
             announced = false
         }
     }
+    val header = LocalPageControls.current
+    if (header != null && view == PlannerView.AGENDA) {
+        DisposableEffect(header, announced) {
+            header.archivedAnnouncement = announced
+            onDispose { header.archivedAnnouncement = false }
+        }
+    }
     if (view == PlannerView.ARCHIVE) {
         val selecting = selection.ids.isNotEmpty()
-        DetailPageHeader("Planner", if (selecting) "${selection.ids.size} selected" else "Archive",
+        if (LocalPageControls.current == null) DetailPageHeader("Planner", if (selecting) "${selection.ids.size} selected" else "Archive",
             if (selecting) "Cancel" else "Back to Planner", onArchiveBack, enabled = !selection.deleting,
             titleModifier = if (selecting) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
         ) {
@@ -523,13 +537,9 @@ internal fun PlannerScreen(
             if (empty) {
                 PlannerEmptyState(view, emptyBottomClearance, emptyMotion)
             } else {
-                Column {
-                    archived.asReversed().forEach { item ->
-                        key(item.id) {
-                            ArchiveRow(item, selection, busy || planSaving, { onToggleCompleted(item) }) {
-                                PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
-                            }
-                        }
+                PageRows(archived.asReversed(), { it.id }, focusedId = highlightedPlanId) { item ->
+                    ArchiveRow(item, selection, busy || planSaving, { onToggleCompleted(item) }) {
+                        PlanSummary(item, today, courses[item.courseId]?.code, Modifier.weight(1f))
                     }
                 }
             }
@@ -537,7 +547,7 @@ internal fun PlannerScreen(
         return
     }
 
-    FlowRow(
+    if (LocalPageControls.current == null) FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -634,59 +644,55 @@ internal fun PlannerScreen(
                         PlannerEmptyState(page, emptyBottomClearance, emptyMotion)
                     }
                 } else {
-                    Column {
-                        items.forEach { item ->
-                            key(item.id) {
-                                val isHighlighted = item.id == highlightedPlanId
-                                val bringIntoViewRequester = remember { BringIntoViewRequester() }
-                                LaunchedEffect(isHighlighted, page) {
-                                    if (isHighlighted) {
-                                        runCatching { bringIntoViewRequester.bringIntoView() }
-                                    }
-                                }
-                                val borderColor by animateColorAsState(
-                                    targetValue = if (isHighlighted) colors.accent else colors.cardBorder,
-                                    animationSpec = if (animatorsEnabled) tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
-                                    label = "planHighlightBorder",
-                                )
-                                val openItem: () -> Unit = {
-                                    clearError()
-                                    editing = item.id
-                                }
-                                SwipeablePlan(
-                                    enabled = !busy,
-                                    onToggle = { onToggleCompleted(item) },
-                                    onOpen = openItem,
-                                ) { transition ->
-                                    GroupedCard(
-                                        onClick = openItem,
-                                        enabled = transition.enabled,
-                                        border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
-                                        modifier = Modifier
-                                            .bringIntoViewRequester(bringIntoViewRequester)
-                                            .testTag("planner_item_${item.id}"),
+                    PageRows(items, { it.id }, focusedId = highlightedPlanId) { item ->
+                        val isHighlighted = item.id == highlightedPlanId
+                        val bringIntoViewRequester = remember { BringIntoViewRequester() }
+                        LaunchedEffect(isHighlighted, page) {
+                            if (isHighlighted) {
+                                runCatching { bringIntoViewRequester.bringIntoView() }
+                            }
+                        }
+                        val borderColor by animateColorAsState(
+                            targetValue = if (isHighlighted) colors.accent else colors.cardBorder,
+                            animationSpec = if (animatorsEnabled) tween(220, easing = androidx.compose.animation.core.CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(),
+                            label = "planHighlightBorder",
+                        )
+                        val openItem: () -> Unit = {
+                            clearError()
+                            editing = item.id
+                        }
+                        SwipeablePlan(
+                            enabled = !busy,
+                            onToggle = { onToggleCompleted(item) },
+                            onOpen = openItem,
+                        ) { transition ->
+                            GroupedCard(
+                                onClick = openItem,
+                                enabled = transition.enabled,
+                                border = BorderStroke(if (isHighlighted) 2.dp else 1.dp, borderColor),
+                                modifier = Modifier
+                                    .bringIntoViewRequester(bringIntoViewRequester)
+                                    .testTag("planner_item_${item.id}"),
+                            ) {
+                                AgendaCardRow(checkbox = {
+                                    Box(
+                                        Modifier.fillMaxSize().clip(CircleShape)
+                                            .semantics { contentDescription = "Complete ${item.title}" }
+                                            .toggleable(false, enabled = transition.enabled, role = Role.Checkbox) {
+                                                transition.complete()
+                                            },
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        AgendaCardRow(checkbox = {
-                                            Box(
-                                                Modifier.fillMaxSize().clip(CircleShape)
-                                                    .semantics { contentDescription = "Complete ${item.title}" }
-                                                    .toggleable(false, enabled = transition.enabled, role = Role.Checkbox) {
-                                                        transition.complete()
-                                                    },
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                PlanRing(transition)
-                                            }
-                                        }) {
-                                            PlanSummary(
-                                                item = item,
-                                                strike = { transition.strike },
-                                                today = today,
-                                                course = courses[item.courseId]?.code,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                                        PlanRing(transition)
                                     }
+                                }) {
+                                    PlanSummary(
+                                        item = item,
+                                        strike = { transition.strike },
+                                        today = today,
+                                        course = courses[item.courseId]?.code,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                             }
                         }

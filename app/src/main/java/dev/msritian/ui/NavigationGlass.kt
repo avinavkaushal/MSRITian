@@ -103,6 +103,7 @@ private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean, frost:
     val shader = remember(hardware) {
         if (hardware) runCatching { RuntimeShader(GLASS) }.getOrNull() else null
     }
+    // Fade the composited lens. Its shader and blur stay constant while scrolling.
     val effect by remember(shader, density, dark, frost) {
         derivedStateOf {
             if (bounds == IntSize.Zero || shader == null) null else try {

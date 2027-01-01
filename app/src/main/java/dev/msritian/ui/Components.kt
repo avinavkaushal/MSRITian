@@ -1,7 +1,6 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -27,11 +26,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -75,10 +70,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 /**
  * Shared defaults for MSRITian action buttons.
@@ -276,7 +269,7 @@ enum class NoticeTone {
     SEARCH,
 }
 
-private fun Modifier.pressFeedbackAndFocus(
+internal fun Modifier.pressFeedbackAndFocus(
     interactionSource: MutableInteractionSource,
     enabled: Boolean,
     shape: Shape,
@@ -777,109 +770,6 @@ fun AppTextField(
 }
 
 internal const val SegmentedSelectionMillis = 230
-
-/**
- * Apple-style segmented pill selector using `controls` track and `selection` active thumb.
- */
-
-@Composable
-fun <T> SegmentedControl(
-    items: List<T>,
-    selected: T?,
-    onSelect: (T) -> Unit,
-    label: (T) -> String,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    role: Role = Role.Tab,
-    trackColor: Color = MsritianTheme.colors.track,
-    fitLabels: Boolean = false,
-    itemModifier: (T) -> Modifier = { Modifier },
-) {
-    val colors = MsritianTheme.colors
-    val shapes = MsritianTheme.shapes
-    val animatorsEnabled = ValueAnimator.areAnimatorsEnabled()
-    val selectionFeedback = rememberActionHaptics()
-    val position by animateFloatAsState(
-        targetValue = items.indexOfFirst { it == selected }.toFloat(),
-        animationSpec = if (animatorsEnabled) tween(SegmentedSelectionMillis) else snap(),
-        label = "Selection position",
-    )
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .selectableGroup()
-            .background(trackColor, shapes.segmentedTrack)
-            .padding(4.dp)
-            .drawWithContent {
-                if (items.isNotEmpty() && position >= 0f) {
-                    val gap = 4.dp.roundToPx().toFloat()
-                    val width = ((size.width + gap) / items.size - gap).coerceAtLeast(0f)
-                    val index = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
-                        items.lastIndex - position
-                    } else position
-                    val outline = shapes.segmentedThumb.createOutline(
-                        size.copy(width = width), layoutDirection, this,
-                    )
-                    translate(left = index * (width + gap)) {
-                        drawOutline(outline, colors.selection)
-                        if (colors.isDark) drawOutline(outline, colors.cardBorder, style = Stroke(1.dp.toPx()))
-                    }
-                }
-                drawContent()
-            },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        items.forEach { item ->
-            val isSelected = item == selected
-            val interactionSource = remember(item) { MutableInteractionSource() }
-            val contentColor by animateColorAsState(
-                targetValue = when {
-                    !enabled -> colors.muted
-                    isSelected -> colors.text
-                    else -> colors.muted
-                },
-                animationSpec = if (animatorsEnabled) tween(160) else snap(),
-                label = "SegmentText",
-            )
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-                    .pressFeedbackAndFocus(
-                        interactionSource = interactionSource,
-                        enabled = enabled,
-                        shape = shapes.segmentedThumb,
-                        focusRingColor = colors.focusRing,
-                        pressedScaleTarget = 0.98f,
-                        insetFocusRing = true,
-                    )
-                    .clip(shapes.segmentedThumb)
-                    .then(itemModifier(item))
-                    .selectable(
-                        selected = isSelected,
-                        enabled = enabled,
-                        role = role,
-                        interactionSource = interactionSource,
-                        indication = LocalIndication.current,
-                        onClick = {
-                            if (!isSelected) selectionFeedback.trigger(ActionHapticKind.SELECTION)
-                            onSelect(item)
-                        },
-                    )
-                    .padding(horizontal = if (fitLabels) 5.dp else 8.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                val style = MsritianTheme.typography.action.copy(color = contentColor, textAlign = TextAlign.Center)
-                if (fitLabels) {
-                    BasicText(label(item), style = style, maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = style.fontSize, stepSize = .5.sp))
-                } else {
-                    Text(label(item), style = style)
-                }
-            }
-        }
-    }
-}
 
 /**
  * Semantic inline notice / status banner with restrained 14.dp corners and optional live-region announcement.

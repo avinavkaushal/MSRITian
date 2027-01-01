@@ -312,7 +312,7 @@ class Phase6PlannerUiTest {
                     title, "2026-12-15", completed = true))
             }
         }
-        val activity = launchMain()
+        var activity = launchMain()
         fun selectFirst() {
             val item = awaitNode(titles.first()) { it.text?.contains(titles.first()) == true }
             val row = generateSequence(item) { it.parent }.first { it.isLongClickable }
@@ -323,26 +323,28 @@ class Phase6PlannerUiTest {
             awaitLabel(app.expectedHomeGreeting())
             click("Planner")
             click("Archive")
-            var contentLeft = 0
-            runner.runOnMainSync {
-                val decor = activity.window.decorView
-                val position = IntArray(2).also(decor::getLocationOnScreen)
-                val inset = decor.rootWindowInsets?.getInsets(
-                    android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout(),
-                )?.left ?: 0
-                contentLeft = position[0] + inset + (20 * app.resources.displayMetrics.density).roundToInt()
-            }
-            // Accessibility can find the button while the Archive page is still sliding in.
-            awaitNode("Archive Back at its resting position") { node ->
-                node.contentDescription?.toString() == "Back to Planner" &&
-                    Rect().also(node::getBoundsInScreen).left == contentLeft
-            }
+            awaitLabel("Back to Planner")
+            runner.uiAutomation.waitForIdle(400, 5000)
             val back = actionBounds("Back to Planner")
+            fun checkGap(button: Rect) {
+                val firstTop = titles.minOf { title ->
+                    val text = awaitNode(title) { it.text?.contains(title) == true }
+                    val row = generateSequence(text) { it.parent }.first { it.isLongClickable }
+                    Rect().also(row::getBoundsInScreen).top
+                }
+                val gap = (firstTop - button.bottom) / app.resources.displayMetrics.density
+                assertTrue("Archive gap was $gap dp", gap in 15f..17f)
+            }
+            checkGap(back)
             selectFirst()
-            val cancel = actionBounds("Cancel")
-            assertEquals(back.left, cancel.left)
-            assertEquals(back.top, cancel.top)
-            click("Cancel")
+            activity = recreateDashboard(activity)
+            awaitLabel("1 selected")
+            val done = actionBounds("Done")
+            assertEquals(back.left, done.left)
+            assertEquals(back.top, done.top)
+            assertTrue(done.width() >= back.width())
+            checkGap(done)
+            click("Done")
             awaitLabel("Back to Planner")
             titles.forEach { awaitLabelContaining(it) }
 
@@ -504,7 +506,13 @@ class Phase6PlannerUiTest {
             titles.forEach { awaitLabel("Complete $it") }
 
             runner.uiAutomation.waitForIdle(500, 5000)
-            checkImmediateEdit(titles.first())
+            repeat(5) {
+                checkImmediateEdit(titles.first())
+                val deadline = SystemClock.uptimeMillis() + 1500
+                val label = "Complete ${titles.first()}"
+                while (!action(label).isEnabled && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+                assertTrue("Task still disabled after cancelling the editor", action(label).isEnabled)
+            }
             runner.uiAutomation.waitForIdle(500, 5000)
             // Finish during a swipe animation, then check Room after the Activity is gone.
             swipeRow(titles.first(), left = false)
@@ -847,6 +855,63 @@ class Phase6PlannerUiTest {
             )
             awaitLabel(app.getString(R.string.onboarding_fresh_title))
             assertNoLabel("OS Viva")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            resetEnv()
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun largeAgendaOpensWithAllTasksIntact() {
+        val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
+        PortalSyncEnvironment.configureTestEnvironment(dbName, clock) { error("Offline only") }
+        resetEnv()
+        val account = PortalAccountStore(app).configure("1MS24ZZ201", LocalDate.of(2003, 7, 15))
+        val profile = Profile("portal-${account.id}-4", "Sample Student", 4)
+        val course = Course(courseKey(profile.id, "GEN101"), profile.id, "GEN101", "Sample", CourseType.THEORY)
+        val repo = DashboardModel.sharedRepository(app)
+        val n = 501
+        val plans = List(n) { i -> PlanItem(profile.id, "sample-$i", PlanKind.STUDY, "Review %04d ".format(i) + "long title ".repeat(6).trim(), "2026-12-15") }
+        runBlocking {
+            repo.savePortalBatch(AcademicBatch(profile, listOf(CourseSnapshot(course))), clock.millis())
+            DashboardModel.sharedDatabase(app).academicDao().upsertPlans(plans)
+        }
+        val activity = launchMain()
+        try {
+            awaitLabel(app.expectedHomeGreeting())
+            val node = awaitNode("planner tab") { it.text?.toString() == "Planner" }
+            val action = generateSequence(node) { it.parent }.first { it.isClickable }
+            val metrics = java.util.concurrent.CopyOnWriteArrayList<Long>()
+            val handler = android.os.HandlerThread("audit").apply { start() }
+            val listener = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+                metrics.add(m.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1000000)
+            }
+            activity.window.addOnFrameMetricsAvailableListener(listener, android.os.Handler(handler.looper))
+            val start = SystemClock.uptimeMillis()
+            try {
+                check(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                // Observe the first viewport without issuing accessibility scroll commands
+                // while Home is still handing off to Planner.
+                val label = "Complete " + plans.first().title
+                var visible = false
+                while (!visible && SystemClock.uptimeMillis() - start < 6000) {
+                    if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                    visible = findNodes { it.isVisibleToUser && it.contentDescription?.toString() == label }.isNotEmpty()
+                    if (!visible) SystemClock.sleep(50)
+                }
+                assertTrue("First task missing from initial Planner viewport", visible)
+                runner.sendStatus(0, Bundle().apply { putLong("planner_visible_ms", SystemClock.uptimeMillis() - start) })
+                SystemClock.sleep(850)
+            } finally {
+                activity.window.removeOnFrameMetricsAvailableListener(listener)
+                handler.quitSafely()
+            }
+            runner.sendStatus(0, Bundle().apply {
+                putLong("planner_max_ms", metrics.maxOrNull() ?: -1)
+            })
+            assertTrue("Planner blocked for at least a second: ${metrics.maxOrNull()} ms", metrics.isNotEmpty() && metrics.all { it < 1000 })
+            assertEquals(n, runBlocking { repo.plans(profile.id).first().size })
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()

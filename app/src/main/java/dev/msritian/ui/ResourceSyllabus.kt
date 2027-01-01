@@ -37,6 +37,9 @@ internal fun ColumnScope.SyllabusDestination(
     dockClearance: Dp,
     onBack: () -> Unit,
     emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
+    scroll: androidx.compose.foundation.lazy.LazyListState? = null,
+    inset: Dp = 0.dp,
+    offscreen: () -> Boolean = { false },
 ) {
     val app = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -52,32 +55,38 @@ internal fun ColumnScope.SyllabusDestination(
     var removing by remember(item?.key) { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val path = item?.let { resourceFile(app, it.key) }
-    var downloaded by remember(path) { mutableStateOf(path?.isFile == true) }
-    LaunchedEffect(opener.busyKey, path) { downloaded = path?.isFile == true }
+    var downloaded by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(opener.busyKey, path) {
+        downloaded = withContext(Dispatchers.IO) { path?.isFile == true }
+    }
     val source = item?.let {
         ResourceFile(it.key, it.title, it.semesterLabel, 1)
     }
     val courses = indexes[item?.indexId]?.pages.orEmpty()
-    val matches = remember(courses, query, item, context.semester) {
-        val terms = query.trim().split(Regex("\\s+"))
+    val groups = remember(courses, query, item, context.semester) {
+        val terms = if (query.isBlank()) emptyList() else query.trim().split(Regex("\\s+"))
         courses.filter { course ->
             terms.all {
                 course.code.contains(it, true) || course.title.contains(it, true)
             } || course.matches(query)
         }.filter { it.schemeSemester == null || item?.semesters?.contains(it.schemeSemester) == true }
             .sortedBy { if (it.schemeSemester == context.semester) 0 else 1 }
+            .groupBy(CoursePage::group)
     }
 
-    ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp + dockClearance)) {
+    if (scroll == null) ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
+    val clearance = if (scroll == null) 16.dp else inset + headerHeight(withSubtitle = true) + 8.dp
+    val coverOnly = scroll != null && stageDetail(scroll, offscreen)
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll ?: androidx.compose.foundation.lazy.rememberLazyListState(),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = clearance, bottom = 24.dp + dockClearance)) {
         if (source != null) {
             item {
                 SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
             }
+            if (coverOnly) return@LazyColumn
             item { opener.Feedback() }
             if (courses.isNotEmpty()) {
-                if (matches.isEmpty()) item { ResourceStatus("No matching courses") }
-                val groups = matches.groupBy(CoursePage::group)
+                if (groups.isEmpty()) item { ResourceStatus("No matching courses") }
                 CourseGroup.entries.forEach { group ->
                     val entries = groups[group] ?: return@forEach
                     item(key = "course-group-${group.name}") {
@@ -86,7 +95,7 @@ internal fun ColumnScope.SyllabusDestination(
                     itemsIndexed(entries, key = { index, course -> "${course.code}-${course.number}-$index" }) { index, course ->
                         val target = source.copy(page = course.number, indexedPage = true)
                         ResourceGroupItem(index, entries.lastIndex) {
-                            ResourceRow(course.title.resourceTitleCase(), "${course.code} · p. ${course.number}",
+                            ResourceRow(remember(course.title) { course.title.resourceTitleCase() }, "${course.code} · p. ${course.number}",
                                 progress = opener.downloading(target), onClick = { opener.open(target) })
                         }
                     }
@@ -214,10 +223,13 @@ internal fun ResourceStar(saved: Boolean, title: String, onChange: (Boolean) -> 
     }
 }
 
+private val resourceConnectors = Regex("""\b(and|of|in|for|the|to|with)\b""")
+private val resourceUppercaseWords = Regex("[A-Z]+")
+
 internal fun String.resourceTitleCase(): String {
-    val withoutConnectors = replace(Regex("""\b(and|of|in|for|the|to|with)\b"""), "")
+    val withoutConnectors = replace(resourceConnectors, "")
     if (none(Char::isLetter) || withoutConnectors.any(Char::isLowerCase)) return this
-    return replace(Regex("[A-Z]+")) { upper ->
+    return replace(resourceUppercaseWords) { upper ->
         val word = upper.value
         when (word) {
             "AI", "ML", "ANN", "PLC", "SCADA", "CIE", "SEE", "CAD", "VLSI", "PDF", "IoT", "IOT", "DBMS", "II", "III", "IV", "VI", "VII", "VIII", "GIT" ->

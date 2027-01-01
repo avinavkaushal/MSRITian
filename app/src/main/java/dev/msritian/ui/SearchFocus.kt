@@ -17,7 +17,17 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.*
 
-private class SearchBounds(var focused: Rect? = null)
+private class SearchBounds(var focused: Rect? = null) {
+    val keepFocus = mutableMapOf<Any, Rect>()
+}
+
+// The parent sees the initial down before a menu can request a non-focusable popup.
+internal fun Modifier.keepFieldFocus() = composed {
+    val owner = LocalSearchBounds.current ?: return@composed this
+    val key = remember { Any() }
+    DisposableEffect(owner) { onDispose { owner.keepFocus.remove(key) } }
+    onGloballyPositioned { owner.keepFocus[key] = it.boundsInRoot() }
+}
 private val LocalSearchBounds = compositionLocalOf<SearchBounds?> { null }
 
 internal fun Modifier.searchFocus() = composed {
@@ -61,7 +71,8 @@ internal fun SearchFocusArea(content: @Composable (Modifier) -> Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(false, PointerEventPass.Initial)
                 val field = bounds.focused ?: return@awaitEachGesture
-                if (!field.contains(root.topLeft + down.position)) focus.clearFocus()
+                val point = root.topLeft + down.position
+                if (!field.contains(point) && bounds.keepFocus.values.none { it.contains(point) }) focus.clearFocus()
             }
         })
     }

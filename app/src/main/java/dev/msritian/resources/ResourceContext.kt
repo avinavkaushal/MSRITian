@@ -60,7 +60,7 @@ internal fun findResourceBranch(value: String?): ResourceBranch? {
 internal data class ResourceContext(val branch: ResourceBranch?, val semester: Int?) {
     val year get() = semester?.let { (it + 1) / 2 }
     val ready get() = branch != null && semester != null
-    val label get() = listOfNotNull(branch?.code, year?.let { "Year $it" }, semester?.let { "Sem $it" })
+    val label get() = listOfNotNull(branch?.code, semester?.let { "Sem $it" })
         .joinToString(" · ").ifEmpty { "Choose branch & semester" }
 
     fun withBranch(value: ResourceBranch) = copy(branch = value,

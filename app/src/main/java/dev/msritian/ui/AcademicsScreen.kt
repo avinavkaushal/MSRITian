@@ -9,6 +9,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -39,9 +41,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.msritian.R
 import dev.msritian.data.AttendanceBenchmarkBand
 import dev.msritian.data.AttendanceEligibilityReason
@@ -62,6 +66,17 @@ internal enum class AcademicsSection(val label: String) {
     COURSES("Attendance"),
     MARKS("Marks"),
     RESOURCES("Resources"),
+}
+
+// Fit all labels to the narrowest slot, keeping their type size identical.
+internal fun sharedSectionSize(
+    preferred: Float, minimum: Float, width: Int, measure: (AcademicsSection, Float) -> Int,
+): Float {
+    var size = preferred
+    while (size > minimum && AcademicsSection.entries.any { measure(it, size) > width }) {
+        size = maxOf(minimum, size - .5f)
+    }
+    return size
 }
 
 internal enum class CoursesFilter(val label: String) {
@@ -213,9 +228,10 @@ internal fun AcademicsOverviewScreen(
     onSyncClick: () -> Unit,
     sectionAnchor: Modifier = Modifier,
     gpaAnchor: Modifier = Modifier,
+    sharedHeader: Boolean = false,
     resources: @Composable (Boolean) -> Unit,
 ) {
-    FlowRow(
+    if (!sharedHeader) FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -238,14 +254,24 @@ internal fun AcademicsOverviewScreen(
             Text(error)
         }
     }
-    SegmentedControl(
-        items = AcademicsSection.entries,
-        selected = section,
-        onSelect = onSectionChange,
-        label = { it.label },
-        modifier = sectionAnchor.testTag("academics_section_control"),
-        fitLabels = true,
-    )
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val sections = AcademicsSection.entries
+        val measurer = rememberTextMeasurer()
+        val style = MsritianTheme.typography.action
+        val density = LocalDensity.current
+        val width = with(density) { segmentLabelWidth(constraints.maxWidth, sections.size) }
+        val labelSize = remember(measurer, style, width, density) {
+            val minimum = with(density) { minOf(11f, 15.dp.toSp().value) }
+            sharedSectionSize(style.fontSize.value, minimum, width) { section, size ->
+                measurer.measure(section.label, style.copy(fontSize = size.sp), maxLines = 1).size.width
+            }.sp
+        }
+        SegmentedControl(
+            sections, section, onSectionChange, { it.label },
+            modifier = sectionAnchor.testTag("academics_section_control"),
+            sharedLabelSize = labelSize,
+        )
+    }
 
     SlidingSections(section, "Academics section") { page ->
         if (page == AcademicsSection.RESOURCES) resources(page == section)
@@ -297,7 +323,7 @@ private fun AcademicRecords(
     if (active == null) {
         GroupedCard {
             Text(
-                text = stringResource(R.string.academics_pull_hint),
+                text = stringResource(R.string.academics_sync_hint),
                 style = MsritianTheme.typography.bodySecondary,
                 color = colors.muted,
             )
@@ -462,18 +488,16 @@ private fun CoursesSection(
             }
         }
     } else {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            filteredCourses.forEach { snapshot ->
-                val partition = partitionsByCourseId[snapshot.course.id] ?: CourseAttendancePartition(
-                    throughTodayCourse = snapshot.course,
-                    elapsedSlots = snapshot.slots,
-                    advanceSlots = emptyList(),
-                )
-                CourseListRow(
-                    partition = partition.copy(throughTodayCourse = partition.throughTodayCourse.copy(threshold = homeAttendanceTarget.toDouble())),
-                    onClick = { onSelectCourse(snapshot.course.id) },
-                )
-            }
+        PageRows(filteredCourses, { it.course.id }, gap = 10.dp) { snapshot ->
+            val partition = partitionsByCourseId[snapshot.course.id] ?: CourseAttendancePartition(
+                throughTodayCourse = snapshot.course,
+                elapsedSlots = snapshot.slots,
+                advanceSlots = emptyList(),
+            )
+            CourseListRow(
+                partition = partition.copy(throughTodayCourse = partition.throughTodayCourse.copy(threshold = homeAttendanceTarget.toDouble())),
+                onClick = { onSelectCourse(snapshot.course.id) },
+            )
         }
     }
 }

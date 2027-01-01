@@ -21,11 +21,45 @@ Use blue for active controls, focus and progress. Keep course data on neutral su
 
 White labels on blue actions have contrast ratios of 6.71 to 1 in light mode and 4.65 to 1 in dark mode. Muted labels on the light background and dark surface reach 4.71 and 4.85 to 1 respectively. Use solid text for small critical information. Orange on white measures 2.13 to 1, so pair orange indicators with explicit text in the normal foreground colour.
 
+## Shared glass header
+
+Draw one row below the status inset. The dashboard records the scrolling page in a graphics layer and draws the header as its sibling. Keep both lenses and text out of the recorded content. Reserve matching space on both sides of the centre, including when a button is absent or Done needs extra width. Anchor the 48 dp actions inside the safe horizontal insets. Leave unavailable slots empty.
+
+| Destination | Leading | Centre | Trailing |
+|---|---|---|---|
+| Home | | Home after the greeting exits | Sync |
+| Academics, including Resources | | Academics | Sync |
+| Planner To-do | Archive | Planner | Reminder switch |
+| Planner Week | | Planner | |
+| Profile | | Profile | Settings |
+| Course or marks detail | Back | Course name | View syllabus when available |
+| Archive | Back | Archive | |
+| Favourites | Back | Favourites | Import PDF |
+| Syllabus | Back | Syllabus | |
+| Question papers | Back | Question papers | Refresh listings |
+| Settings | Back | Settings | Theme shortcut |
+| Credits & GPA | Back | Credits & GPA | |
+| Archive or Favourites selection | Done | Count selected | |
+
+Show the course name once in the Attendance and Marks detail header. Centre the course code under the title at rest and inside the glass pill while scrolling. Keep the course type and update date in the body. Align the first metadata row 16 dp below the Back button, as in Archive. The heading is one line with ellipsis and a full accessible label. Tap it to return the active scroll container to the top. Retain the 38 sp Home greeting. Segments and filters belong to scrolling content. Measure Attendance, Marks and Resources together and use the largest common size that fits. Question papers uses the same list for controls, results and empty searches. If a connection fails with no cached papers, show the library connection message and Retry. Keep cached papers searchable when a refresh fails. Keep selection and deletion actions at the bottom. Done exits selection without leaving the page.
+
+Start the title as plain text. Drive scale from 0.92 to 1 and fade the glass with scroll distance. Keep the lens blur constant at a given size. Use header frost 1.78 and dock frost 1.0. Fade the Home greeting over the last 36 dp before it crosses the status inset. Use a 94% surface on API 30–32. Fade the theme background from 98% opacity to transparent 12 dp below the status inset. Preserve extra contrast behind the clock at large font scales. Never blur a rectangular strip across the status bar.
+
+Use the page transition progress for both title baselines, side icons and scroll glass on detail entry, Back and predictive gestures. Separate the two labels by one scaled line and reverse the same animation on cancellation. When two different icons share one slot, fade out the outgoing glyph before revealing its replacement. Hide the Favourites import hint while sync owns the action. Keep actions and accessibility owned by the current page until navigation commits. Press feedback scales controls to 0.94. Snap when animations are disabled.
+
+The search dock follows its detail page horizontally, including during a cancelled Back gesture. Reserve room for the offline warning and Retry below an empty paper search. On short screens the controls, results and warning scroll together. Keep the query and filter choices through configuration changes.
+
+Show branch and semester only beside Change. In Syllabus and Question papers, centre the same context under the title inside the scrolling glass pill. Sync temporarily replaces both lines. On Home, reserve room at the end of the greeting for Sync. Keep 16 dp between the resting Archive action and the first card in normal and selection modes.
+
 ## Type and interaction
 
-Bundle [Inter](https://github.com/google/fonts/tree/main/ofl/inter) with its SIL Open Font License. Use a large, bold leading title and one variable sans family for forms, academic figures, navigation and controls. Preserve Android font scaling and flexible row heights. [Apple’s San Francisco license](https://developer.apple.com/fonts/) restricts embedding on Android.
+Bundle [Inter](https://github.com/google/fonts/tree/main/ofl/inter) with its SIL Open Font License. Use a compact centred screen heading and one variable sans family for forms, academic figures, navigation and controls. Preserve Android font scaling and flexible row heights. [Apple’s San Francisco license](https://developer.apple.com/fonts/) restricts embedding on Android.
 
-Use grouped surfaces, short headings and rounded actions with at least 48 dp touch targets. Give immediate pressed feedback and keep the primary action visually distinct. The inset tab bar follows system insets. Keep the last content row reachable above the dock and the keyboard. Pulling down starts one foreground sync. Keep a visible alternative for people who cannot use the gesture.
+Use grouped surfaces, short headings and rounded actions with at least 48 dp touch targets. Give immediate pressed feedback and keep the primary action visually distinct. The inset tab bar follows system insets. Keep the last content row reachable above the dock and the keyboard. Use the header Sync semester button for manual sync. Pulling down in Academics only scrolls.
+
+Use the same segmented control for Academics, Planner, paper scope, appearance, CIE presets, timetable durations and PDF navigation. Keep each control in its existing layout. Page selectors scroll with the content. Use a 40 dp capsule with a 3 dp inset inside a minimum 48 dp touch row. The solid thumb uses the dock springs and its label lens during interaction. Commit a drag once on release. Custom values outside the presets have no resting thumb. Keep a distinct track in dark sheets and preserve tab and radio semantics.
+
+Semester sync uses two clockwise arrows on Home and Academics. A single arrow refreshes the paper catalogue. The outlined Settings crescent opens toward two stars in the upper left. Keep the shortcut live above the theme wipe so the morph is visible in both directions.
 
 The native app controls the frame around the private browser. The official portal controls its own sign-in page and verification UI.
 
@@ -35,7 +69,7 @@ Keep the page behind the dock live. Draw the page layer into the bar's local bou
 
 ### Dashboard hierarchy · 0.14.1
 
-Lead Home with Welcome back and the synced first name when available. Keep semester information in Profile. Use one percentage and one short next step per course. Leave chart details hidden until selection. Pair the Planner bell with Add item and give the bell a distinct off state, an accessible name and a touch target of at least 48 dp.
+Lead Home with Welcome back and the synced first name when available. Keep semester information in Profile. Use one percentage and one short next step per course. Leave chart details hidden until selection. Place the Planner bell opposite Archive and give the bell a distinct off state, an accessible name and a touch target of at least 48 dp.
 
 ### Home timetable card · 1.0.13
 
@@ -55,6 +89,6 @@ Use the Profile target (50–100%, default 85%) for both attendance recovery and
 
 ## In-app sync
 
-Center the refresh pill 76 dp below the top safe inset, clear of the header controls. Match the navigation pill’s 64 dp minimum height and fit the width to a 30 dp dot ring and a single title-medium label. Keep the page interactive and sample its live layer through the navigation lens. Use a dark tint, a fine static highlight along the upper rim and a soft shadow in both themes. Give the leading white dot the largest radius and brightest soft halo. Taper both through each of the seven trailing dots. Move them together and apart around a rotating ring while the label gently pulses. Blur and fade between real stage labels as the pill changes width.
+Keep one centre pill across navigation. Replace the heading with the current stage, including when Home still shows the greeting. Spring the width with damping ratio 0.8 and stiffness 380. Fade and blur the changing text while preserving the dot orbit and check animation. Rotate and fade the right action into Cancel sync even when the usual slot is empty. Disable and dim it while saving and during the 900 ms Updated interval. Restore the current page action when the status clears.
 
-Use a polite live region. Back and the accessibility cancel action stop a cancellable read. Reveal the full portal for input or recovery. After the save succeeds, gather the dots into a softly lit white disc and trace a dark rounded check inside it, announce Updated, confirm once with strong touch feedback and dismiss after 900 ms. With animations disabled, show static dots and snap to each label and the final check. Preserve announcements, feedback and the completion interval.
+Announce status changes through a polite live region. Only Cancel sync cancels a cancellable read. Back handles selection and page navigation. Preserve the portal recovery and input flow. With animations disabled show static dots and the check immediately. Keep the completion feedback and interval.

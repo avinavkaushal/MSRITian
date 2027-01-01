@@ -64,14 +64,28 @@ private const val TAB_LENS_SHADER = """
 @androidx.annotation.RequiresApi(33)
 private class TabLensEffect(density: Float) {
     private val shader = RuntimeShader(TAB_LENS_SHADER)
+    private var lastEffect: androidx.compose.ui.graphics.RenderEffect? = null
+    private val last = FloatArray(6)
     init { shader.setFloatUniform("dp", density) }
 
     fun update(width: Float, height: Float, centerX: Float, capsuleWidth: Float, capsuleHeight: Float, lift: Float): androidx.compose.ui.graphics.RenderEffect {
+        lastEffect?.let {
+            if (last[0] == width && last[1] == height && last[2] == centerX &&
+                last[3] == capsuleWidth && last[4] == capsuleHeight && last[5] == lift) return it
+        }
         shader.setFloatUniform("size", width, height)
         shader.setFloatUniform("capsule", centerX, capsuleWidth, capsuleHeight)
         shader.setFloatUniform("lift", lift)
         // Android snapshots the uniforms when creating the effect.
-        return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+        return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect().also { effect ->
+            last[0] = width
+            last[1] = height
+            last[2] = centerX
+            last[3] = capsuleWidth
+            last[4] = capsuleHeight
+            last[5] = lift
+            lastEffect = effect
+        }
     }
 }
 
@@ -94,6 +108,7 @@ internal fun Modifier.tabLens(
     widthPx: () -> Float,
     heightScale: () -> Float,
     lift: () -> Float,
+    onlyWhenLifted: Boolean = false,
 ): Modifier {
     if (android.os.Build.VERSION.SDK_INT < 33) return this
     val density = LocalDensity.current.density
@@ -112,7 +127,7 @@ internal fun Modifier.tabLens(
             val width = widthPx().takeIf { it.isFinite() }?.coerceAtLeast(1f) ?: 1f
             val center = centerX().takeIf { it.isFinite() } ?: (size.width * 0.5f)
             val raised = lift().takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
-            renderEffect = lens.update(size.width, size.height, center, width, size.height * heightScale(), raised)
+            renderEffect = if (onlyWhenLifted && raised == 0f) null else lens.update(size.width, size.height, center, width, size.height * heightScale(), raised)
         }
     }
 }

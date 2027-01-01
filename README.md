@@ -51,7 +51,7 @@ Two tests on a physical Android phone with saved verification took about 23–24
 
 In the current source build, open **Profile → Settings → Portal sync** to turn automatic sync on or off and see the next eligible time. Automatic sync starts on eligible app opens after the first successful import, at most once every 12 hours. It starts enabled. Manual attempts also delay the next automatic refresh.
 
-Tap the sync icon on **Home** or **Academics**, or pull down on the **Academics** course or marks list. After a successful sync, wait 15 minutes before refreshing the same account. Connection problems can extend the wait. If access is denied or rate limited, automatic sync pauses. Wait for portal access to return and complete a manual sync to resume. The countdown reflects the app's wait policy and cannot predict when the portal will allow access.
+Tap the sync icon on **Home** or **Academics**. After a successful sync, wait 15 minutes before refreshing the same account. Connection problems can extend the wait. If access is denied or rate limited, automatic sync pauses. Wait for portal access to return and complete a manual sync to resume. The countdown reflects the app's wait policy and cannot predict when the portal will allow access.
 
 Attendance and CIE are checked each sync. Timetables, events and exam history may use recent saved data. Changes to those sections may take longer to appear.
 

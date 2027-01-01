@@ -14,6 +14,62 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UiPolishTest {
+    @Test fun partialRefreshStillAllowsCachedSearchFeedback() {
+        assertTrue(paperNoMatchAllowed("Offline", cached = true, filtering = true))
+        assertFalse(paperNoMatchAllowed("Offline", cached = false, filtering = true))
+        assertFalse(paperNoMatchAllowed("Offline", cached = true, filtering = false))
+        assertTrue(paperNoMatchAllowed(null, cached = true, filtering = false))
+    }
+
+    @Test fun greetingFadesOutBeforeEnteringTheStatusInset() {
+        assertEquals(1f, greetingOpacity(120f, 36f))
+        assertEquals(.5f, greetingOpacity(18f, 36f))
+        assertEquals(0f, greetingOpacity(0f, 36f))
+        assertEquals(0f, greetingOpacity(-8f, 36f))
+    }
+
+    @Test fun predictiveBackNeverSuperimposesDifferentButtonIcons() {
+        for (step in 0..100) {
+            val progress = step / 100f
+            val parent = headerGlyphAlpha(1f - progress, swapping = true)
+            val child = headerGlyphAlpha(progress, swapping = true)
+            assertTrue(parent == 0f || child == 0f)
+            assertEquals(progress, headerGlyphAlpha(progress, swapping = false))
+        }
+        assertEquals(1f, headerGlyphAlpha(1f, swapping = true))
+        assertEquals(.5f, headerGlyphAlpha(.75f, swapping = true))
+    }
+
+    @Test fun selectingPreservesThePageNameForTheOutgoingHeader() {
+        for (name in listOf("Archive", "Favourites")) {
+            val page = HeaderPage(name, null, null)
+            val selected = page.copy(selectedCount = 2)
+            assertEquals("2 selected", selected.label)
+            assertEquals(name, selected.title)
+            assertEquals(name, selected.copy(selectedCount = 0).label)
+        }
+    }
+
+    @Test fun academicTitleTracksGestureInBothDirections() {
+        val samples = (0..100).map { academicTitleBlend(it / 100f) }
+        assertEquals(0f, samples.first())
+        assertEquals(.5f, samples[50])
+        assertEquals(1f, samples.last())
+        assertTrue(samples.zipWithNext().all { (a, b) -> a < b })
+        samples.forEachIndexed { i, value ->
+            assertEquals(value, 1f - samples[100 - i], .00001f)
+        }
+    }
+
+    @Test fun academicSegmentsUseTheLargestCommonSizeWithinTheFloor() {
+        fun size(width: Int) = sharedSectionSize(16f, 7.5f, width) { section, sp ->
+            (section.label.length * sp).toInt()
+        }
+        assertEquals(16f, size(160))
+        assertEquals(12.5f, size(127))
+        assertEquals(7.5f, size(70))
+    }
+
     @Test fun dockHostsReuseTheInFlightPositionInBothDirections() = runBlocking {
         val motion = DockMotion()
         val home = motion.position(50f)

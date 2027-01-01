@@ -1,9 +1,12 @@
 package dev.msritian.credits
 
+import dev.msritian.ui.stageDetail
 import dev.msritian.ui.LocalTour
 import dev.msritian.ui.QuickTourStep
 import dev.msritian.ui.tourAnchor
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
@@ -40,23 +43,32 @@ import kotlinx.coroutines.launch
 import kotlin.math.round
 
 @Composable
-private fun rememberAccountCreditsState(profileId: String): AccountCreditsState? {
+internal fun rememberCreditsView(profileId: String): State<CreditsView?> {
+    val context = LocalContext.current.applicationContext
+    return key(profileId, PortalSyncEnvironment.databaseName()) {
+        val flow = remember(context) { CreditsGpaStore.observe(context, profileId) }
+        flow.collectAsStateWithLifecycle(initialValue = null)
+    }
+}
+
+@Composable
+private fun rememberAccountCreditsState(
+    profileId: String,
+    statusModifier: Modifier = Modifier,
+    credits: State<CreditsView?>? = null,
+): AccountCreditsState? {
     if (LocalInspectionMode.current) {
         return AccountCreditsState(accountKey = resolveCreditAccountKey(profileId))
     }
     val context = LocalContext.current.applicationContext
-    val dbName = PortalSyncEnvironment.databaseName()
     val scope = rememberCoroutineScope()
-    val view = key(profileId, dbName) {
-        val flow = remember(context) { CreditsGpaStore.observe(context, profileId) }
-        flow.collectAsStateWithLifecycle(initialValue = null).value
-    }
+    val view = (credits ?: rememberCreditsView(profileId)).value
     if (view == null) {
-        Text("Loading GPA records…", color = MsritianTheme.colors.muted)
+        Text("Loading GPA records…", statusModifier, color = MsritianTheme.colors.muted)
         return null
     }
     if (view.status.failed) {
-        GroupedCard {
+        GroupedCard(modifier = statusModifier) {
             Text(when (view.status) {
                 CreditsStatus.UNSUPPORTED -> "These GPA records need a newer app version."
                 CreditsStatus.CORRUPT -> "GPA records couldn’t be verified. The file has been kept."
@@ -141,18 +153,25 @@ internal fun ProfileGpa(profileId: String?) {
 }
 
 @Composable
-internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
+internal fun CreditsGpaPage(
+    courses: List<CourseSnapshot>,
+    onBack: () -> Unit,
+    list: LazyListState? = null,
+    padding: PaddingValues = PaddingValues(0.dp),
+    credits: State<CreditsView?>? = null,
+    offscreen: () -> Boolean = { false },
+) {
     val profileId = courses.firstOrNull()?.course?.profileId ?: return
     val preview = LocalTour.current
-    dev.msritian.ui.DetailPageHeader(
+    if (dev.msritian.ui.LocalPageControls.current == null) dev.msritian.ui.DetailPageHeader(
         stringResource(R.string.academics_segment_marks), stringResource(R.string.phase11_card_title),
         stringResource(R.string.gpa_back_marks), onBack,
     )
-    val account = if (preview == null) rememberAccountCreditsState(profileId) ?: return else AccountCreditsState("sample")
+    val account = if (preview == null) rememberAccountCreditsState(profileId, Modifier.padding(padding), credits) ?: return else AccountCreditsState("sample")
     val colors = MsritianTheme.colors
     val type = MsritianTheme.typography
     val context = LocalContext.current.applicationContext
-    val rows = resolveSemesterCourses(courses, account, profileId)
+    val rows = remember(courses, account, profileId) { resolveSemesterCourses(courses, account, profileId) }
     val semester = extractSemesterFromProfileId(profileId)
     val history = account.examHistory
     val previous = history?.overall
@@ -162,15 +181,17 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
             history.terms.all { it.earnedCredits != null } -> history.terms.sumOf { requireNotNull(it.earnedCredits) }
         else -> null
     }
-    val roster = rows.map { it.course.id }
-    val manual = rows.map { row -> AbsoluteGrade.entries.find { it.name == row.studentScenario?.manualGrade } }
+    val roster = remember(rows) { rows.map { it.course.id } }
+    val manual = remember(rows) {
+        rows.map { row -> AbsoluteGrade.entries.find { it.name == row.studentScenario?.manualGrade } }
+    }
     // Only an active drag is speculative. After release render the committed flow,
     // including when a failed write and a later successful edit are conflated.
     val drafts = remember(profileId, roster) { rows.map { mutableStateOf<Float?>(null) } }
     fun exam(i: Int) = preview?.let { 35.0 + round(it.motion.value * 16.0) / 2 }
         ?: drafts[i].value?.toDouble() ?: rows[i].studentScenario?.seeTarget ?: 35.0
     val codes = remember(courses) { courses.map { it.course.code }.toSet() }
-    val blocks = rows.map { it.course.predictionBlock(it.examEligibility) }
+    val blocks = remember(rows) { rows.map { it.course.predictionBlock(it.examEligibility) } }
     val predictions = rows.mapIndexed { i, row ->
         val grade = when {
             blocks[i] == null -> predictGrade(requireNotNull(row.course.finalCie), exam(i))
@@ -180,20 +201,25 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
         ForecastCourse(if (preview == null) row.effectiveCredits else 4.0, grade)
     }
     val result = forecast(predictions, carried, previous)
-    Surface(shape = MsritianTheme.shapes.card, color = colors.accentContainer, contentColor = colors.onAccentContainer) {
-        Row(Modifier.fillMaxWidth().padding(16.dp)) {
-            Metric("Est. SGPA", result.sgpa, Modifier.weight(1f))
-            Metric("Est. CGPA", result.cgpa, Modifier.weight(1f))
+    @Composable
+    fun Summary() {
+        Surface(shape = MsritianTheme.shapes.card, color = colors.accentContainer, contentColor = colors.onAccentContainer) {
+            Row(Modifier.fillMaxWidth().padding(16.dp)) {
+                Metric("Est. SGPA", result.sgpa, Modifier.weight(1f))
+                Metric("Est. CGPA", result.cgpa, Modifier.weight(1f))
+            }
+        }
+        Text("Absolute grading · CIE minimum 20/50. Attendance rules still apply. Relative grades can vary.",
+            style = type.bodySecondary, color = colors.muted)
+        if (result.incomplete > 0) Text("Complete ${result.incomplete} of ${rows.size} courses for a forecast. Enter 0 for non-credit courses.",
+            style = type.caption, color = colors.muted)
+        if (carried == null || (carried > 0 && previous == null)) {
+            Text("CGPA needs prior results and earned credits from sync.", style = type.caption, color = colors.muted)
         }
     }
-    Text("Absolute grading · CIE minimum 20/50. Attendance rules still apply. Relative grades can vary.",
-        style = type.bodySecondary, color = colors.muted)
-    if (result.incomplete > 0) Text("Complete ${result.incomplete} of ${rows.size} courses for a forecast. Enter 0 for non-credit courses.",
-        style = type.caption, color = colors.muted)
-    if (carried == null || (carried > 0 && previous == null)) {
-        Text("CGPA needs prior results and earned credits from sync.", style = type.caption, color = colors.muted)
-    }
-    rows.forEachIndexed { i, row ->
+
+    @Composable
+    fun CourseRow(i: Int, row: ResolvedCourseAcademicInfo) {
         key(row.course.id) {
             val course = row.course
             fun save() {
@@ -254,7 +280,24 @@ internal fun CreditsGpaPage(courses: List<CourseSnapshot>, onBack: () -> Unit) {
             }
         }
     }
-
+    if (list == null) {
+        // Quick Tour provides its own scrolling column and anchor measurement.
+        Summary()
+        rows.forEachIndexed { i, row -> CourseRow(i, row) }
+    } else {
+        // The dashboard already reserves a frame before the slide. Lay out the summary
+        // and first course in that frame. Never truncate a restored or visible page.
+        val count = if (stageDetail(list, offscreen)) minOf(1, rows.size) else rows.size
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = list,
+            contentPadding = padding,
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item { Column(verticalArrangement = Arrangement.spacedBy(16.dp)) { Summary() } }
+            items(count, key = { rows[it].course.id }) { i -> CourseRow(i, rows[i]) }
+        }
+    }
 }
 
 @Composable
@@ -286,8 +329,10 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
     else "Score $score in SEE for $gradeArticle ${grade.letter}"
     val context = LocalContext.current.applicationContext
     val hint = stringResource(R.string.gpa_set_credits_hint)
-    val toast = remember(context, hint) { android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_SHORT) }
-    DisposableEffect(hasCredits, toast) { onDispose { toast.cancel() } }
+    val toast = remember(context, hint) {
+        lazy { android.widget.Toast.makeText(context, hint, android.widget.Toast.LENGTH_SHORT) }
+    }
+    DisposableEffect(hasCredits, toast) { onDispose { if (toast.isInitialized()) toast.value.cancel() } }
     Column(Modifier.tourAnchor(QuickTourStep.GPA)) {
         Text(summary, style = type.headline, color = colors.accentText)
         Box {
@@ -305,37 +350,42 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
             if (!hasCredits) {
                 Box(Modifier.matchParentSize()
                     .semantics { contentDescription = hint }
-                    .clickable { toast.show() }
+                    .clickable { toast.value.show() }
                     .pointerInput(toast) {
-                        detectHorizontalDragGestures(onDragStart = { toast.show() }) { _, _ -> }
+                        detectHorizontalDragGestures(onDragStart = { toast.value.show() }) { _, _ -> }
                     })
             }
         }
     }
     Text("SEE marks needed (out of 50)", style = type.captionMedium, color = colors.textSecondary)
-    val passMinimum = 17.5
-    val gradeRequirements = AbsoluteGrade.entries.filter { it != AbsoluteGrade.F }.map { it to it.requiredSee(cie) }
-    val highestGradeAtPass = gradeRequirements.firstOrNull { (_, need) -> need == passMinimum }?.first
+    val targets = remember(cie) {
+        gradeTargets(cie).map { (target, need) ->
+            val value = need?.let(::formatCreditValue) ?: "—"
+            Triple(target, need, "${target.letter} · $value" + if (need == PASS_MINIMUM_SEE) " (pass)" else "")
+        }
+    }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        gradeRequirements.filter { (target, need) -> need != passMinimum || target == highestGradeAtPass }
-            .forEach { (target, need) ->
-                FilterChip(
-                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                        containerColor = colors.control,
-                        selectedContainerColor = colors.selectedTab,
-                    ),
-                    selected = grade == target,
+        targets.forEach { (target, need, label) ->
+            FilterChip(
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    containerColor = colors.control,
+                    selectedContainerColor = colors.selectedTab,
+                ),
+                selected = grade == target,
+                enabled = need != null,
+                border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
                     enabled = need != null,
-                    onClick = {
-                        if (!hasCredits) toast.show()
-                        else need?.let { onChange(it.toFloat()); finish() }
-                    },
-                    label = {
-                        val value = need?.let(::formatCreditValue) ?: "—"
-                        Text("${target.letter} · $value" + if (need == passMinimum) " (pass)" else "")
-                    },
-                )
-            }
+                    selected = grade == target,
+                    selectedBorderColor = colors.accent,
+                    selectedBorderWidth = 1.dp,
+                ),
+                onClick = {
+                    if (!hasCredits) toast.value.show()
+                    else need?.let { onChange(it.toFloat()); finish() }
+                },
+                label = { Text(label) },
+            )
+        }
     }
 }
 

@@ -125,6 +125,20 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+internal fun recreateDashboard(original: MainActivity): MainActivity {
+    val runner = InstrumentationRegistry.getInstrumentation()
+    val monitor = runner.addMonitor(MainActivity::class.java.name, null, false)
+    return try {
+        runner.runOnMainSync { original.recreate() }
+        val next = checkNotNull(runner.waitForMonitorWithTimeout(monitor, 10000) as? MainActivity)
+        check(next !== original)
+        runner.waitForIdleSync()
+        next
+    } finally {
+        runner.removeMonitor(monitor)
+    }
+}
+
 class Phase3CoursesUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
@@ -186,6 +200,7 @@ class Phase3CoursesUiTest {
                         if (!daySelected) SystemClock.sleep(50)
                     }
                     check(daySelected) { "The fixture week did not select $date" }
+                    runner.runOnMainSync { check(taggedNode("home_month_pager") == null) }
                     val weekTop = currentTop()
                     click("Month")
                     val previous = bounds(awaitNode("Previous month arrow") { it.contentDescription?.toString() == "Previous month" })
@@ -193,6 +208,9 @@ class Phase3CoursesUiTest {
                     check(previous.right <= next.left && previous.centerY() == next.centerY())
                     runner.uiAutomation.waitForIdle(350, 5000)
                     SystemClock.sleep(1650)
+                    runner.runOnMainSync {
+                        check(taggedNode("month_day_$date")?.config?.getOrNull(SemanticsProperties.Selected) == true)
+                    }
                     val monthTop = currentTop()
                     check(monthTop > weekTop) { "Month view did not expand for $date" }
                     val positions = mutableListOf(0L to monthTop)
@@ -214,17 +232,37 @@ class Phase3CoursesUiTest {
                         File(directory, "calendar-${if (dark) "dark" else "light"}-$date.csv")
                             .writeText("frame,uptime_ms,timetable_top_px\n" + positions.mapIndexed { n, (ms, top) -> "$n,$ms,$top" }.joinToString("\n"))
                     }
+                    runner.runOnMainSync { check(taggedNode("home_month_pager") == null) }
                     assertEquals("Timetable final top for $dark $date", weekTop, currentTop(), 1f)
                     check(samples.distinct().size >= 5 && samples.zipWithNext().none { (a, b) -> b > a + 1f }) {
                         "Uneven or reversed calendar collapse for $dark $date: $samples"
                     }
                     val latePairs = positions.dropWhile { it.second > weekTop + (monthTop - weekTop) * .13f }
-                    val maxTailStep = with(app.resources.displayMetrics) { 5f * density }
+                    val scale = android.provider.Settings.Global.getFloat(
+                        app.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+                    )
                     val frameInterval = 1000f / (decor.display?.refreshRate ?: 60f)
-                    // When pre-draw skips a frame, compare displacement to the elapsed display frames.
+                    val easing = androidx.compose.animation.core.FastOutSlowInEasing
+                    val distance = monthTop - weekTop
                     val tailHasJump = latePairs.zipWithNext().any { (a, b) ->
-                        val elapsedFrames = ((b.first - a.first) / frameInterval).coerceAtLeast(1f)
-                        a.second - b.second > maxTailStep * elapsedFrames + 1f
+                        val elapsed = (b.first - a.first).toFloat().coerceAtLeast(frameInterval)
+                        // The 5 dp bound is for the documented 5x slow-motion check. At normal
+                        // speed compare against the actual 300 ms tween, allowing one vsync of
+                        // pre-draw jitter and rounding to integer pixels at both ends.
+                        val bound = if (scale >= 5f) {
+                            5f * app.resources.displayMetrics.density * elapsed / frameInterval + 1f
+                        } else {
+                            val progress = (monthTop - a.second) / distance
+                            var lo = 0f
+                            var hi = 1f
+                            repeat(14) {
+                                val mid = (lo + hi) / 2f
+                                if (easing.transform(mid) < progress) lo = mid else hi = mid
+                            }
+                            val end = (hi + (elapsed + frameInterval) / (300f * scale)).coerceAtMost(1f)
+                            (easing.transform(end) - progress) * distance + 2f
+                        }
+                        a.second - b.second > bound
                     }
                     if (latePairs.isEmpty() || tailHasJump) {
                         lateJumps += "Late calendar height jump for $dark $date: $latePairs"
@@ -592,7 +630,11 @@ class Phase3CoursesUiTest {
     }
 
     @Test
-    fun coursesFiltersCalendarBenchmarksGoalsSimulationsAndOfflinePreservation() {
+    fun coursesFiltersCalendarBenchmarksGoalsSimulationsAndOfflinePreservation() = exerciseCourses(false)
+
+    @Test fun academicSelectorDragAndTap() = exerciseCourses(true)
+
+    private fun exerciseCourses(selectorOnly: Boolean) {
         val dbName = "test-phase3-ui.db"
         PortalSyncEnvironment.configureTestEnvironment(dbName) {
             error("Offline Phase 3 verification must not launch browser sync")
@@ -729,6 +771,38 @@ class Phase3CoursesUiTest {
         try {
             awaitLabel(app.expectedHomeGreeting())
             click("Academics")
+            if (selectorOnly) {
+                // The selector and chart are both in the initial viewport. Never issue a
+                // scroll while the inbound section is still translating into that viewport.
+                fun center(label: String): android.graphics.Rect {
+                    val deadline = SystemClock.uptimeMillis() + 5000
+                    while (SystemClock.uptimeMillis() < deadline) {
+                        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                        findNodes { it.isVisibleToUser && it.text?.toString() == label }
+                            .firstOrNull()?.let { return bounds(it) }
+                        SystemClock.sleep(50)
+                    }
+                    error("Missing visible selector or chart: $label")
+                }
+                center("Attendance by subject")
+                runner.uiAutomation.waitForIdle(500, 5000)
+                val attendance = center("Attendance")
+                val marks = center("Marks")
+                val y = attendance.centerY()
+                runner.uiAutomation.executeShellCommand(
+                    "input swipe ${attendance.centerX()} $y ${marks.centerX()} $y 680"
+                ).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+                center("Final CIE by subject")
+                runner.uiAutomation.waitForIdle(350, 5000)
+                val target = center("Attendance")
+                pressAt(target.exactCenterX(), target.exactCenterY())
+                center("Attendance by subject")
+                // Optional interactive window for emulator recordings of this synthetic fixture.
+                val preview = InstrumentationRegistry.getArguments().getString("selectorPreviewSeconds")
+                    ?.toLongOrNull()?.coerceIn(0, 180) ?: 0L
+                if (preview > 0) SystemClock.sleep(preview * 1000)
+                return
+            }
             awaitLabel("Attendance by subject")
             assertNoLabel("Swipe across subjects · Tap a bar for details")
             assertNoLabel("Tap a bar for details")
@@ -782,7 +856,7 @@ class Phase3CoursesUiTest {
             awaitLabel("Components")
             awaitLabel("0 / 10")
             awaitLabel("Pending")
-            click(AcademicsSection.MARKS.label)
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
             click(app.getString(R.string.academics_segment_courses))
             awaitLabel("Attendance by subject")
@@ -823,7 +897,7 @@ class Phase3CoursesUiTest {
             assertNoLabel("Recover absences")
 
             // Back returns to Courses list
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
             awaitLabel("Synthetic Data Structures")
 
             // Open CS301 and inspect multiple sessions on 2026-05-05
@@ -839,7 +913,7 @@ class Phase3CoursesUiTest {
             awaitLabel("14:00 – 14:55")
             awaitLabel("Present")
             awaitLabel("Absent")
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
             awaitLabel("Synthetic Systems Lab")
 
             // Open differing-percent lab (CSL303: 8/10 = 80%, portal 82.5%): count estimate simulator works
@@ -859,7 +933,7 @@ class Phase3CoursesUiTest {
             }
             awaitLabel("90%")
             awaitLabel("9 / 10 classes (est.)")
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
 
             // Open zero-conducted seminar (HS305): 0/0 baseline simulates future classes without fabricated %
             click("Synthetic Seminar")
@@ -873,7 +947,7 @@ class Phase3CoursesUiTest {
             awaitLabel("0 / 1 classes")
             click(app.getString(R.string.course_detail_reset))
             awaitLabel("0 / 0 classes")
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
 
             // Open genuinely missing counts (ME306): manual what-if counts validated with zero fabricated defaults
             click("Synthetic Elective")
@@ -899,7 +973,7 @@ class Phase3CoursesUiTest {
             click(app.getString(R.string.course_detail_reset))
             awaitLabel("Attended")
             assertNoLabel("Enter valid attended and conducted counts above to simulate.")
-            click(app.getString(R.string.course_detail_back))
+            click("Back to courses")
 
             // Verify zero data mutation in Room
             assertEquals(initialSaved, runBlocking { repo.courses(profileId).first() })
@@ -1108,6 +1182,68 @@ class Phase3CoursesUiTest {
         }
     }
 
+    @Test fun cachedSearchSurvivesActivityRecreation() {
+        val db = "test-paper-rotation.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
+        val store = PortalAccountStore(app)
+        val cacheDir = File(app.filesDir, "resource-archive")
+        var activity: MainActivity? = null
+        try {
+            val account = store.configure("ROTATIONFIXTURE", LocalDate.of(2000, 1, 1))
+            val profile = Profile("portal-${account.id}-3", "Synthetic Learner", 3, branch = "EIE")
+            runBlocking {
+                DashboardModel.sharedDatabase(app).academicDao().upsertProfile(profile)
+                DashboardModel.selectActiveProfile(app, profile.id)
+                ArchiveCache(cacheDir).write("eie", 2, listOf(ArchivePaper(
+                    "synthetic2026x", "Synthetic Circuits", "TEST301", listOf(3),
+                    "Jan–Mar 2026", "SEE", "circuits.pdf", programmes = setOf("B.E."))))
+            }
+            activity = launch() as MainActivity
+            click("Academics")
+            click("Resources")
+            click("Question papers")
+            awaitLabel("Synthetic Circuits")
+            click("Refresh question papers")
+            awaitLabel("Retry")
+            setEditableField(0, "unmatched")
+            awaitLabel("No matching papers")
+            runner.uiAutomation.waitForIdle(500, 5000)
+            // Sample both bounds from the same accessibility tree after the IME settles.
+            val deadline = SystemClock.uptimeMillis() + 2500
+            var stable = 0
+            var previous: Pair<android.graphics.Rect, android.graphics.Rect>? = null
+            while (SystemClock.uptimeMillis() < deadline && stable < 3) {
+                if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                val nodes = findNodes { it.isVisibleToUser && (it.isEditable || it.text?.toString() == "Retry") }
+                val retry = nodes.firstOrNull { it.text?.toString() == "Retry" }?.let { bounds(it) }
+                val field = nodes.firstOrNull { it.isEditable }?.let { bounds(it) }
+                val current = if (retry != null && field != null) retry to field else null
+                stable = if (current != null && current == previous && current.first.bottom <= current.second.top) stable + 1 else 0
+                previous = current
+                SystemClock.sleep(50)
+            }
+            check(stable == 3) { "Retry did not settle above search: $previous" }
+            activity = recreateDashboard(activity)
+            awaitLabel("No matching papers")
+            awaitLabel("Retry")
+            awaitNode("restored query") { it.isEditable && it.text?.toString() == "unmatched" }
+            click("Clear search")
+            awaitLabel("Synthetic Circuits")
+            click("Synthetic Circuits")
+            awaitLabel("Jan–Mar 2026 · SEE")
+            activity = recreateDashboard(activity)
+            awaitLabel("Jan–Mar 2026 · SEE")
+        } finally {
+            activity?.let { runner.runOnMainSync { it.finish() } }
+            runner.waitForIdleSync()
+            File(cacheDir, "eie-2.json").delete()
+            store.forget()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun resourcesOpenOfflineWithoutPortalCourses() {
         val db = "test-resources.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
@@ -1153,7 +1289,7 @@ class Phase3CoursesUiTest {
                     click("Marks")
                     click("Resources")
                 }
-                awaitLabel("EIE · Year 2 · Sem 3")
+                awaitLabel("EIE · Sem 3")
                 val theme = appearance.name.lowercase(Locale.ROOT)
                 captureResourceFrame("$theme-home")
                 click("Change branch and semester")
@@ -1174,6 +1310,9 @@ class Phase3CoursesUiTest {
                 click("Done")
                 click("Syllabus")
                 awaitLabel("Semesters 3 & 4")
+                awaitNode("Syllabus header with branch and semester") {
+                    it.isHeading && it.text?.toString() == "Syllabus" && it.stateDescription?.toString() == "EIE · Sem 3"
+                }
                 captureResourceFrame("$theme-syllabus")
                 verifyResourceKeyboard(screen, "Search courses", "25EI32", "Analog Electronic Circuits", theme)
                 click("Scheme & syllabus")
@@ -1182,8 +1321,14 @@ class Phase3CoursesUiTest {
                 awaitLabel("Semesters 3 & 4")
                 click("Back to Resources")
                 awaitLabel("Change branch and semester")
+                SystemClock.sleep(800)
+                assertNoLabel("Exam type")
+                assertNoLabel("Refresh question papers")
                 click("Question papers")
                 awaitLabel("Synthetic Circuits")
+                awaitNode("Question papers header with branch and semester") {
+                    it.isHeading && it.text?.toString() == "Question papers" && it.stateDescription?.toString() == "EIE · Sem 3"
+                }
                 captureResourceFrame("$theme-papers")
                 verifyResourceKeyboard(screen, "Search question papers", "circuits", "Synthetic Circuits", theme)
                 val type = bounds(awaitNode("Exam type chip") { it.text?.toString() == "Exam type" }.parent)
@@ -1194,9 +1339,14 @@ class Phase3CoursesUiTest {
                 pressAt(menu.exactCenterX(), menu.exactCenterY())
                 val subject = awaitNode("paper subject") { it.text?.toString() == "Synthetic Circuits" }
                 val subjectRow = bounds(generateSequence(subject) { it.parent }.first { it.isClickable })
-                pressAt(subjectRow.right - 18f, subjectRow.exactCenterY())
+                // Clearing the query restores collapsed rows. Exercise the chevron in both directions.
+                fun tapChevron() = pressAt(subjectRow.right - 18f, subjectRow.exactCenterY())
                 assertNoLabel("Jan–Mar 2026 · SEE")
-                pressAt(subjectRow.right - 18f, subjectRow.exactCenterY())
+                tapChevron()
+                awaitLabel("Jan–Mar 2026 · SEE")
+                tapChevron()
+                assertNoLabel("Jan–Mar 2026 · SEE")
+                tapChevron()
                 awaitLabel("Jan–Mar 2026 · SEE")
                 click("Add Synthetic Circuits Jan–Mar 2026 · SEE to Favourites")
                 val entry = bounds(awaitNode("question paper date") { it.text?.toString()?.startsWith("Jan–Mar 2026") == true })
@@ -1219,6 +1369,9 @@ class Phase3CoursesUiTest {
                     val row = bounds(reference)
                     pressAt(row.exactCenterX(), row.exactCenterY(), 720L)
                     awaitLabel("1 selected")
+                    activity = recreateDashboard(screen)
+                    awaitLabel("1 selected")
+                    awaitLabel("Synthetic reference")
                     click("Select all")
                     awaitLabel("2 selected")
                     click("Delete all")
@@ -1484,7 +1637,13 @@ class Phase3CoursesUiTest {
             val tapX = fittedPage.exactCenterX()
             val tapY = fittedPage.top + fittedPage.height() * .36f
             pressAt(tapX, tapY)
-            SystemClock.sleep(350)
+            // Single taps wait for double-tap disambiguation before the hide spring starts.
+            val hideDeadline = SystemClock.elapsedRealtime() + 3000
+            while (SystemClock.elapsedRealtime() < hideDeadline) {
+                if (Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                if (countVisibleLabels("PDF actions") == 0) break
+                SystemClock.sleep(50)
+            }
             assertNoLabel("PDF actions")
             captureResourceFrame("preview-$theme-chrome-hidden")
             pressAt(tapX, tapY)
@@ -1669,6 +1828,20 @@ class Phase3CoursesUiTest {
             runner.uiAutomation.waitForIdle(400, 5000)
             awaitLabel("Accent Colour")
             captureResourceFrame("accent-initial")
+            if (InstrumentationRegistry.getArguments().getString("themePreview") == "true") {
+                click("Light")
+                awaitLabel("Switch to dark mode")
+                SystemClock.sleep(1500)
+                repeat(3) {
+                    click("Switch to dark mode")
+                    awaitLabel("Switch to light mode")
+                    SystemClock.sleep(1350)
+                    click("Switch to light mode")
+                    awaitLabel("Switch to dark mode")
+                    SystemClock.sleep(1350)
+                }
+                return
+            }
             val target = (48 * screen.resources.displayMetrics.density).toInt()
             @Suppress("DEPRECATION") // isChecked also covers Android 11–15.
             fun selected(colour: AccentColor) {
@@ -1680,8 +1853,9 @@ class Phase3CoursesUiTest {
                             val label = findNodes { it.contentDescription?.toString() == colour.label }.firstOrNull()
                             val radio = generateSequence(label) { it.parent }.firstOrNull { it.isCheckable || it.isSelected }
                             if (radio != null && (radio.isChecked || radio.isSelected)) {
-                                check(bounds(radio).width() >= target && bounds(radio).height() >= target)
-                                break
+                                // A newly opened sheet clips the last row during its entrance.
+                                val rect = bounds(radio)
+                                if (rect.width() >= target && rect.height() >= target) break
                             }
                             kotlinx.coroutines.delay(50)
                         }
@@ -1747,7 +1921,12 @@ class Phase3CoursesUiTest {
             click("System")
             runBlocking { withTimeout(5000) { model.appearance.first { it == Appearance.SYSTEM } } }
             click("Back to Profile")
-            click("Settings")
+            // The outgoing Settings title also handles taps (scroll to top).
+            awaitLabel("Mira Example")
+            clickNode("Profile Settings action") {
+                it.contentDescription?.toString() == "Settings" && !it.isHeading
+            }
+            awaitLabel("Back to Profile")
             click("Accent Colour")
             selected(AccentColor.MONOCHROME)
         } finally {
@@ -1867,10 +2046,10 @@ class Phase3CoursesUiTest {
                 val academics = bounds(awaitNode("Academics dock tab") { it.text?.toString() == "Academics" })
                 pressAt(academics.exactCenterX(), academics.exactCenterY())
                 awaitLabel("Attendance")
-                if (findNodes { it.isVisibleToUser && it.text?.toString() == "EIE · Year 3 · Sem 5" }.isEmpty()) {
+                if (findNodes { it.isVisibleToUser && it.text?.toString() == "EIE · Sem 5" }.isEmpty()) {
                     click("Resources")
                 }
-                awaitLabel("EIE · Year 3 · Sem 5")
+                awaitLabel("EIE · Sem 5")
                 awaitLabel("Syllabus")
                 awaitLabel("Question papers")
                 awaitLabel("Favourites")
@@ -1879,7 +2058,7 @@ class Phase3CoursesUiTest {
                 awaitLabel("Branch & semester")
                 captureResourceFrame("polish-$theme-context")
                 click("Done")
-                awaitLabel("EIE · Year 3 · Sem 5")
+                awaitLabel("EIE · Sem 5")
             }
             FailedSync.record(app, account.id)
             click("Profile")
@@ -2396,7 +2575,22 @@ class Phase3CoursesUiTest {
             awaitLabel(app.expectedHomeGreeting())
             click("Academics")
             awaitLabel("Motion Sample")
+            fun checkCourseHeader(back: String, frame: String) {
+                runner.uiAutomation.waitForIdle(500, 5000)
+                val button = bounds(awaitNode(back) { it.contentDescription?.toString() == back })
+                val type = bounds(awaitNode("course type") { it.text?.toString() == "Theory" })
+                assertEquals(1, countVisibleLabels("Motion Sample"))
+                awaitNode("course heading with code") {
+                    it.isHeading && it.text?.toString() == "Motion Sample" && it.stateDescription?.toString() == "GEN101"
+                }
+                assertNoLabel("GEN101")
+                val gap = (type.top - button.bottom) / app.resources.displayMetrics.density
+                // The badge has 3 dp of padding above the text.
+                org.junit.Assert.assertTrue("Course badge gap including text padding was $gap dp", gap in 18f..20f)
+                captureResourceFrame(frame)
+            }
             checkSlide(true) { click("Motion Sample") }
+            checkCourseHeader("Back to courses", "attendance-detail")
             val dispatcher = (activity as MainActivity).onBackPressedDispatcher
             fun offset(): Float {
                 var result: Float? = null
@@ -2446,6 +2640,7 @@ class Phase3CoursesUiTest {
             awaitLabel("Final CIE by subject")
             click("Motion Sample")
             awaitLabel("Published final")
+            checkCourseHeader("Back to marks", "marks-detail")
             click("Profile")
             awaitLabel("Published records")
             click("Academics")
@@ -2453,7 +2648,12 @@ class Phase3CoursesUiTest {
             assertNoLabel("Published final")
 
             awaitLabel(label)
+            // Cover entry after idle preparation as well as the immediate reopen below.
+            SystemClock.sleep(800)
+            assertNoLabel("Est. SGPA")
+            assertNoLabel("Back to marks")
             checkSlide(true) { click(label) }
+            awaitLabel("Est. SGPA")
             checkSlide(false) { click("Back to marks") }
             awaitLabel("Final CIE by subject")
             click(label)
@@ -2476,7 +2676,12 @@ class Phase3CoursesUiTest {
     }
 
     @Test
-    fun profileSettingsCalendarAndSectionGestures() {
+    fun profileSettingsCalendarAndSectionGestures() = exerciseSections(labOnly = false)
+
+    @Test
+    fun publishedLabDefaultsToFortyOutOfFifty() = exerciseSections(labOnly = true)
+
+    private fun exerciseSections(labOnly: Boolean) {
         val dbName = "test-sections.db"
         PortalSyncEnvironment.configureTestEnvironment(dbName) {
             error("Offline test must not launch browser sync")
@@ -2525,12 +2730,14 @@ class Phase3CoursesUiTest {
         val activity = launch()
         try {
             awaitLabel(app.expectedHomeGreeting())
-            fun swipe(left: Boolean) {
+            fun swipe(left: Boolean, heading: String) {
                 runner.uiAutomation.waitForIdle(300, 5000)
                 val display = app.resources.displayMetrics
                 val from = (display.widthPixels * .75f).toInt()
                 val to = display.widthPixels - from
-                val y = (display.heightPixels * .19f).toInt()
+                // Both the segment row and chart plot own horizontal drags. Exercise
+                // the page gesture on non-interactive text, independent of screen size.
+                val y = bounds(awaitNode(heading) { it.text?.toString() == heading }).centerY()
                 val path = if (left) "$from $y $to $y" else "$to $y $from $y"
                 runner.uiAutomation.executeShellCommand("input swipe $path 240").use {
                     android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
@@ -2550,6 +2757,23 @@ class Phase3CoursesUiTest {
                     SystemClock.sleep(100)
                 }
                 error("Expected $label in the same viewport")
+            }
+            fun verifyLab() {
+                click("Synthetic Lab")
+                awaitLabel("Target calculator")
+                awaitLabel("Target out of 50")
+                awaitLabel("40")
+                assertNoLabel("Avg 2 tests")
+                assertNoLabel("Sum")
+                assertNoLabel("T 2")
+                assertNoLabel("A/Q 2")
+            }
+            if (labOnly) {
+                click("Academics")
+                click("Marks")
+                awaitLabel("Final CIE by subject")
+                verifyLab()
+                return
             }
             click("Month")
             awaitLabel("Next month")
@@ -2591,6 +2815,8 @@ class Phase3CoursesUiTest {
             awaitLabelContaining("DOB and login details are never included.")
             click("Done")
             awaitLabel("Edit login")
+            // Let the sheet dismissal and any show-on-screen scroll finish before sampling.
+            runner.uiAutomation.waitForIdle(600, 5000)
             val editTop = visibleTop("Edit login")
             click("Edit login")
             awaitLabel(app.getString(R.string.onboarding_edit_title))
@@ -2601,24 +2827,19 @@ class Phase3CoursesUiTest {
                 check(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
             }
             click(app.getString(R.string.onboarding_back))
+            runner.uiAutomation.waitForIdle(600, 5000)
             assertEquals(editTop, visibleTop("Edit login"))
             awaitLabel("Check for updates")
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             awaitLabel("EI · Semester 4")
             click("Academics")
             awaitLabel("Attendance by subject")
-            swipe(true)
+            swipe(true, "Attendance by subject")
             awaitLabel("Final CIE by subject")
-            click("Synthetic Lab")
-            awaitLabel("Target calculator")
-            awaitLabel("40/50")
-            assertNoLabel("Avg 2 tests")
-            assertNoLabel("Sum")
-            assertNoLabel("T 2")
-            assertNoLabel("A/Q 2")
-            click(AcademicsSection.MARKS.label)
+            verifyLab()
+            click("Back to marks")
             awaitLabel("Final CIE by subject")
-            swipe(false)
+            swipe(false, "Final CIE by subject")
             awaitLabel("Attendance by subject")
             val last = "General Subject 10"
             awaitLabel(last)
@@ -2640,9 +2861,9 @@ class Phase3CoursesUiTest {
             }
             click("Planner")
             awaitLabel("Your agenda is clear")
-            swipe(true)
+            swipe(true, "Your agenda is clear")
             awaitLabel("Nothing scheduled this week")
-            swipe(false)
+            swipe(false, "Nothing scheduled this week")
             awaitLabel("Your agenda is clear")
             click("Archive")
             awaitLabel("No archived items")
@@ -2796,9 +3017,9 @@ class Phase3CoursesUiTest {
             check(generateSequence(unselected) { it.parent }.first { it.isLongClickable }
                 .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
             awaitLabel("1 selected")
-            click("Cancel")
+            click("Done")
             awaitLabel("Back to Planner")
-            val stillArchived = awaitNode("task after Cancel") { it.text?.contains(tasks.first()) == true }
+            val stillArchived = awaitNode("task after Done") { it.text?.contains(tasks.first()) == true }
             check(generateSequence(stillArchived) { it.parent }.first { it.isLongClickable }
                 .performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
             awaitLabel("1 selected")

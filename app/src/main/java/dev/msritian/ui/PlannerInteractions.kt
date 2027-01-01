@@ -96,35 +96,41 @@ internal fun SwipeablePlan(
         if (result == PlanSwipe.EDIT) open()
         if (result == PlanSwipe.COMPLETE) completion.begin()
         scope.launch {
-            if (result == PlanSwipe.COMPLETE) {
-                if (animated) coroutineScope {
-                    if (button) {
-                        launch { fill.animateTo(1f, spring(.55f, 300f)) }
-                        launch { pop.animateTo(.86f, spring(.55f, 300f)) }
-                        delay(100)
-                        launch { pop.animateTo(1f, spring(.55f, 300f)) }
+            try {
+                if (result == PlanSwipe.COMPLETE) {
+                    if (animated) coroutineScope {
+                        if (button) {
+                            launch { fill.animateTo(1f, spring(.55f, 300f)) }
+                            launch { pop.animateTo(.86f, spring(.55f, 300f)) }
+                            delay(100)
+                            launch { pop.animateTo(1f, spring(.55f, 300f)) }
+                            delay(80)
+                        }
+                        val exitEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
+                        launch { slide.animateTo(1f, tween(220, easing = exitEase)) }
                         delay(80)
+                        height.animateTo(0f, tween(180, easing = exitEase))
                     }
-                    val exitEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
-                    launch { slide.animateTo(1f, tween(220, easing = exitEase)) }
-                    delay(80)
-                    height.animateTo(0f, tween(180, easing = exitEase))
+                    completion.flush(toggle)
+                    if (animated) delay(450)
+                    fill.snapTo(0f)
+                    pop.snapTo(1f)
+                    if (animated) coroutineScope {
+                        drag = 0f
+                        launch { slide.animateTo(0f, spring(.85f, 200f)) }
+                        height.animateTo(1f, spring(.85f, 200f))
+                    }
+                } else if (animated) {
+                    animate(drag, 0f, animationSpec = spring(.85f, 200f)) { t, _ -> drag = t }
                 }
+            } finally {
+                // Disposing a row can cancel its scope before the exit spring finishes.
+                // Flush before reset so disposal and ON_STOP still commit exactly once.
                 completion.flush(toggle)
-                if (animated) delay(450)
-                fill.snapTo(0f)
-                pop.snapTo(1f)
-                if (animated) coroutineScope {
-                    drag = 0f
-                    launch { slide.animateTo(0f, spring(.85f, 200f)) }
-                    height.animateTo(1f, spring(.85f, 200f))
-                }
-            } else if (animated) {
-                animate(drag, 0f, animationSpec = spring(.85f, 200f)) { t, _ -> drag = t }
+                drag = 0f
+                completion.reset()
+                settling = false
             }
-            drag = 0f
-            completion.reset()
-            settling = false
         }
     }
     val direction = if (restoring) -1 else 1

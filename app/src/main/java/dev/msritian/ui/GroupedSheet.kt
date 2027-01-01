@@ -314,10 +314,11 @@ internal fun SheetMenu(
     val ime = WindowInsets.ime
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box {
-        SheetRow(label, value = value, enabled = enabled, onClick = {
-            preserveImeFocus = keepIme && ime.getBottom(density) > 0
-            open = true
-        })
+        SheetRow(label, modifier = if (keepIme) Modifier.keepFieldFocus() else Modifier,
+            value = value, enabled = enabled, onClick = {
+                preserveImeFocus = keepIme && ime.getBottom(density) > 0
+                open = true
+            })
         if (keepIme || open) CompactMenu(options, selected, { open = false }, inset = 40.dp,
             preserveImeFocus = preserveImeFocus, animated = keepIme, visible = open) {
             open = false

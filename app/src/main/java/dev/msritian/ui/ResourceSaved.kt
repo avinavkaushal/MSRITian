@@ -45,16 +45,18 @@ internal fun rememberSavedResourcesUi(): SavedResourcesUi {
     val undoMillis = accessibility?.calculateRecommendedTimeoutMillis(
         5000L, containsText = true, containsControls = true,
     ) ?: 5000L
-    return remember(removals, scope, undoMillis) { SavedResourcesUi(removals, scope, undoMillis) }
+    val selected = androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(emptyList<String>()) }
+    return remember(removals, scope, undoMillis) { SavedResourcesUi(removals, scope, undoMillis, selected) }
 }
 
 internal class SavedResourcesUi(
     val removals: SavedRemovals,
     private val scope: CoroutineScope,
     private val undoMillis: Long,
+    selection: MutableState<List<String>>,
 ) {
     var available by mutableStateOf(emptyList<String>())
-    var selected by mutableStateOf(emptyList<String>())
+    var selected by selection
     var confirmation by mutableStateOf(emptySet<String>())
     var error by mutableStateOf<String?>(null)
         private set
@@ -111,6 +113,8 @@ internal fun FavouritesDestination(
     dockClearance: Dp,
     onBack: () -> Unit,
     emptyMotion: PlannerEmptyMotion = remember { PlannerEmptyMotion() },
+    scroll: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    inset: Dp = 0.dp,
 ) {
     val app = LocalContext.current
     val store = remember(app) { PapersStore(app.filesDir) }
@@ -203,20 +207,30 @@ internal fun FavouritesDestination(
     val showEmptyState = keys.isEmpty() && bookmarks.isEmpty() && imports != null && !importBusy && !readingFailed
     var addButtonBounds by remember { mutableStateOf<Rect?>(null) }
 
-    ResourceTopBar(if (selecting) "${ui.selected.size} selected" else "Favourites", onBack,
+    val controls = LocalPageControls.current
+    val showImportHint = showEmptyState && !LocalHeaderSyncActive.current
+    fun importPdf() {
+        runCatching { picker.launch(arrayOf("application/pdf")) }
+            .onFailure { error = "Couldn’t open the file picker." }
+    }
+    if (controls != null) {
+        if (!selecting) controls.Publish(HeaderIcon.ADD, "Import PDF", !importBusy, ::importPdf)
+    } else ResourceTopBar(if (selecting) "${ui.selected.size} selected" else "Favourites", onBack,
         parent = AcademicsSection.RESOURCES.label) {
-        if (!selecting) {
-            IconButton(onClick = {
-                runCatching { picker.launch(arrayOf("application/pdf")) }
-                    .onFailure { error = "Couldn’t open the file picker." }
-            }, modifier = Modifier.onGloballyPositioned { addButtonBounds = it.boundsInRoot() }, enabled = !importBusy) {
-                Icon(painterResource(R.drawable.ic_plan_add), "Import PDF",
-                    Modifier.size(26.dp), tint = MsritianTheme.colors.accentText)
-            }
+        if (!selecting) IconButton(onClick = ::importPdf,
+            modifier = Modifier.onGloballyPositioned { addButtonBounds = it.boundsInRoot() }, enabled = !importBusy) {
+            Icon(painterResource(R.drawable.ic_plan_add), "Import PDF", Modifier.size(26.dp), tint = MsritianTheme.colors.accentText)
         }
     }
-    if (showEmptyState) BelowAddHint("import a PDF", addButtonBounds)
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = resourceListPadding(dockClearance + noticeClearance)) {
+    val showBookmarks = !selecting && bookmarks.isNotEmpty()
+    // Header clearance (6 + 8 dp) and the label's own 2 dp give the first section 16 dp.
+    val firstSectionGap = if (controls == null || importBusy || error != null || ui.error != null ||
+        removals.retrying || readingFailed) 10.dp else 0.dp
+    val firstGroup = if (showBookmarks) null else SavedGroup.entries.firstOrNull { it in groups }
+    val top = if (controls == null) 8.dp else inset + headerHeight() + 8.dp
+    LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(
+        start = 20.dp, end = 20.dp, top = top, bottom = dockClearance + noticeClearance + 24.dp)) {
+        if (showImportHint) item { BelowAddHint("import a PDF", controls?.rightBounds ?: addButtonBounds) }
         if (importBusy) item {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             ResourceStatus("Importing PDF…")
@@ -239,9 +253,9 @@ internal fun FavouritesDestination(
             )
         }
         item { opener.Feedback() }
-        if (!selecting && bookmarks.isNotEmpty()) {
+        if (showBookmarks) {
             item(key = "page-bookmarks") {
-                ResourceSectionLabel("Bookmarks", Modifier.padding(top = 10.dp, bottom = 5.dp))
+                ResourceSectionLabel("Bookmarks", Modifier.padding(top = firstSectionGap, bottom = 5.dp))
             }
             itemsIndexed(bookmarks, key = { _, bookmark -> "bookmark-${bookmark.document.key}-${bookmark.page}" }) { index, bookmark ->
                 val document = bookmark.document
@@ -256,7 +270,8 @@ internal fun FavouritesDestination(
         SavedGroup.entries.forEach { group ->
             val entries = groups[group] ?: return@forEach
             item(key = "saved-${group.name}") {
-                ResourceSectionLabel(group.label, Modifier.padding(top = 10.dp, bottom = 5.dp))
+                ResourceSectionLabel(group.label, Modifier.padding(
+                    top = if (group == firstGroup) firstSectionGap else 10.dp, bottom = 5.dp))
             }
             itemsIndexed(entries, key = { _, row -> row.source.key }) { index, row ->
                 val source = row.source

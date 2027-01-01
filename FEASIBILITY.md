@@ -1,5 +1,111 @@
 # Portal feasibility and decision log
 
+### Course headers, library failure and entry timing · 1 January 2027
+
+**Decision.** Course codes belong under the subject title in the shared header and its scrolled pill. Reserve the subtitle height without moving the underlying overview. Keep the type and update date below the header and omit empty metadata rows. A failed listing or discovery request without local papers shows a connection illustration, a message covering the network and library site, and Retry. Keep cached results usable and keep malformed or oversized listing errors distinct.
+
+**Entry tradeoff.** Most recorded deadline misses on the Galaxy A52s were near activation. The previous course overview measured the summary and calendar in one lazy item. Syllabus measured its cover and initial rows together. On fresh, fully offscreen entries, measure each summary or cover first and add the remaining items on the next frame. Keep the same motion, restored lists and reduced-motion path. Reuse the same first-layout guard for GPA and compile resource title patterns once. The second frame finished earlier for both routes, but the first two frames still missed deadlines. See TESTING.md for the comparison and limitations.
+
+### Final phone verification of idle preparation · 1 January 2027
+
+**Observation and decision.** Keep the skip guard. In the same Galaxy A52s fixture, over-deadline frames 600–1,000 ms after switching into Marks fell from 30/225 to 1/175 across 15 returns. GPA and papers median peaks were 44 and 40 ms. The Profile → Marks median peak rose by 3 ms and some frames still missed deadlines. These are short synthetic trials. See TESTING.md for the separate manual APK and phone cleanup.
+
+### Physical follow-up on academic entry · 1 January 2027
+
+**Evidence.** Perfetto on the Galaxy A52s showed substantial Compose recomposition and layout during both pushes. Preparing the GPA layout alone reduced its measured layout time but left the peak at 75 ms. The 450 ms preparation delay missed the scripted papers tap following a 270 ms Syllabus exit. A changing static composition local for header handlers also invalidated its entire provider subtree. Switching it to a reader-tracked local and preparing sooner reduced the peak for both routes in the same fixture. The individual contribution of each change was not isolated.
+
+**Decision.** Limit preparation to a single unplaced viewport on Marks or Resources after 260 ms. Keep hidden content out of input, drawing and accessibility. Defer paper listing requests, shimmer and refresh actions until navigation. Keep slide and spring specifications intact. The phone run that waited for a dock glide still showed extra work after settling, so skip preparation when the dock or scroll is active at the check. This last guard was only tested on the emulator. Preparation trades some memory and idle CPU for shorter entry, and cannot help an immediate tap. See TESTING.md for timing, deadline misses and coverage.
+
+### Dashboard entry costs · 1 January 2027
+
+**Decision.** Use the existing offscreen frame for the GPA summary and first course, then expose all rows as motion begins. Keep full lists for restored positions and visible entry. Cache course calculations and grade labels. Retain Home unplaced only in the ordinary today view at the top, with account, semester, date, tour and error guards. This trades some retained composition memory for lower return cost. Share the Resources library observer with Question Papers, check PDF availability on an I/O dispatcher and combine each loading row into a single mirrored shimmer shape. Preserve animation timing.
+
+**Emulator evidence.** On API 37 with offline optimized fixtures the median longest Home return frame fell from 34–35 ms to 20 ms across three origins. Peak draw duration dropped for GPA and Question Papers, but the longest frame barely changed for either. The first sampled Question Papers frame rose from 31 to 33 ms. Keep these two routes open for physical profiling. See TESTING.md for the sample sizes and functional coverage.
+
+### Navigation and interaction follow-up · 1 January 2027
+
+**Implementation.** Start the Academics tap spring after the initial layout. Keep one visited Attendance or Marks overview unplaced while a different tab is active, scoped to the account and semester. Discard it for Resources, the tour and load errors. Compose course, agenda and Archive rows in batches ahead of scrolling so the shared selector, header, swipe transactions and scroll owner stay intact. The approach retains rows already visited until disposal. Very deep restoration or a distant reminder can still require many rows. Course simulations now use a second lazy item with recovery state owned by the detail page. The Marks page subscribes to the existing account-scoped GPA flow before entry. The papers empty state measures the warning before placing the message. No spring or transition duration was shortened.
+
+**Evidence and tradeoffs.** The same Galaxy A52s completed both offline builds plus a repeated pre-fix R8 control. R8 returns to Marks from Home and Planner peaked at medians of 49 and 50 ms versus 81 and 82 ms in the repeated control. The largest sampled step fell from about 44% to 8% in both directions. The first GPA frame now does more work, while fewer measured frames missed their deadlines during entry. Retain the timing change for the slide, with GPA first-frame cost, Profile to Home and Question papers still open for profiling. On the API 37 emulator, five large-agenda runs fell from a median peak of 1,734 to 167 ms. See TESTING.md for the exact comparison and test limitations.
+
+### Interaction audit · 1 January 2027
+
+**Report and phone evidence.** The user reported slow debug navigation and a missing glide into Academics. All 12 tab directions were exercised on the installed debug app. The first full circuit into Marks from Home, Planner and Profile peaked at 314, 309 and 339 ms. Separate offline synthetic debug builds reproduced a complete jump in sampled pill position from Home and Planner in 5/5 entries each. In the non-debuggable minified build both routes skipped over 40% of travel in 3/5 trials each. The prior improvements to Home and GPA do not generalize to all academic screens.
+
+**Decision.** Report first. No product implementation changes in this audit. A temporary diagnostic build waiting a frame before starting the Academics spring restored intermediate samples in 10/10 entries from Home and Planner. Peak debug frames still took a median 268 and 280 ms. Treat animation timing and constructing offscreen content as separate follow-up candidates. The cost of individual components remains unproven.
+
+**Offline checks.** API 37 emulator first pass yielded 111 passes, five failures and two opt-in skips. Test-only Back label and cross-month date corrections passed. Keyboard visibility passed with software keyboard enabled. Retry positioning passed four reruns and a settled bounds probe. Calendar collapse exceeded the normal-speed tail bound in 10/12 cases and passed the documented 5× check. A disposable 501-task long-title fixture produced a 1.58–1.80 s peak frame on each of five debug emulator runs. One of five repeated edit/cancel sequences found a disabled row. Neither result establishes a release-phone defect. Thirty open/Back cycles each for GPA and Attendance on the minified synthetic phone build showed no sustained PSS growth.
+
+### Dashboard motion · 1 January 2027
+
+**Report.** The debug app felt slower than the installed release, especially returning Home and opening academic pages. The Credits & GPA slide sometimes looked absent.
+
+**Device evidence.** Separate offline, minified builds with eight synthetic courses on a Galaxy A52s reproduced long frames. In the pre-change trace, an academic course opening included approximately 44 ms in recomposition and 42 ms in measurement/layout. GPA reached 58 ms and 42 ms respectively. These are slice maxima, not additive costs. The Home pill sometimes skipped over half its travel between sampled positions. Debug overhead alone cannot account for these observations.
+
+**Source and decision.** Home measured the hidden month pager alongside the week. Keep pager state and both layers throughout expansion and collapse, but omit the invisible grid at rest. The GPA forecast still uses every course. Compose visible cards on demand, keep drafts above the list, and create the disabled-control hint only on use. Retain the tour's measured column. Start the Home spring and academic entry tween on a subsequent frame so initial work is less likely to consume the motion. This can delay movement by a frame. Leave easing, durations, gesture handling, glass and theme effects unchanged. Calendar numbers now try the full size before falling back to the same step-based sizing. Reuse parsed APK course and paper indexes across visits. Enrollment, downloaded files, search results and network jobs remain outside those caches. Syllabus exchanges two phases of layout for a heavier initial frame. The device comparison supports faster settling there, with no consistent improvement on Question Papers. See TESTING.md for limits of the comparison.
+
+### Detail spacing · 1 January 2027
+
+Match Archive’s 16 dp resting gap on Credits & GPA, Settings and populated Favourites. Only the first Favourites heading drops its extra section padding. Inspected all three synthetic API 37 captures. The three targeted Phase 3 tests passed together.
+
+### Selector QA corrections · 1 January 2027
+
+**External evidence.** The Phase 2 Marks screenshot shows preset labels directly on the dark calculator card. The Settings frame sequence shows the old sun covering the reverse morph. The supplied reference places both stars in the upper-left opening, superseding the earlier upright crescent description.
+
+**Decision.** Give the calculator presets their own control surface, including when no target preset is selected. Clear the measured circular shortcut from the saved theme layer while keeping the page reveal and the appearance selector origin intact. Close the central outline before the rays finish extending. Keep the two stars and the reverse transition on the same spring.
+
+**Local observation.** The API 37 synthetic Settings capture shows the moon forming inside the shortcut while the old dark surface is still visible. The first combined run missed an intermediate wipe frame and the Credits & GPA transition. Both passed in isolation. Timing is a plausible contributor, not a confirmed production navigation defect.
+
+### Course detail titles · 1 January 2027
+
+The supplied capture and both detail composables showed a second course title below the shared header. Keep one accessible title and register the syllabus action without an empty layout row. Use the Archive spacing for the code and type row. Keep legacy header behavior.
+
+### Resource and dashboard spacing · 1 January 2027
+
+The supplied emulator captures show crowded Archive cards and a vacant Home title row. Share the idle row with the greeting, reserving separate space for sync and semester history. Use the shared header for resource context so scrolling and Back move both lines together. Omit year from the displayed context only. Antigravity reported 332/332 JVM tests on the preceding checkout and intermittent instrumentation failures in paper scroll, Settings and accent picker tests.
+
+### Header and cached archive follow-up · 31 December 2026
+
+**Source decisions.** Measure the Home greeting inside the scroll content. Reuse a tab effect only when every input matches. Keep the search field outside the layer it samples and move it with the detail page. Keep dock frost at 1.0 and retain legacy headers. Capture the old Settings surface on demand. Keep catalogue snapshots and search preparation in Compose retention, with account, profile, selection and enrollment boundaries. Keep UI choices saveable. Profile and Settings allow capture by design.
+
+**Evidence.** The Desktop retest reported 49 Home recompositions versus three in Academics. Matched atrace begin/end markers put the reported shader and Create Sync events outside the app process. Their counts cannot diagnose app shader allocation. The synthetic emulator returned 11 px short after one accessibility page scroll. Check the actual start boundary and exact chip positions. The section selector and chart both own horizontal gestures, so exercise page swipes on headings.
+
+### Shared segmented controls and header icons · 31 December 2026
+
+**Decision.** Apply the approved Academics interaction to the six remaining controls. Replace the standalone paper scope implementation, keep the PDF sheet’s own layout and preserve the Settings reveal origin. Value changes and haptic confirmation occur on selection, never while dragging through intermediate presets. Keep the dock implementation and the paper refresh glyph independent of the new semester sync vector. Center the Settings crescent by its visible bounds and rotate only the sun rays.
+
+**Source evidence.** Dark overlays set both control and surface to the selected tab color. Use the elevated surface as the selector track there. A custom CIE target can be null in preset coordinates and a timetable duration can fall outside the available options. Neither case should animate toward a negative position. No Phase 2 device run was requested.
+
+### Academics selector preview · 31 December 2026
+
+**Decision.** The requested Phase 1 changes only the Academics selector. Keep the existing section transition and scrolling layout. Share the dock spring specifications and moving label lens, with a neutral solid resting thumb and a non-shader highlight on older Android versions. This avoids sampling the page from inside its own backdrop. Other selectors and dock behavior remain unchanged.
+
+**Emulator observation and follow-up.** The initial offline recording showed a refresh indicator covering Marks. A downward swipe then attempted to launch sync and tripped the synthetic test guard. The cause of the earlier indicator is uncertain. By request, remove manual pull-to-refresh from Academics, including the hint, indicator and threshold feedback. Preserve header sync, foreground scheduling and the separate paper catalogue refresh.
+
+### Dashboard header follow-up · 31 December 2026
+
+**External emulator evidence.** Antigravity’s API 37.1 debug run found a covered Clear filters action, missing cached search feedback during a failed refresh, an incorrect Favourites hint during sync and text showing through the header. The combined header suite failed three cases. An isolated last-row tap retry and independent taps worked. The no-recorder debug samples reported 46.77% janky frames on Home and 62.37% on Academics. These measurements predate the corrections.
+
+**Source review and decision.** Deduct measured controls and insets when placing the empty state. Keep cached search feedback and the refresh warning. Exempt the Planner Type menu from the sheet’s outside-tap focus dismissal. Keep Profile and Settings capture policy unchanged. Synchronize test observations with settled geometry and preserve one physical tap per target. The missed tap’s cause remains uncertain.
+
+**Performance hypothesis.** Fading a fixed blur avoids rebuilding the lens effect for each scroll fraction. Compare frame timings under matched conditions before attributing jank or claiming improvement. Keep legacy headers pending device evidence.
+
+### Dashboard header migration · 31 December 2026
+
+**Decision and source evidence.** Extend the verified status gradient and existing navigation lens to all dashboard destinations. The overlay reads the same scroll states as the pages. Local controls expose paper refresh, file import and syllabus actions without transferring ownership of downloads or readers. Archive Select all moves to the bottom with counted deletion. Settings retains the theme shortcut. Keep the guided tour and standalone legacy fixtures separate until device verification. No change to the dock, portal recovery, reader or onboarding flow.
+
+**Local verification.** The Kotlin and Compose compiler accepted the changed application and instrumentation sources against cached debug dependencies. JUnitCore reported 325 passing tests across 58 suites. Gradle could not create its lock socket in the restricted environment. The preceding emulator observations apply to the preview build only. Device verification of the full migration remains outstanding.
+
+### Shared header preview · 31 December 2026
+
+**Source review and decision.** Existing page headers sit inside the recorded dashboard layer. Render the shared header as a sibling of that layer, outside the keyed tab and detail transitions. Retain old components until migration and testing finish. Scope the first recording to Home, Academics and Syllabus. Antigravity reported a 60 Hz API 37.1 emulator, a 60 fps recorder ceiling and 58.97 active fps in its extended synthetic preview. It observed status-icon collisions, text bleed, a rectangular ripple, split accessibility nodes and transition artifacts. These are pre-correction emulator findings.
+
+**Follow-up decision.** Raise only the header frost from 1.0 to 1.4. Preserve dock transparency and refraction. Blur the status inset independently to avoid a tall gradient. Give the controls single actionable text nodes and bypass animated content for disabled motion. Retest before extending the rollout.
+
+**Correction retest and revised decision.** Antigravity's light and dark comparison frames show a hard boundary at the bottom of the blurred inset. The header labels are readable at frost 1.4. Replace the inset blur with a theme background fade ending 12 dp below the inset and retain existing lens and dock settings. Source review found that the header selected its destination only at navigation commit. Drive the visible title and actions from the page transition, retaining accessibility and click ownership until commit. The next Antigravity run confirmed the fade, sync recovery and Profile restoration on API 37.
+
+**Predictive Back and Marks follow-up.** Antigravity recorded overlapping titles at partial Back progress, unequal segment sizes at enlarged font scales, and a missed last-course tap in the light theme. Its video establishes that the card cleared the dock and no detail appeared. The tap position and cause remain unconfirmed. Separate the two title baselines, use one measured segment size and keep large text from competing with the clock. For the Marks regression, use live Compose coordinates for independent physical taps on the title and card centre. Keep the dock and navigation handlers unchanged pending device evidence.
+
 ### Cached recovery follow-up · 31 December 2026
 
 **External emulator observations.** Antigravity's Ultimate Retest on API 37.1 observed 5/5 prompt unlock deliveries and 5/5 cached deliveries initiated by RETRY. The extended-lock trial took about 26 min 11 s from scheduling and 26 min 8 s from unlock. Android batched a requested 15-minute interval by about 75% beyond its nominal duration. The app clamps requested delays only. Delivery within the 24-hour window is not guaranteed. The chart passed six times. Calendar navigation failed across a non-Monday month boundary.
