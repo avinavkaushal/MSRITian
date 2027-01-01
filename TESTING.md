@@ -1,5 +1,45 @@
 # Testing MSRITian
 
+## Profile and academic search stability · 2 January 2027
+
+The offline wrapper run with two workers passed 342 JVM tests and built both debug APKs at `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No distribution.
+
+Six tests passed together in 63.26 s on one read-only Pixel 6 emulator, Android 17 API 37, 1080 × 2400 at 420 dpi. The run used all three PaperEmptyStateTest methods and Phase3CoursesUiTest methods profileKeepsPreferencesInPlaceWhenPublishedRecordsLoad, resourceSetupIllustratesMissingChoicesAndOpensPickerInPlace and resourcesOpenOfflineWithoutPortalCourses. Synthetic checks compared Preferences bounds before and after GPA load, verified masking and reveal, checked the Syllabus action position and clearing search, and observed visible item keys on draw during repeated paper edits. No loading skeleton was observed during those edits. The full offline Resources test exercised both themes. The supplied phone videos are pre-change observations only. Physical phone, older Android, live catalogue, release builds and full instrumentation were not rerun for this patch.
+
+## Academic empty states · 2 January 2027
+
+Built with the project wrapper in offline mode, two workers, `:app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest`. All 342 JVM tests passed. Local APKs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Emulator only, no distribution.
+
+On the Android 13 AOSP ARM64 emulator (360 × 760 dp), `Phase3CoursesUiTest#resourceSetupIllustratesMissingChoicesAndOpensPickerInPlace` passed with captures (24.939 s) and without (3.210 s). The initial test incorrectly assumed Architecture semester 9 had no syllabus. The corrected fixture uses Chemistry. An accessibility lookup timed out once on the setup button and passed on repeat. The final test checks Compose bounds and taps directly. It verifies both missing choices, each missing choice individually, an unavailable syllabus, picker navigation, restored course groups and an unmatched search. Purple light and teal dark at 2× show visible artwork and actions. The shared Question papers header truncates at 2×. Other accents, live archive results, older Android versions and physical hardware were not checked for this patch.
+
+The empty Bookmarks message was visible in a screenshot while the accessibility lookup timed out. After making copy available from the first frame while the art draws, `indexedPdfNavigationAndReadingPosition` passed in 23.585 s, including empty Bookmarks in both themes, adding and navigating to a bookmark, and reopening the synthetic PDF. The earlier lookup failure’s cause remains uncertain. No spoken TalkBack check.
+
+## Home agenda · 1 January 2027
+
+**Option A attendance colour.** Helium ran only `HomeAgendaVerificationTest#attendanceFollowsProfileTargetLowestThreeAndOverflowFilter` with frames enabled on an offline Pixel 6 API 37 emulator. It passed in 8.108 s. Both synthetic captures in `captures/home-agenda/frames/option-a-{light,dark}.png` show neutral rows and amber percentages. Helium measured 5.18:1 light and 7.97:1 dark contrast. The debug and instrumentation APKs built at `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No other suites or physical devices were tested for this colour change.
+
+**Host.** Used Android Studio’s bundled JBR and the local Android SDK. The focused command was `./gradlew --offline :app:testDebugUnitTest --tests dev.msritian.ui.HomeAgendaTest`. The missing helpers failed compilation before implementation. The subsequent focused runs passed. The full run passed all 342 JVM tests including six Home agenda cases, compiled instrumentation and assembled both debug APKs. The shared output run hit a missing D8 graph file during concurrent builds. The successful run used a temporary Gradle init script setting only the app build directory to `/tmp/msritian-home-verify/app`.
+
+```sh
+./gradlew --offline -I /tmp/msritian-home-verify/isolated.gradle --project-cache-dir /tmp/msritian-home-verify/cache --max-workers=2 :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleDebugAndroidTest
+```
+
+Verified outputs were `/tmp/msritian-home-verify/app/outputs/apk/debug/app-debug.apk` and `/tmp/msritian-home-verify/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. Nothing distributed. No dependency or SDK changes.
+
+**Revised Home expectations.** The ascending attendance test failed on the prior schedule-first ordering. After the change, the same isolated wrapper command passed 342/342 JVM tests and assembled both APKs. The updated device tests check for an absent title surface and pane title, no visible in-progress subtitle, four below-target subjects with only three shown in order, and the 75% Academics filter.
+
+**Delegated retest on the offline Pixel 6 ARM64 API 37 emulator.** Helium reported 33 passing runs on the 21:40 build, including all nine Home agenda tests, the header, calendar, navigation, tour and Planner regressions, and five consecutive timetable CRUD runs without the earlier RectList crash.
+
+**Floating sync follow-up.** Helium ran `dev.msritian.ui.HomeAgendaUiTest#scrolledIdleHomeSuppressesTitlePillWhileSyncAndErrorsRemainVisible` against the 22:03 build. The old APK shifted the greeting 179 px. The new APK preserved greeting and calendar bounds during fetching, Updated and dismissal in both themes. See `captures/home-agenda/frames/home-agenda-{light,dark}-sync-top.png`. The debug and instrumentation APKs were under `/tmp/msritian-emu-verify/app/outputs/apk/` in `debug/app-debug.apk` and `androidTest/debug/app-debug-androidTest.apk`.
+
+The same build passed the dashboard header check and four HomeAgendaVerificationTest cases covering transitions, accessible current-class status, calendar sizing and the Profile target with three ascending warnings and filtered overflow. The attendance check required scrolling to offscreen rows. Other suites were not repeated on this build. At 320 dp with double-size RTL text, dates fit but long course names broke mid-word and the Attendance date range reordered. The floating sync button can partly cover the Month chevron while scrolling. Debug median jank was 54.72% on busy-day scrolling and 69.05% on tab return over five measured runs each. Emulator contention prevents a controlled performance comparison. No physical device, older API, spoken TalkBack, live portal or release check.
+
+**Initial delegated emulator run, before header correction.** Helium reported an offline Pixel 6 ARM64 AVD, Android 17 API 37, 1080 × 2400 at 420 dpi with animations at 1×. The nine synthetic HomeAgendaUiTest cases passed, including nested touch and semantic scrolling, clock changes, collapse and expansion, holiday exceptions, exams, Planner completion, profile changes, attendance warnings, idle and syncing headers, 320 dp RTL double-size type, alternate accent, light and dark, reduced motion and offline reopen. QuickTourUiTest passed 2/2. The calendar gesture and collapse cases passed.
+
+The broader run exposed failures. PhysicalHeaderTest passed 2/3 and selected Phase3CoursesUiTest methods passed 2/5. All six Phase6PlannerUiTest cases timed out waiting for greetings. Two of three selected PortalDashboardTest cases also timed out and the timetable CRUD case crashed with a missing Compose RectList node during the greeting alignment-line lookup. NavigationGlassTest missed an intermediate Academics to Planner frame. See `captures/home-agenda/frames/` for synthetic captures. These results predate the correction and do not establish that it resolved the failures.
+
+Helium reported median debug jank of 38.18% for busy-day scrolling and 50.98% for Academics to Home across five runs each. Raw samples are under `captures/home-agenda/perf/`. These are initial implementation measurements, not a comparison against the pre-agenda build. No physical device, spoken TalkBack, live portal or release build.
+
 ## Calendar, tour, Planner and reader · 1 January 2027
 
 Same wrapper checks and APK paths as Glass dialogs. All 336 JVM tests passed. Targeted synthetic checks ran on a Pixel 6 ARM64 emulator with the Android 17 API 37.1 image. Results span incremental builds of this phase.

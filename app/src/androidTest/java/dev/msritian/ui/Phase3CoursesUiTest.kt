@@ -1,6 +1,8 @@
 package dev.msritian.ui
 
 import dev.msritian.portal.configure
+import dev.msritian.portal.dashboardBounds
+import dev.msritian.portal.tapBounds
 import android.app.Application
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.animation.ValueAnimator
@@ -95,6 +97,10 @@ import dev.msritian.portal.PillStage
 import dev.msritian.portal.PortalAccountStore
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.portal.RefreshHandle
+import dev.msritian.resources.ArchiveEnrollment
+import dev.msritian.resources.ResourceContext
+import dev.msritian.resources.ResourceContextStore
+import dev.msritian.resources.findResourceBranch
 import dev.msritian.resources.ArchiveCache
 import dev.msritian.resources.ArchivePaper
 import dev.msritian.resources.Department
@@ -142,6 +148,43 @@ internal fun recreateDashboard(original: MainActivity): MainActivity {
 class Phase3CoursesUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
+
+    @Test fun profileKeepsPreferencesInPlaceWhenPublishedRecordsLoad() {
+        val db = "test-profile-records.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline profile fixture") }
+        val activity = launch() as MainActivity
+        val records = mutableStateOf<dev.msritian.credits.CreditsView?>(null)
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    DashboardTheme(false) {
+                        Column(Modifier.padding(24.dp)) {
+                            dev.msritian.credits.ProfileGpa("sample", records)
+                            androidx.compose.material3.Text("Preferences")
+                        }
+                    }
+                }
+            }
+            dashboardBounds(activity, "Loading GPA records")
+            val before = dashboardBounds(activity, "Preferences")
+            runner.runOnMainSync {
+                records.value = dev.msritian.credits.CreditsView(
+                    dev.msritian.credits.AccountCreditsState("sample"), dev.msritian.credits.CreditsStatus.READY,
+                )
+            }
+            val show = dashboardBounds(activity, "Show GPA records")
+            check(before == dashboardBounds(activity, "Preferences"))
+            dashboardBounds(activity, "GPA records hidden")
+            tapBounds(show)
+            dashboardBounds(activity, "No semester results published yet.")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
 
     @Test fun filterChipsWrapKeepTouchSizeAndExposeSelection() {
         PortalSyncEnvironment.configureTestEnvironment("test-filter-chips.db") { error("Offline chip fixture") }
@@ -1461,6 +1504,96 @@ class Phase3CoursesUiTest {
         }
     }
 
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun resourceSetupIllustratesMissingChoicesAndOpensPickerInPlace() {
+        val db = "test-resource-setup.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline resource setup fixture") }
+        val activity = launch() as MainActivity
+        val store = ResourceContextStore(app, "fixture-resource-setup")
+        store.reset()
+        val blank = ResourceContext(null, null)
+        val selection = ResourceSelection(blank, store)
+        var destination by mutableStateOf(ResourceDestination.SYLLABUS)
+        var large by mutableStateOf(false)
+        var query by mutableStateOf("")
+        fun checkSetup(title: String, frame: String) {
+            dashboardBounds(activity, title)
+            dashboardBounds(activity, if (selection.value.ready) "Change branch or semester" else "Set up resources")
+            runner.runOnMainSync {
+                fun hasArt(node: SemanticsNode): Boolean =
+                    (node.config.getOrNull(SemanticsProperties.TestTag) == "setup_${destination.name}_art" &&
+                        !node.boundsInWindow.isEmpty) || node.children.any(::hasArt)
+                check(hasArt(checkNotNull(composeRoot(activity.window.decorView)).semanticsOwner.unmergedRootSemanticsNode))
+            }
+            if (InstrumentationRegistry.getArguments().getString("frames") == "true") {
+                SystemClock.sleep(950)
+                captureResourceFrame("setup-$frame")
+            }
+        }
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (large) 2f else 1f)) {
+                        DashboardTheme(large, if (large) AccentColor.TEAL else AccentColor.PURPLE) {
+                            androidx.compose.material3.Surface(color = MsritianTheme.colors.background) {
+                                Box(Modifier.fillMaxSize().padding(top = 30.dp, bottom = 48.dp)) {
+                                    ResourceDestinationScreen(destination, androidx.compose.foundation.lazy.rememberLazyListState(),
+                                        selection, rememberLibrarySession(), false, { false }, 0.dp, 0.dp, query,
+                                        rememberSavedResourcesUi(), {}, ArchiveEnrollment(blank, emptyMap()))
+                                    val back = HeaderAction(HeaderIcon.BACK, "Back to Resources", "header_back") {}
+                                    GlassHeader(HeaderPage("Academics", null, null),
+                                        HeaderPage(destination.title, back, null, subtitle = selection.value.headerSubtitle),
+                                        null, androidx.compose.ui.graphics.rememberGraphicsLayer(), 0.dp,
+                                        { 1f }, { 0f }, { 1f }, {}, {})
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            check(blank.canBrowse(ResourceDestination.SAVED))
+            checkSetup("Choose your branch and semester", "both")
+            runner.runOnMainSync {
+                destination = ResourceDestination.PAPERS
+                selection.update(ResourceContext(findResourceBranch("EIE"), null))
+                large = true
+            }
+            checkSetup("Choose your semester", "semester")
+            runner.runOnMainSync {
+                destination = ResourceDestination.SYLLABUS
+                selection.update(ResourceContext(findResourceBranch("CHEM"), 3))
+                large = false
+            }
+            checkSetup("No verified syllabus", "unavailable")
+            runner.runOnMainSync { selection.update(ResourceContext(null, 3)) }
+            checkSetup("Choose your branch", "branch")
+            tapBounds(dashboardBounds(activity, "Set up resources"))
+            awaitLabel("Branch & semester")
+            click("Branch")
+            click("Computer Science & Engineering")
+            click("Done")
+            dashboardBounds(activity, "Core")
+            check(selection.value == ResourceContext(findResourceBranch("CSE"), 3))
+            runner.runOnMainSync { query = "unmatched-course-xyz" }
+            val emptyTitle = dashboardBounds(activity, "No matching courses")
+            val link = dashboardBounds(activity, "Department website ↗")
+            check(link.top > emptyTitle.bottom && kotlin.math.abs(link.centerX() - emptyTitle.centerX()) <= 2)
+            if (InstrumentationRegistry.getArguments().getString("frames") == "true") {
+                SystemClock.sleep(950)
+                captureResourceFrame("setup-syllabus-no-match")
+            }
+            runner.runOnMainSync { query = "" }
+            dashboardBounds(activity, "Core")
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            store.reset()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun resourcesOpenOfflineWithoutPortalCourses() {
         val db = "test-resources.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
@@ -2007,6 +2140,10 @@ class Phase3CoursesUiTest {
                     awaitLabel("Half-height navigation")
                     captureResourceFrame("preview-$theme-thumbnails-full")
                 }
+                runner.uiAutomation.waitForIdle(500, 5000)
+                click("Bookmarks")
+                awaitLabel("No bookmarks yet")
+                captureResourceFrame("preview-$theme-empty-bookmarks")
                 click("Contents")
                 awaitLabel("SYN303 · Page 3")
                 captureResourceFrame("preview-$theme-contents")
@@ -3049,7 +3186,9 @@ class Phase3CoursesUiTest {
             awaitLabel("Meets 75% target")
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             click("Home")
-            awaitLabel("Below target 75%")
+            awaitLabel("90%")
+            assertNoLabel("Below target 75%")
+            assertNoLabel(app.getString(R.string.agenda_below, 75))
             click("Profile")
             click("Attendance target")
             click("85%")

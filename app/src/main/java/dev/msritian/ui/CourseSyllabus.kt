@@ -26,13 +26,14 @@ internal data class Destination(val item: Syllabus, val page: CoursePage)
 @Composable
 internal fun CoursePicker(entries: List<Destination>, dismiss: () -> Unit, select: (Destination) -> Unit) {
     var query by remember { mutableStateOf("") }
+    val emptyMotion = remember { PlannerEmptyMotion() }
     val filtered = entries.filter {
         it.page.code.contains(query.trim(), true) || it.page.title.contains(query.trim(), true) ||
             it.page.matches(query)
     }
     GroupedSheet("Course syllabus", dismiss = dismiss, closeLabel = "Close") {
         ResourceSearch(query, { query = it }, "Course name or code")
-        if (filtered.isEmpty()) ResourceStatus("No matching courses")
+        if (filtered.isEmpty()) EmptyCourseSearch(emptyMotion)
         else SheetGroup {
             filtered.forEachIndexed { index, entry ->
                 if (index > 0) SheetDivider()

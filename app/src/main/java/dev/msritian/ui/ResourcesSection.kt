@@ -170,6 +170,10 @@ internal fun ResourceDestinationScreen(
 ) {
     // Keep the scroll viewport behind the glass. The lists reserve dock clearance at their end.
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    var choosingContext by rememberSaveable(destination) { mutableStateOf(false) }
+    // Keep the picker open while the last selection replaces the empty page with results.
+    if (choosingContext) ResourceContextSheet(selection) { choosingContext = false }
+    val browse = remember(destination, selection.value) { selection.value.canBrowse(destination) }
     CompositionLocalProvider(LocalResourceQuery provides query) {
     Column(Modifier.fillMaxSize()
         .pointerInput(focus) {
@@ -179,7 +183,10 @@ internal fun ResourceDestinationScreen(
             }
         }
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-        when (destination) {
+        if (!browse) {
+            ResourceSetup(destination, selection.value, topInset + headerHeight(selection.value.headerSubtitle != null),
+                bottomInset, emptyMotion) { choosingContext = true }
+        } else when (destination) {
             ResourceDestination.SYLLABUS -> SyllabusDestination(selection.value, bottomInset, onBack, emptyMotion, resourceScroll, topInset, offscreen)
             ResourceDestination.PAPERS -> key(selection.value, enrollment) {
                 PapersDestination(selection.value, enrollment, bottomInset, onBack, librarySession, resourceScroll, topInset, preparing)
@@ -229,7 +236,11 @@ private fun ResourceContextSheet(selection: ResourceSelection, dismiss: () -> Un
                     (listOf(branch.code, branch.name) + branch.aliases).any { it.contains(term, true) }
                 }
             }
-            if (matches.isEmpty()) ResourceStatus("No matching branches")
+            val motion = remember { PlannerEmptyMotion() }
+            if (matches.isEmpty()) Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                AcademicEmptyState("No matching branches", "Try a branch name or code.",
+                    "empty_branch_search", motion, R.drawable.empty_papers)
+            }
             else Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 SheetGroup {
                     matches.forEachIndexed { index, branch ->

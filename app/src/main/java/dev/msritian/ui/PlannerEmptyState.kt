@@ -152,6 +152,7 @@ internal fun EmptyStateGroup(
     centeredSpace: Dp? = null,
     centerBelow: Dp? = null,
     artAspectRatio: Float = 1f,
+    animateCopy: Boolean = true,
     actions: @Composable (() -> Unit)? = null,
 ) {
     val colors = MsritianTheme.colors
@@ -162,7 +163,7 @@ internal fun EmptyStateGroup(
     val textMeasurer = rememberTextMeasurer()
     var top by remember(motionKey, window, density) { mutableStateOf<Float?>(null) }
     val ready = centeredSpace != null || top != null
-    val drawIn = rememberVectorDrawIn(motionKey, motion, ready = ready)
+    val drawIn = rememberVectorDrawIn(motionKey, motion, animateCopy = animateCopy, ready = ready)
 
     val viewport = with(density) { window.height.toDp() }
     BoxWithConstraints(

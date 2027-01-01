@@ -71,7 +71,7 @@ internal fun collegeEventsOn(items: List<PlanItem>, date: LocalDate): List<PlanI
     return items.filter { it.source == EntrySource.PORTAL && it.date == day }
 }
 
-private fun planDate(date: LocalDate, today: LocalDate): String {
+internal fun planDate(date: LocalDate, today: LocalDate): String {
     val days = ChronoUnit.DAYS.between(today, date)
     return when (days) {
         0L -> "Today"
@@ -965,7 +965,7 @@ private fun PlannerWeekScheduleSection(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun PortalPlanDetailSheet(
+internal fun PortalPlanDetailSheet(
     item: PlanItem,
     today: LocalDate,
     onDismiss: () -> Unit,
@@ -990,7 +990,7 @@ private fun PortalPlanDetailSheet(
                 SheetRow(it)
             }
         }
-        Text(stringResource(R.string.portal_entry_readonly_event), Modifier.testTag("portal_plan_readonly_note"),
+        if (item.source == EntrySource.PORTAL) Text(stringResource(R.string.portal_entry_readonly_event), Modifier.testTag("portal_plan_readonly_note"),
             style = MsritianTheme.typography.caption, color = MsritianTheme.colors.textSecondary)
     }
 }

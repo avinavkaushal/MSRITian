@@ -642,11 +642,12 @@ class PortalDashboardTest {
             awaitLabel("Mira")
             val semesterLabel = "Semester ${profile.semester}"
             assertNoLabel(semesterLabel)
-            awaitLabel("Overall attendance")
+            awaitLabel(app.getString(R.string.agenda_attendance))
+            awaitLabel(app.getString(R.string.agenda_overall))
             awaitLabel("100%")
             assertNoLabel("Based on 1 of 3 courses")
-            awaitLabelContaining("Below target")
-            awaitLabel("Classes today")
+            awaitLabelContaining(app.getString(R.string.agenda_below, 85))
+            assertNoLabel("Classes today")
             target.assertFrameBlocked()
             val saved = runBlocking { repo.courses(profile.id).first() }
             assertEquals(setOf("CS301", "CSL302", "HS303"), saved.map { it.course.code }.toSet())
@@ -666,7 +667,7 @@ class PortalDashboardTest {
             assertTrue(target === original)
             pullToRefresh()
             runner.waitForIdleSync()
-            awaitLabel("Overall attendance")
+            awaitLabel(app.getString(R.string.agenda_overall))
             assertTrue(target === original)
             click("Academics")
             awaitLabel(app.getString(R.string.academics_segment_courses))
@@ -683,8 +684,8 @@ class PortalDashboardTest {
             target.assertFrameBlocked()
             assertEquals(saved, runBlocking { repo.courses(profile.id).first() })
 
-            awaitLabelContaining("Below target")
-            clickLabelContaining("Below target")
+            awaitLabelContaining(app.getString(R.string.agenda_below, 85))
+            clickLabelContaining(app.getString(R.string.agenda_below, 85))
             awaitLabel("Fictional Systems Lab")
             assertNoLabel("Fictional Systems")
             assertNoLabel("Edit course")
@@ -1408,7 +1409,7 @@ class PortalDashboardTest {
             activity = launch()
             awaitLabel(app.getString(R.string.onboarding_fresh_title))
             assertNoLabel("Fictional Systems")
-            assertNoLabel("Overall attendance")
+            assertNoLabel(app.getString(R.string.agenda_attendance))
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
             store.cancelPending()
@@ -1424,7 +1425,7 @@ class PortalDashboardTest {
             allowSyncSession = false
             activity = launch()
             awaitLabel(app.expectedHomeGreeting())
-            awaitLabel("Overall attendance")
+            awaitLabel(app.getString(R.string.agenda_overall))
             click("Academics")
             awaitLabel("Fictional Systems")
             click("Home")
@@ -1476,8 +1477,7 @@ class PortalDashboardTest {
             awaitLabel("Mira")
             assertNoLabel(semesterLabel)
             awaitLabel("100%")
-            awaitLabel("1")
-            awaitLabel("0")
+            awaitLabelContaining(app.getString(R.string.agenda_below, 85))
 
             // Calendar: expand month, navigate tomorrow, return to Today, swipe week
             val today = LocalDate.now()
@@ -1495,12 +1495,15 @@ class PortalDashboardTest {
             swipeHorizontal(row, leftToRight = false)
             runner.uiAutomation.waitForIdle(700, 5000)
             val nextWeekDate = today.plusWeeks(1)
-            val nextWeekPattern = if (nextWeekDate.year == today.year) "EEE, d MMM" else "EEE, d MMM yyyy"
-            val nextWeekTitle = DateTimeFormatter.ofPattern(nextWeekPattern, Locale.getDefault())
-                .format(nextWeekDate)
-            awaitLabelContaining(nextWeekTitle)
+            awaitNode("selected next week date") {
+                it.contentDescription?.toString()?.startsWith(dateDescFormatter.format(nextWeekDate)) == true &&
+                    generateSequence(it) { p -> p.parent }.any { p -> p.isSelected }
+            }
             click(app.getString(R.string.home_calendar_today))
-            awaitLabelContaining("Today ·")
+            awaitNode("today selected") {
+                it.contentDescription?.toString()?.contains(", today") == true &&
+                    generateSequence(it) { p -> p.parent }.any { p -> p.isSelected }
+            }
 
             click(app.getString(R.string.home_calendar_month_toggle))
             awaitNode("Previous month") { it.contentDescription?.toString() == "Previous month" }
@@ -1509,9 +1512,15 @@ class PortalDashboardTest {
                 clickNode("Next month") { it.contentDescription?.toString() == "Next month" }
             }
             clickByContentDescriptionPrefix(dateDescFormatter.format(tomorrow))
-            awaitLabelContaining("Tomorrow ·")
+            awaitNode("tomorrow selected") {
+                it.contentDescription?.toString()?.startsWith(dateDescFormatter.format(tomorrow)) == true &&
+                    generateSequence(it) { p -> p.parent }.any { p -> p.isSelected }
+            }
             click(app.getString(R.string.home_calendar_today))
-            awaitLabelContaining("Today ·")
+            awaitNode("today selected again") {
+                it.contentDescription?.toString()?.contains(", today") == true &&
+                    generateSequence(it) { p -> p.parent }.any { p -> p.isSelected }
+            }
             click(app.getString(R.string.home_calendar_week_toggle))
 
             runner.uiAutomation.waitForIdle(700, 5000)
@@ -1592,7 +1601,6 @@ class PortalDashboardTest {
             click("Home")
             awaitLabel(firstEnd)
             awaitLabel(secondEnd)
-            awaitLabel("2")
 
             // Optional In-progress verification when clock isn't in edge hours
             val hasInProgressEntry = nowTime.hour in 2..22
@@ -1617,8 +1625,9 @@ class PortalDashboardTest {
                 setEditableField(2, "SEM 1")
                 click(app.getString(R.string.timetable_save_action))
                 click("Home")
-                awaitLabel("In progress")
-                awaitLabel("3")
+                awaitLabel(liveStart)
+                awaitLabel(liveEnd)
+                assertNoLabel("In progress")
             }
 
             // Refresh / correction preserves manual timetable
@@ -2021,7 +2030,7 @@ class PortalDashboardTest {
             }
             val twoWeeksOutPrefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(twoWeeksOutMonday)
             clickByContentDescriptionPrefix(twoWeeksOutPrefix)
-            awaitLabel("No classes scheduled")
+            awaitLabel(app.getString(R.string.agenda_empty))
             click(app.getString(R.string.home_calendar_today))
 
             click("Planner")

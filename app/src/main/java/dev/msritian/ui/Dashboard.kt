@@ -39,8 +39,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.layout.HorizontalAlignmentLine
-import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -79,10 +78,6 @@ import kotlinx.coroutines.launch
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.ZonedDateTime
-
-// Propagate the title bottom through the row, banners and padding in content coordinates.
-private val GreetingBottom = HorizontalAlignmentLine(::maxOf)
-
 
 @Composable
 private fun rememberDashboardClock(syncWait: Int?): ZonedDateTime {
@@ -744,6 +739,9 @@ fun Dashboard(
             LocalActionHaptics provides feedback, LocalTour provides stage, LocalSheetGuide provides guide) {
         val searchDestination = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
             resourcePage in listOf(ResourceDestination.SYLLABUS, ResourceDestination.PAPERS)
+        val showResourceSearch = searchDestination && remember(resourcePage, resourceSelection.value) {
+            resourcePage?.let { resourceSelection.value.canBrowse(it) } == true
+        }
         var resourceQuery by rememberSaveable(resourcePage, resourceSelection.value, dashboardAccountId, dashboardProfileId) { mutableStateOf("") }
         val savedPending by savedResources.removals.state.collectAsStateWithLifecycle()
         val selectedSaved = savedResources.selected
@@ -786,7 +784,9 @@ fun Dashboard(
             bottomBar = {
                 if (profileOwnsDock) {
                     Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
-                } else if (searchDestination) {
+                } else if (searchDestination && !showResourceSearch) {
+                    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.safeDrawing))
+                } else if (showResourceSearch) {
                     Box(Modifier.fillMaxWidth().graphicsLayer {
                         val progress = pageMotion.progress
                         translationX = size.width * progress
@@ -829,8 +829,9 @@ fun Dashboard(
                         pageTab == Tab.PLANNER -> if (showingArchive) archiveScroll else plannerScroll
                         else -> courseScroll
                     }
+                    // Sync floats over Home without changing the greeting or calendar layout.
                     val inlineGreeting = pageTab == Tab.HOME && !state.loadError &&
-                        !state.accountLoadError && syncStage == null && !(active != null && semesterHistory.size > 1)
+                        !state.accountLoadError && !(active != null && semesterHistory.size > 1)
                     val swipe = when {
                         pageTab == Tab.ACADEMICS && detail == null && !showingPredictor -> Modifier.sectionSwipe { next ->
                             val sections = AcademicsSection.entries
@@ -854,13 +855,6 @@ fun Dashboard(
                                 stage.viewport = it.screenRect()
                             })
                             .verticalScroll(scroll)
-                            .then(if (pageTab == Tab.HOME) Modifier.layout { child, constraints ->
-                                val page = child.measure(constraints)
-                                val bottom = page[GreetingBottom]
-                                greetingBottom = if (bottom == AlignmentLine.Unspecified) Float.POSITIVE_INFINITY
-                                    else bottom - topPx
-                                layout(page.width, page.height) { page.place(0, 0) }
-                            } else Modifier)
                             .padding(top = when {
                                 inlineGreeting -> topInset
                                 detail != null -> topInset + headerHeight(withSubtitle = true)
@@ -935,14 +929,19 @@ fun Dashboard(
                                         }
                                         HomeScreen(
                                             onReuseChanged = home.onReuseChanged,
+                                            onOpenPlanner = {
+                                                changePlannerView(PlannerView.AGENDA)
+                                                navigationScope.launch { plannerScroll.scrollTo(0) }
+                                                tab = Tab.PLANNER
+                                            },
                                             greetingModifier = Modifier
                                                 .padding(end = if (inlineGreeting) 60.dp else 0.dp)
-                                                .greetingFade(scroll) { greetingBottom }.layout { child, constraints ->
-                                                val title = child.measure(constraints)
-                                                layout(title.width, title.height, mapOf(GreetingBottom to title.height)) {
-                                                    title.place(0, 0)
+                                                .onGloballyPositioned { title ->
+                                                    // Track just the greeting in unscrolled content coordinates.
+                                                    greetingBottom = title.positionInRoot().y + title.size.height +
+                                                        scroll.value - topPx
                                                 }
-                                            },
+                                                .greetingFade(scroll) { greetingBottom },
                                             state = preview,
                                             busy = busy,
                                             error = error,
@@ -962,6 +961,9 @@ fun Dashboard(
                                                 model.clearError()
                                                 academicsSection = AcademicsSection.COURSES
                                                 coursesFilter = CoursesFilter.BELOW_TARGET
+                                                navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                    academicsScrolls.getValue(AcademicsSection.COURSES).scrollTo(0)
+                                                }
                                                 selectedCourseId = null
                                                 tab = Tab.ACADEMICS
                                             },
@@ -1277,6 +1279,7 @@ fun Dashboard(
                 val parentTitle = when {
                     state.loadError -> stringResource(R.string.app_name)
                     tab == Tab.HOME && state.accountLoadError -> stringResource(R.string.profile_locked_title)
+                    home -> ""
                     else -> tab.label
                 }
                 val left = if (agenda && !state.loadError) HeaderAction(HeaderIcon.ARCHIVE,
@@ -1339,7 +1342,7 @@ fun Dashboard(
                                     controls.rightBounds?.center ?: androidx.compose.ui.geometry.Offset.Unspecified)
                             }))
                     resource != null -> HeaderPage(resource.title, back("Back to Resources"), controls.action,
-                        subtitle = if (searchDestination) resourceSelection.value.label else null)
+                        subtitle = if (searchDestination) resourceSelection.value.headerSubtitle else null)
                     predictorOpen -> HeaderPage(stringResource(R.string.phase11_card_title),
                         back(stringResource(R.string.gpa_back_marks)), null)
                     else -> state.courses.firstOrNull { it.course.id == destination }?.let {
@@ -1363,7 +1366,7 @@ fun Dashboard(
                         start + (end - start) * fraction()
                     },
                     reveal = {
-                        if (home) ((parentScroll.value - greetingBottom) / range).coerceIn(0f, 1f) else 1f
+                        if (home) 0f else 1f
                     },
                     cancel = { if (handle?.stage != PillStage.SAVING && handle?.stage != PillStage.UPDATED)
                         handle?.cancel?.invoke() },

@@ -1,5 +1,31 @@
 # Portal feasibility and decision log
 
+### Profile and academic search stability · 2 January 2027
+
+**Participant evidence and source.** Two private screen recordings show a Profile layout jump and repeated loading placeholders during Question Papers search. ProfileGpa used a one-line loading state until its asynchronous store emitted. The paper filter discarded its last result on each query change and classified pending local work as archive loading.
+
+**Decision.** Keep the masked Published records layout mounted while loading and disable Show until the account is ready. Preserve error recovery and the existing reveal lifetime. Publish filtered rows together with the request that produced them, retaining the previous matches only for the same prepared source. Keep initial loading, failures and offline cache paths distinct. Share the no-match layout between Syllabus and Question papers, keeping the Syllabus cover and department link. No account, sync or persistence changes.
+
+### Academic empty states · 2 January 2027
+
+**Report and source.** The user reported text alone when branch or semester was missing. Both Syllabus and Question papers had that fallback. A complete selection can also lack a verified syllabus. Offer the existing branch and semester sheet in place and hide search until the destination has a usable context. Favourites remains independent. Keep the department link on Syllabus and distinguish an empty paper listing from a connection failure.
+
+**Decision.** Use Planner’s stroke renderer, accent mapping and motion preference for the new open book and bookmark vectors. Reuse the paper search illustration for unmatched courses and branches. Keep explanations and actions as accessible text. Inline data gaps, loading states and failures retain their specific messages. No storage changes.
+
+### Home agenda · 1 January 2027
+
+**Source and implementation.** Home projects the active profile’s Room data through the existing batch filter, smart schedule resolver and through-today attendance partition. The clock marks scheduled time only. Re-resolve on day, data or class boundary changes. A manually displaced timeline keeps its position. No reliable coverage flag establishes a free day for arbitrary dates, so an empty schedule says “No classes listed”. Explicit exams do not pause classes. Keep archived personal items out of the event band and suppress deadlines already shown below the calendar.
+
+**Decisions.** Show two upcoming unfinished deadlines. Per the revised brief, use the target set in Profile and show up to three below-target subjects in ascending order of unrounded attendance, with stable ID ties. Today’s class time supplies context only. Open Academics at the top of the same target filter for the remaining subjects. Use unrounded course percentages for filtering, with a less-than sign when normal formatting rounds up to the target. Keep the app’s Inter type and semantic colours. The connecting rail, accent dot and highlighted time and course identify the current class. Keep its state description for screen readers only. The selected Option A keeps the card surface neutral. Use primary text for subject names, muted text for target details and contrast-adjusted amber only for below-target percentages. The tour highlights the calendar controls because a full day can extend past the viewport.
+
+**Review and host evidence.** A moved weekly occurrence can share its original entry ID with a regular class on the destination date. Key the override separately. A nested class can end before an earlier one, so calculate gaps from the latest occupied minute. Synthetic JVM cases exercise both. Device verification is tracked separately in TESTING.md.
+
+**Delegated emulator evidence and correction.** The initial API 37 run showed a visually intact greeting but clipped accessibility bounds beneath the full-width header. The revised brief removes the Home pane title altogether. Keep the dock label for navigation and omit the idle center surface from composition so no Home text can animate into another tab. Preserve active sync, locked and error states. The timetable CRUD crash stack included the page-wide greeting alignment-line lookup. Remove that lookup and derive the greeting fade from the title’s own position plus scroll offset. The stack identifies the failing path, not a confirmed underlying Compose cause. The new header test also requires the greeting to be accessible. Use 24-hour times throughout the Home preview, retain Planner’s formatting on its detail sheet, and resolve break text direction from its content.
+
+**Temporary sync overlay.** The supplied light-theme capture shows overlap after the test scrolls the page. Source inspection also showed that starting sync changed the top inset and greeting width at rest. Per the revised brief, keep the same Home geometry through fetching, completion and dismissal. The existing glass provides the overlay. There is no sync-specific greeting fade. Normal scroll fading and semester-banner clearance remain unchanged. Helium reported a 179 px greeting shift on the earlier API 37 build and unchanged greeting and calendar bounds on the corrected build in both themes. Overlap with the greeting is intentional.
+
+**Calendar sizing.** Measure the seven weekday abbreviations against equal column widths. Switch the entire row to narrow names if any label would overflow. Week and month share the same two-digit sizing reference. Calendar actions can wrap independently at large text sizes. These controls are also shared with the Attendance calendar.
+
 ### Shared header feedback and calendars · 1 January 2027
 
 Source review of a758250 showed that the shared header received the Archive announcement while only the inline icon read the pulse. Publish the pulse to the visible button and trigger it on an open-to-archived transition for the same task and profile. The tour now uses the glass header, preview scroll positions and a sample dashboard. Favourites already draws Undo in the scaffold. Its variable clearance belongs only to populated results.

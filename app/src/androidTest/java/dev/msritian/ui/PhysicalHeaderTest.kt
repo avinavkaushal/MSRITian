@@ -146,9 +146,9 @@ class PhysicalHeaderTest {
                             val sync = HeaderAction(HeaderIcon.SYNC, syncLabel, "home_sync_semester_button") {
                                 syncClicks.incrementAndGet()
                             }
-                            GlassHeader(HeaderPage("Home", null, sync), null, null, layer, inset,
+                            GlassHeader(HeaderPage("", null, sync), null, null, layer, inset,
                                 fraction = { 0f }, progress = { (scroll.value / range).coerceIn(0f, 1f) },
-                                reveal = { (scroll.value / range - 2f).coerceIn(0f, 1f) },
+                                reveal = { 0f },
                                 cancel = {}, toTop = {})
                         }
                     }
@@ -174,7 +174,7 @@ class PhysicalHeaderTest {
                 captureFrame(activity, "home-$theme-partial")
 
                 scrollTo(activity, pixels(150))
-                awaitVisible(Tab.HOME.label) { it.isHeading }
+                assertTrue(visibleNodes(Tab.HOME.label).isEmpty())
                 assertTrue(visibleNodes(greeting).isEmpty())
                 captureFrame(activity, "home-$theme-collapsed")
                 clickAction(syncLabel)
@@ -506,8 +506,8 @@ class PhysicalHeaderTest {
         }
         awaitVisible(sync)
         swipe()
-        awaitVisible(Tab.HOME.label) { it.isHeading && it.isClickable }
-        clickAction(Tab.HOME.label) { it.isHeading }
+        assertTrue(visibleNodes(Tab.HOME.label).none { it.isHeading })
+        scrollTo(screen, 0)
         awaitVisible("Sample") { it.isHeading }
         eventually("Home pill hidden at rest") { visibleNodes(Tab.HOME.label).none { it.isHeading } }
         val first = start()

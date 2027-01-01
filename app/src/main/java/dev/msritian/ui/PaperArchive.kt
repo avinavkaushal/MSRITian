@@ -230,8 +230,8 @@ internal fun ColumnScope.PapersDestination(
             loading = loading,
             enrolled = enrolled,
             curriculum = metadata?.second,
+            emptyListing = !loading && !failed && !discoveryUnavailable && problem == null && papers.isNullOrEmpty(),
             listMessage = when {
-                !supported && (studyYear == null || branch == null) -> "Choose a branch and semester in Resources."
                 discoveryUnavailable && !failed && papers.isNullOrEmpty() -> "Couldn’t check for new listings. Try again when connected."
                 loading && papers.isNullOrEmpty() -> null
                 !supported -> "The archive has no listing for this branch and year."
@@ -239,7 +239,7 @@ internal fun ColumnScope.PapersDestination(
                 problem == ListingProblem.INCOMPLETE -> "A listing was incomplete. Any saved papers are still available."
                 failed && papers == null -> "Couldn’t load question papers. Check your connection."
                 failed -> "Some listings couldn’t refresh. Showing available papers."
-                papers.isNullOrEmpty() -> "No question papers in this listing."
+                papers.isNullOrEmpty() -> "Try a different scope or check the library website."
                 else -> null
             }, retry = if (failed || (discoveryUnavailable && papers.isNullOrEmpty())) refresh else null,
             onOpen = { opener.open(it.resourceFile()) },
@@ -332,6 +332,9 @@ internal fun paperChipInk(colors: MsritianColors) = colors.readableInk(colors.ac
 internal fun paperSecondaryInk(colors: MsritianColors, surface: Color = colors.background) =
     colors.readableInk(colors.textSecondary, surface)
 
+private data class PaperFilterRequest(val query: String, val year: Int?, val type: PaperType?)
+private data class PaperMatches(val request: PaperFilterRequest, val groups: List<ArchiveSubject>)
+
 @Composable
 internal fun PaperList(
     results: ArchiveResults?,
@@ -360,6 +363,7 @@ internal fun PaperList(
     topClearance: Dp = 16.dp,
     previewOnly: Boolean = false,
     connectionFailure: Boolean = false,
+    emptyListing: Boolean = false,
 ) {
     val studyYear = context.year ?: 1
     val semester = period.semester(studyYear)
@@ -388,23 +392,27 @@ internal fun PaperList(
     val source = prepared
     val years = source?.years.orEmpty()
     val types = source?.types.orEmpty()
-    var filtered by retain(context, selectedScope, period, source, query, year, type) {
-        mutableStateOf<List<ArchiveSubject>?>(null, referentialEqualityPolicy())
-    }
+    // Publish the query and its rows together. Editing the query must not reset the
+    // visible list, expansion state or pagination while the worker is still filtering.
     val unfiltered = query.isBlank() && year == null && type == null
-    LaunchedEffect(source, query, year, type) {
-        if (!unfiltered && source != null && filtered == null) {
-            val search = query
-            val selectedYear = year
-            val selectedType = type
-            filtered = withContext(Dispatchers.Default) {
-                source.filter(search, selectedYear, selectedType) { ensureActive() }
+    val request = PaperFilterRequest(query, year, type)
+    val all = remember(source) { source?.let { PaperMatches(PaperFilterRequest("", null, null), it.subjects) } }
+    var settled by retain(source) { mutableStateOf(if (unfiltered) all else null) }
+    LaunchedEffect(source, request) {
+        if (unfiltered) {
+            settled = all
+        } else if (source != null && settled?.request != request) {
+            val matches = withContext(Dispatchers.Default) {
+                source.filter(request.query, request.year, request.type) { ensureActive() }
             }
+            settled = PaperMatches(request, matches)
         }
     }
-    val groups = if (unfiltered) source?.subjects.orEmpty() else filtered.orEmpty()
-    val preparing = results != null && (source == null || (!unfiltered && filtered == null))
-    var limit by rememberSaveable(selectedScope, query, period, type, year) { mutableIntStateOf(12) }
+    val applied = if (unfiltered) all else settled
+    val displayed = applied?.request
+    val groups = applied?.groups.orEmpty()
+    val preparing = results != null && applied == null
+    var limit by rememberSaveable(selectedScope, displayed, period) { mutableIntStateOf(12) }
     val visible = groups.take(limit)
     val skeleton = paperSkeletonVisible(loading && results == null, preparing, groups.isEmpty(), listMessage)
     val reveal = animateFloatAsState(if (skeleton) 0f else 1f, tween(200), label = "Paper results")
@@ -415,8 +423,8 @@ internal fun PaperList(
     val empty = results != null && groups.isEmpty() && (!loading || results.papers.isNotEmpty()) && !preparing &&
         paperNoMatchAllowed(listMessage, results.papers.isNotEmpty(), query.isNotBlank() || filteredByChip)
     var controlsHeight by remember { mutableIntStateOf(0) }
-    LaunchedEffect(empty, unavailable, query, selectedScope, period, type, year) {
-        if (empty || unavailable) scroll.scrollToItem(0)
+    LaunchedEffect(empty, unavailable, emptyListing, displayed, selectedScope, period, type, year) {
+        if (empty || unavailable || emptyListing) scroll.scrollToItem(0)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight - dockClearance - topClearance - 8.dp
@@ -467,6 +475,18 @@ internal fun PaperList(
                 item { feedback() }
                 return@LazyColumn
             }
+            if (emptyListing) {
+                item {
+                    AcademicEmptyState("No papers available", listMessage, "empty_listing",
+                        emptyMotion, R.drawable.empty_papers) {
+                        TextButton(colors = accentButtonColors(), onClick = onArchiveWebsite) {
+                            Text("Library website ↗")
+                        }
+                    }
+                }
+                item { feedback() }
+                return@LazyColumn
+            }
             if (empty) {
                 item(key = "paper_empty") {
                     // Measure Retry before centering the message, including the first frame
@@ -480,29 +500,17 @@ internal fun PaperList(
                         val body = subcompose("message") {
                             // Allow for the gap below the message and each full touch target.
                             val actionsHeight = 5.dp + if (filteredByChip) 96.dp else 48.dp
-                            Box(Modifier.fillMaxWidth().heightIn(min = available), contentAlignment = Alignment.Center) {
-                                EmptyStateGroup(
-                                    resource = R.drawable.empty_papers,
-                                    title = "No matching papers",
-                                    subtitle = "Try a different search or change the filters.",
-                                    motionKey = "papers",
-                                    bottomClearance = dockClearance,
-                                    motion = emptyMotion,
-                                    testTag = "papers_empty",
-                                    artTestTag = "papers_empty_art",
-                                    centeredSpace = (available - actionsHeight).coerceAtLeast(0.dp),
-                                    artAspectRatio = 200f / 160f,
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        TextButton(colors = accentButtonColors(), onClick = onArchiveWebsite) {
-                                            Text("Library website ↗")
-                                        }
-                                        if (filteredByChip) TextButton(colors = accentButtonColors(), onClick = {
-                                            year = null
-                                            type = null
-                                            selectPeriod(PaperPeriod.YEAR)
-                                        }) { Text("Clear filters") }
+                            SearchNoMatches("No matching papers", "Try a different search or change the filters.",
+                                "papers", emptyMotion, available, actionsHeight) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    TextButton(colors = accentButtonColors(), onClick = onArchiveWebsite) {
+                                        Text("Library website ↗")
                                     }
+                                    if (filteredByChip) TextButton(colors = accentButtonColors(), onClick = {
+                                        year = null
+                                        type = null
+                                        selectPeriod(PaperPeriod.YEAR)
+                                    }) { Text("Clear filters") }
                                 }
                             }
                         }.single().measure(constraints)
@@ -524,8 +532,8 @@ internal fun PaperList(
             itemsIndexed(visible, key = { _, group -> group.key }) { index, group ->
                 val subject = group.title
                 val entries = group.papers
-                var expanded by rememberSaveable(selectedScope, query, period, year, type) {
-                    mutableStateOf(query.isNotBlank())
+                var expanded by rememberSaveable(selectedScope, displayed, period) {
+                    mutableStateOf(!displayed?.query.isNullOrBlank())
                 }
                 val codes = remember(entries, enrolled, period, context, curriculum) {
                     entries.groupCourseCode(context, period, enrolled, curriculum)

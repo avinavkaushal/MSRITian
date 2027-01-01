@@ -322,7 +322,7 @@ internal fun GlassHeader(
     val visible by rememberUpdatedState(reveal)
     val showTitle by remember { derivedStateOf { visible() > 0f } }
     val active = status != null || showTitle
-    // Fade out after completion on Home when the greeting is still on screen.
+    // The idle Home header has no title surface or scroll-to-top action.
     val surfaceTarget = if (stage == null) 0f else 1f
     val syncOpacity = if (motion) animateFloatAsState(surfaceTarget, tween(180), label = "Sync surface")
         else remember(surfaceTarget) { mutableFloatStateOf(surfaceTarget) }
@@ -337,7 +337,10 @@ internal fun GlassHeader(
         List(9) { i -> if (i == 0 || Build.VERSION.SDK_INT < 31) null
             else BlurEffect(i * density.density * .32f, i * density.density * .32f) }
     }
-    Box(Modifier.fillMaxWidth().semantics { isTraversalGroup = true; traversalIndex = -1f }) {
+    Box(Modifier.fillMaxWidth().semantics {
+        isTraversalGroup = true
+        traversalIndex = -1f
+    }) {
         StatusScrim(inset)
         Box(Modifier.fillMaxWidth().padding(top = inset).height(headerHeight(subtitle != null)).padding(horizontal = margin),
             contentAlignment = Alignment.Center) {
@@ -358,10 +361,11 @@ internal fun GlassHeader(
                     if (status == null && subtitle != null) stateDescription = subtitle
                     if (status != null || selecting) {
                         liveRegion = LiveRegionMode.Polite
-                        if (status != null) stateDescription = title
+                        if (status != null && title.isNotEmpty()) stateDescription = title
                     }
                 }
-            Box(Modifier.padding(horizontal = sideWidth + 8.dp).graphicsLayer {
+            // Drop the title composition on Home so AnimatedContent has no outgoing tab label.
+            if (status != null || title.isNotEmpty()) Box(Modifier.padding(horizontal = sideWidth + 8.dp).graphicsLayer {
                 val p = maxOf(syncOpacity.value, progress())
                 scaleX = if (motion) (.92f + .08f * p) * pressScale.value else 1f
                 scaleY = scaleX

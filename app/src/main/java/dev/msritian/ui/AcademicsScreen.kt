@@ -316,27 +316,12 @@ private fun AcademicRecords(
     onSelectCourse: (String) -> Unit,
     gpaAnchor: Modifier,
 ) {
-    val colors = MsritianTheme.colors
-    val active = state.profile
-    if (active == null) {
-        GroupedCard {
-            Text(
-                text = stringResource(R.string.academics_sync_hint),
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
-        }
-        return
-    }
-
-    if (state.courses.isEmpty()) {
-        GroupedCard {
-            Text(
-                text = stringResource(R.string.courses_empty_semester),
-                style = MsritianTheme.typography.bodySecondary,
-                color = colors.muted,
-            )
-        }
+    if (state.profile == null || state.courses.isEmpty()) {
+        AcademicEmptyState(
+            title = if (state.profile == null) "No synced semester" else "No courses yet",
+            subtitle = stringResource(R.string.academics_sync_hint),
+            key = "academics_empty",
+        )
         return
     }
 

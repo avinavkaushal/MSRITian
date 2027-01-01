@@ -88,15 +88,19 @@ private fun rememberAccountCreditsState(
 }
 
 @Composable
-internal fun ProfileGpa(profileId: String?) {
+internal fun ProfileGpa(profileId: String?, credits: State<CreditsView?>? = null) {
     val colors = MsritianTheme.colors
     if (profileId != null) {
-        val account = if (LocalTour.current != null) AccountCreditsState("sample")
-            else rememberAccountCreditsState(profileId) ?: return
-        val history = account.examHistory?.terms.orEmpty()
-        val semesters = account.publishedSemesters.values.sortedBy { it.semester }
-        val overall = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa
-        var revealed by remember(profileId) { mutableStateOf(false) }
+        val sample = LocalTour.current != null || LocalInspectionMode.current
+        val records = if (sample) null else credits ?: rememberCreditsView(profileId)
+        val loading = !sample && (records?.value == null || records.value?.status == CreditsStatus.LOADING)
+        // The masked rows have identical geometry before and after the first store emission.
+        val account = when {
+            sample -> AccountCreditsState("sample")
+            loading -> null
+            else -> rememberAccountCreditsState(profileId, credits = records) ?: return
+        }
+        var revealed by remember(profileId, loading) { mutableStateOf(false) }
         LifecycleResumeEffect(profileId) { onPauseOrDispose { revealed = false } }
         GroupedCard(
             contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp),
@@ -105,9 +109,14 @@ internal fun ProfileGpa(profileId: String?) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Published records", Modifier.weight(1f), style = MsritianTheme.typography.headline)
                 TextButton(
+                    enabled = !loading,
                     onClick = { revealed = !revealed },
                     modifier = Modifier.semantics {
-                        contentDescription = if (revealed) "Hide GPA records" else "Show GPA records"
+                        contentDescription = when {
+                            loading -> "Loading GPA records"
+                            revealed -> "Hide GPA records"
+                            else -> "Show GPA records"
+                        }
                     },
                     colors = ButtonDefaults.textButtonColors(contentColor = colors.accentText),
                     contentPadding = PaddingValues(horizontal = 8.dp),
@@ -126,12 +135,14 @@ internal fun ProfileGpa(profileId: String?) {
                 Column {
                     Text("Overall CGPA", style = MsritianTheme.typography.caption, color = colors.textSecondary)
                     Text(
-                        if (revealed) formatGpaValue(overall) else "••••",
+                        if (revealed) formatGpaValue(account?.examHistory?.overall ?: account?.publishedSemesters?.get(profileId)?.cgpa) else "••••",
                         style = MsritianTheme.typography.numericTitle.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.textPrimary,
                     )
                 }
-                if (revealed) {
+                if (revealed && account != null) {
+                    val history = account.examHistory?.terms.orEmpty()
+                    val semesters = account.publishedSemesters.values.sortedBy { it.semester }
                     if (history.isEmpty() && semesters.isEmpty()) {
                         Text("No semester results published yet.", color = colors.muted)
                     } else {

@@ -61,6 +61,7 @@ internal fun ReaderNavigation(
     }
     var tab by rememberSaveable { mutableStateOf(ReaderTab.Pages) }
     var query by rememberSaveable { mutableStateOf("") }
+    val emptyMotion = remember { PlannerEmptyMotion() }
     val gridState = rememberLazyGridState(page - 1)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val contentsState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -141,7 +142,7 @@ internal fun ReaderNavigation(
                         ResourceSearch(query, { query = it }, "Course name or code")
                     }
                     LazyColumn(Modifier.weight(1f), state = contentsState, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        if (matches.isEmpty()) item { ResourceStatus("No matching courses") }
+                        if (matches.isEmpty()) item { EmptyCourseSearch(emptyMotion) }
                         items(matches) { course ->
                             ResourceRow(course.title, "${course.code} · Page ${course.number}", chevron = true) {
                                 jumpTo(course.number)
@@ -151,7 +152,10 @@ internal fun ReaderNavigation(
                 }
                 ReaderTab.Bookmarks -> LazyColumn(Modifier.weight(1f), state = bookmarksState, contentPadding = PaddingValues(12.dp)) {
                     val pages = bookmarks.filter { it in 1..count }.sorted()
-                    if (pages.isEmpty()) item { ResourceStatus("No bookmarks yet") }
+                    if (pages.isEmpty()) item {
+                        AcademicEmptyState("No bookmarks yet", "Tap the bookmark icon to save a page here.",
+                            "reader_empty_bookmarks", emptyMotion, R.drawable.empty_bookmark)
+                    }
                     items(pages, key = { it }) { bookmarked ->
                         ResourceRow("Page $bookmarked", chevron = true, leading = {
                             Icon(painterResource(R.drawable.ic_pdf_bookmark_filled), null, tint = colors.accentText)

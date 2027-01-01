@@ -1,0 +1,18 @@
+<resources>
+    <string name="agenda_empty">No classes listed</string>
+    <string name="agenda_now">In progress</string>
+    <string name="agenda_back">Back to now</string>
+    <string name="agenda_expand">Full day</string>
+    <string name="agenda_collapse">Show less</string>
+    <string name="agenda_break">%1$d min break</string>
+    <string name="agenda_more_events">Show %1$d more</string>
+    <string name="agenda_due">Due soon</string>
+    <string name="agenda_all">See all</string>
+    <string name="agenda_attendance">Attendance</string>
+    <string name="agenda_overall">Overall</string>
+    <string name="agenda_unavailable">Unavailable</string>
+    <string name="agenda_below">Below %1$d%% target</string>
+    <string name="agenda_class_time">%1$s · Today at %2$s</string>
+    <string name="agenda_warnings">View all below target (%1$d more)</string>
+    <string name="agenda_exam">Exam</string>
+</resources>

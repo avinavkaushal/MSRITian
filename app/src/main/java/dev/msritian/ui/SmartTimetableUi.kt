@@ -1,32 +1,25 @@
 package dev.msritian.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -38,11 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
@@ -50,21 +40,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.msritian.R
 import dev.msritian.data.Course
 import dev.msritian.data.EntrySource
 import dev.msritian.data.MAX_TIMETABLE_ROOM_LENGTH
-import dev.msritian.data.PlanItem
-import dev.msritian.data.SmartCountdownState
 import dev.msritian.data.SmartDaySchedule
 import dev.msritian.data.SmartOverrideKind
 import dev.msritian.data.SmartScheduleOrigin
@@ -74,18 +59,14 @@ import dev.msritian.data.SmartTimetableOverride
 import dev.msritian.data.SmartTimetableStore
 import dev.msritian.data.TimetableEntry
 import dev.msritian.data.TimelineStatus
-import dev.msritian.data.UpcomingClassSlot
 import dev.msritian.data.entryOverrideId
-import dev.msritian.data.formatCountdownDuration
 import dev.msritian.data.formatTimeMinute
-import dev.msritian.data.normalizeTimetableRoom
 import dev.msritian.data.parseSlotDateOrNull
 import dev.msritian.data.parseTimeInput
 import dev.msritian.data.validateAndBuildSmartOverride
 import dev.msritian.portal.PortalSyncEnvironment
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -128,6 +109,9 @@ private fun SmartOriginBadges(item: SmartScheduledClass) {
 internal fun SmartTimelineEntryRow(
     item: SmartScheduledClass,
     today: LocalDate,
+    first: Boolean,
+    last: Boolean,
+    gap: Int?,
     onAdjustDate: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -150,103 +134,48 @@ internal fun SmartTimelineEntryRow(
     }
     val accent = colors.accent
 
-    // Start and end time sit in a left column; a thin accent bar marks the class in progress.
+    val liveLabel = if (isLive) stringResource(R.string.agenda_now) else null
+    val details = listOfNotNull(
+        metaLine.takeIf { it.isNotEmpty() },
+        gap?.takeIf { it > 0 }?.let { stringResource(R.string.agenda_break, it) },
+    )
+    val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceAtLeast(1f)
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (isLive) {
-                    Modifier.drawBehind {
-                        val barWidth = 3.dp.toPx()
-                        val inset = 12.dp.toPx()
-                        drawRoundRect(
-                            color = accent,
-                            topLeft = Offset(7.dp.toPx(), inset),
-                            size = Size(barWidth, size.height - inset * 2),
-                            cornerRadius = CornerRadius(barWidth / 2, barWidth / 2),
-                        )
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .padding(start = 16.dp, end = 8.dp),
-        verticalAlignment = Alignment.Top,
+        Modifier.fillMaxWidth().heightIn(min = 68.dp * scale)
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.smart_override_sheet_title),
+                onClick = onAdjustDate)
+            .semantics { if (liveLabel != null) stateDescription = liveLabel }
+            .testTag("timeline_item_${course.code}_${entry.startMinute}")
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .defaultMinSize(minHeight = MsritianButtonDefaults.MinTouchHeight)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = stringResource(R.string.smart_override_sheet_title),
-                    onClick = onAdjustDate,
-                )
-                .testTag("timeline_item_${course.code}_${entry.startMinute}")
-                .padding(vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.widthIn(min = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = formatTimeMinute(entry.startMinute),
-                    style = MsritianTheme.typography.numericBody.copy(
-                        fontSize = 15.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = when {
-                        isLive -> colors.accentText
-                        isPast -> colors.muted
-                        else -> colors.text
-                    },
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = formatTimeMinute(entry.endMinute),
-                    style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                    color = colors.muted,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = course.name,
-                    style = MsritianTheme.typography.headline,
-                    color = if (isPast) colors.muted else colors.text,
-                )
-                if (metaLine.isNotEmpty()) {
-                    Text(
-                        text = metaLine,
-                        style = MsritianTheme.typography.caption,
-                        color = colors.muted,
-                    )
-                }
-                if (originNote != null) {
-                    Text(
-                        text = originNote,
-                        style = MsritianTheme.typography.caption,
-                        color = colors.muted,
-                    )
-                }
-            }
+        Column(Modifier.widthIn(min = 48.dp * scale)) {
+            Text(formatTimeMinute(entry.startMinute), style = MsritianTheme.typography.numericBody,
+                color = when { isLive -> colors.accentText; isPast -> colors.muted; else -> colors.text })
+            Text(formatTimeMinute(entry.endMinute), style = MsritianTheme.typography.captionMedium.tabularFigures(),
+                color = colors.muted)
         }
-        if (isLive) {
-            Text(
-                text = "In progress",
-                style = MsritianTheme.typography.captionMedium,
-                color = colors.accentText,
-                modifier = Modifier
-                    .clickable(role = Role.Button, onClick = onAdjustDate)
-                    .padding(horizontal = 6.dp, vertical = 12.dp),
-            )
+        Column(Modifier.weight(1f).heightIn(min = 68.dp * scale).drawBehind {
+            val x = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) 10.dp.toPx()
+                else size.width - 10.dp.toPx()
+            val point = Offset(x, center.y)
+            drawLine(colors.divider, Offset(x, if (first) center.y else 0f),
+                Offset(x, if (last) center.y else size.height), 1.dp.toPx())
+            if (isLive) drawCircle(colors.accentContainer, 9.dp.toPx(), point)
+            drawCircle(if (isLive) accent else colors.muted, (if (isLive) 5.dp else 3.dp).toPx(), point)
+        }.padding(start = 26.dp, top = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.Center) {
+            Text(course.name, style = MsritianTheme.typography.headline,
+                color = when { isLive -> colors.accentText; isPast -> colors.muted; else -> colors.text })
+            if (details.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                details.forEach { detail ->
+                    Text(detail, style = MsritianTheme.typography.captionMedium.copy(
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Content,
+                    ),
+                        color = colors.muted)
+                }
+            }
+            if (originNote != null) Text(originNote, style = MsritianTheme.typography.caption, color = colors.muted)
+            SmartOriginBadges(item)
         }
     }
 }

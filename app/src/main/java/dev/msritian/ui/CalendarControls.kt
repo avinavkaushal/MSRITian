@@ -116,8 +116,13 @@ private data class CalendarNumberSize(val maximum: TextUnit) : TextAutoSize {
     private val fallback = TextAutoSize.StepBased(8.sp, maximum, 0.5.sp)
 
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        val result = performLayout(constraints, text, maximum)
-        if (!result.hasVisualOverflow && !result.isLineEllipsized(0)) return maximum
-        return with(fallback) { getFontSize(constraints, text) }
+        // Fit every cell against the same two digits, including on narrow, large-type calendars.
+        val sample = AnnotatedString("28")
+        val result = performLayout(constraints, sample, maximum)
+        val size = if (!result.hasVisualOverflow && !result.isLineEllipsized(0)) maximum
+            else with(fallback) { getFontSize(constraints, sample) }
+        // Leave the layout cache holding the actual date.
+        performLayout(constraints, text, size)
+        return size
     }
 }

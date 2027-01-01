@@ -13,13 +13,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,7 +54,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.msritian.R
@@ -117,9 +114,11 @@ internal fun HomeSkeleton() {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             HomeHeaderSkeleton(baseColor, highlightColor, shimmerProgress)
-            OverallAttendanceSkeletonCard(baseColor, highlightColor, shimmerProgress)
             CalendarScheduleSkeletonCard(baseColor, highlightColor, shimmerProgress)
-            TimetableSkeletonCard(baseColor, highlightColor, shimmerProgress)
+            SkeletonBlock(Modifier.width(112.dp).height(20.dp), RoundedCornerShape(6.dp),
+                baseColor, highlightColor, shimmerProgress)
+            SkeletonBlock(Modifier.fillMaxWidth().height(60.dp), RoundedCornerShape(16.dp),
+                baseColor, highlightColor, shimmerProgress)
         }
     }
 }
@@ -181,156 +180,6 @@ private fun HomeHeaderSkeleton(
             highlightColor = highlightColor,
             progress = shimmerProgress,
         )
-    }
-}
-
-@Composable
-private fun OverallAttendanceSkeletonCard(
-    baseColor: Color,
-    highlightColor: Color,
-    shimmerProgress: () -> Float,
-) {
-    val colors = MsritianTheme.colors
-    val density = LocalDensity.current
-    val labelSlotHeight = with(density) { 17.sp.toDp() }
-    val labelBarHeight = with(density) { 11.sp.toDp() }
-    val heroSlotHeight = with(density) { 50.sp.toDp() }
-    val heroBarHeight = with(density) { 34.sp.toDp() }
-    val tickRowHeight = with(density) { 14.sp.toDp() }
-
-    GroupedCard(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier.height(labelSlotHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            SkeletonBlock(
-                modifier = Modifier
-                    .width(116.dp)
-                    .height(labelBarHeight),
-                shape = CircleShape,
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                progress = shimmerProgress,
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier.height(heroSlotHeight),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                SkeletonBlock(
-                    modifier = Modifier
-                        .width(148.dp)
-                        .height(heroBarHeight),
-                    shape = RoundedCornerShape(10.dp),
-                    baseColor = baseColor,
-                    highlightColor = highlightColor,
-                    progress = shimmerProgress,
-                )
-            }
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                SkeletonBlock(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp),
-                    shape = CircleShape,
-                    baseColor = baseColor,
-                    highlightColor = highlightColor,
-                    progress = shimmerProgress,
-                )
-                Spacer(Modifier.height(tickRowHeight))
-            }
-        }
-
-        HairlineDivider()
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            StatCellSkeleton(
-                labelWidth = 108.dp,
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                shimmerProgress = shimmerProgress,
-                modifier = Modifier.weight(1f),
-            )
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(colors.border),
-            )
-            StatCellSkeleton(
-                labelWidth = 90.dp,
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                shimmerProgress = shimmerProgress,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun StatCellSkeleton(
-    labelWidth: Dp,
-    baseColor: Color,
-    highlightColor: Color,
-    shimmerProgress: () -> Float,
-    modifier: Modifier = Modifier,
-) {
-    val density = LocalDensity.current
-    val labelSlotHeight = with(density) { 20.sp.toDp() }
-    val labelBarHeight = with(density) { 12.sp.toDp() }
-    val valueSlotHeight = with(density) { 32.sp.toDp() }
-    val valueBarHeight = with(density) { 22.sp.toDp() }
-
-    Column(
-        modifier = modifier
-            .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
-            .padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(
-            modifier = Modifier.height(labelSlotHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            SkeletonBlock(
-                modifier = Modifier
-                    .width(labelWidth)
-                    .height(labelBarHeight),
-                shape = CircleShape,
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                progress = shimmerProgress,
-            )
-        }
-        Box(
-            modifier = Modifier.height(valueSlotHeight),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            SkeletonBlock(
-                modifier = Modifier
-                    .width(34.dp)
-                    .height(valueBarHeight),
-                shape = RoundedCornerShape(8.dp),
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                progress = shimmerProgress,
-            )
-        }
     }
 }
 
@@ -422,134 +271,13 @@ private fun CalendarScheduleSkeletonCard(
                 }
             }
 
-            SkeletonBlock(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = RoundedCornerShape(14.dp),
-                baseColor = baseColor,
-                highlightColor = highlightColor,
-                progress = shimmerProgress,
-            )
-        }
-    }
-}
-
-@Composable
-private fun TimetableSkeletonCard(
-    baseColor: Color,
-    highlightColor: Color,
-    shimmerProgress: () -> Float,
-) {
-    val density = LocalDensity.current
-    val titleBarHeight = with(density) { 18.sp.toDp() }
-    val captionBarHeight = with(density) { 11.sp.toDp() }
-    val nameBarHeight = with(density) { 14.sp.toDp() }
-
-    GroupedCard(
-        contentPadding = PaddingValues(0.dp),
-        verticalArrangement = Arrangement.Top,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-                .heightIn(min = MsritianButtonDefaults.MinTouchHeight),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                SkeletonBlock(
-                    modifier = Modifier
-                        .width(92.dp)
-                        .height(titleBarHeight),
-                    shape = CircleShape,
-                    baseColor = baseColor,
-                    highlightColor = highlightColor,
-                    progress = shimmerProgress,
-                )
-                SkeletonBlock(
-                    modifier = Modifier
-                        .width(120.dp)
-                        .height(captionBarHeight),
-                    shape = CircleShape,
-                    baseColor = baseColor,
-                    highlightColor = highlightColor,
-                    progress = shimmerProgress,
-                )
-            }
-            Row {
-                repeat(2) {
-                    Box(
-                        modifier = Modifier.size(MsritianButtonDefaults.MinTouchHeight),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        SkeletonBlock(
-                            modifier = Modifier.size(18.dp),
-                            shape = CircleShape,
-                            baseColor = baseColor,
-                            highlightColor = highlightColor,
-                            progress = shimmerProgress,
-                        )
-                    }
-                }
-            }
-        }
-        HairlineDivider(Modifier.padding(horizontal = 16.dp))
-
-        repeat(2) { index ->
-            if (index > 0) HairlineDivider(Modifier.padding(end = 16.dp), startIndent = 80.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Column(
-                    modifier = Modifier.width(48.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    SkeletonBlock(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .height(nameBarHeight),
-                        shape = CircleShape,
-                        baseColor = baseColor,
-                        highlightColor = highlightColor,
-                        progress = shimmerProgress,
-                    )
-                    SkeletonBlock(
-                        modifier = Modifier
-                            .width(32.dp)
-                            .height(captionBarHeight),
-                        shape = CircleShape,
-                        baseColor = baseColor,
-                        highlightColor = highlightColor,
-                        progress = shimmerProgress,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    SkeletonBlock(
-                        modifier = Modifier
-                            .fillMaxWidth(0.7f)
-                            .height(nameBarHeight),
-                        shape = CircleShape,
-                        baseColor = baseColor,
-                        highlightColor = highlightColor,
-                        progress = shimmerProgress,
-                    )
-                    SkeletonBlock(
-                        modifier = Modifier
-                            .fillMaxWidth(0.4f)
-                            .height(captionBarHeight),
-                        shape = CircleShape,
-                        baseColor = baseColor,
-                        highlightColor = highlightColor,
-                        progress = shimmerProgress,
-                    )
+            repeat(3) {
+                Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    SkeletonBlock(Modifier.width(46.dp).height(34.dp), RoundedCornerShape(6.dp),
+                        baseColor, highlightColor, shimmerProgress)
+                    SkeletonBlock(Modifier.fillMaxWidth(.72f).height(20.dp), RoundedCornerShape(6.dp),
+                        baseColor, highlightColor, shimmerProgress)
                 }
             }
         }

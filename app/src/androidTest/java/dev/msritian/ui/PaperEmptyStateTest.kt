@@ -207,6 +207,27 @@ class PaperEmptyStateTest {
             val restored = bounds("Exam type")
             check(restored == before) { "Filter moved from $before to $restored" }
             check(bounds("All semesters").top == before.top && bounds("Year").top == before.top)
+            var sawSkeleton = false
+            val observer = android.view.ViewTreeObserver.OnPreDrawListener {
+                if (scroll.layoutInfo.visibleItemsInfo.any { it.key == "paper_loading" }) sawSkeleton = true
+                true
+            }
+            val decor = activity.window.decorView
+            runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(observer) }
+            try {
+                for (term in listOf("sig", "signals 2", "unmatched", "signals 0", "")) {
+                    runner.runOnMainSync { query = term }
+                    when (term) {
+                        "unmatched" -> awaitNode("No matching papers")
+                        "signals 2" -> awaitNode("Signals 2")
+                        else -> awaitNode("Signals 0")
+                    }
+                    runner.uiAutomation.waitForIdle(150, 3000)
+                }
+                check(!sawSkeleton) { "Local filtering flashed the archive skeleton" }
+            } finally {
+                runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(observer) }
+            }
         } finally {
             runner.runOnMainSync { activity.finish() }
         }

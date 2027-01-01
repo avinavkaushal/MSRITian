@@ -29,6 +29,7 @@ import java.util.Locale
 
 internal fun resourceListPadding(dockClearance: Dp) =
     PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp + dockClearance)
+private val syllabusCoverHeight = 124.dp
 internal val resourceListSpacing = Arrangement.spacedBy(12.dp)
 
 @Composable
@@ -77,50 +78,54 @@ internal fun ColumnScope.SyllabusDestination(
     if (scroll == null) ResourceTopBar("Syllabus", onBack, subtitle = context.label, parent = AcademicsSection.RESOURCES.label)
     val clearance = if (scroll == null) 16.dp else inset + headerHeight(withSubtitle = true) + 8.dp
     val coverOnly = scroll != null && stageDetail(scroll, offscreen)
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll ?: androidx.compose.foundation.lazy.rememberLazyListState(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = clearance, bottom = 24.dp + dockClearance)) {
-        if (source != null) {
-            item {
-                SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
-            }
-            if (coverOnly) return@LazyColumn
-            item { opener.Feedback() }
-            if (courses.isNotEmpty()) {
-                if (groups.isEmpty()) item { ResourceStatus("No matching courses") }
-                CourseGroup.entries.forEach { group ->
-                    val entries = groups[group] ?: return@forEach
-                    item(key = "course-group-${group.name}") {
-                        ResourceSectionLabel(group.label, Modifier.padding(top = 14.dp, bottom = 6.dp))
+    val list = scroll ?: androidx.compose.foundation.lazy.rememberLazyListState()
+    val noMatches = !coverOnly && courses.isNotEmpty() && groups.isEmpty()
+    LaunchedEffect(noMatches, query) { if (noMatches) list.scrollToItem(0) }
+    val website: @Composable () -> Unit = {
+        context.branch?.let { branch ->
+            TextButton(colors = accentButtonColors(), onClick = {
+                runCatching { browser.openUri(branch.website) }.onFailure { notice = "Couldn’t open the browser." }
+            }) { Text("Department website ↗") }
+        }
+    }
+    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val available = (maxHeight - clearance - dockClearance - 24.dp - syllabusCoverHeight).coerceAtLeast(0.dp)
+        LazyColumn(Modifier.fillMaxSize(), state = list,
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = clearance, bottom = 24.dp + dockClearance)) {
+            if (source != null) {
+                item {
+                    SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
+                }
+                if (coverOnly) return@LazyColumn
+                item { opener.Feedback() }
+                if (courses.isNotEmpty()) {
+                    if (noMatches) item(key = "syllabus_empty") {
+                        SearchNoMatches("No matching courses", "Try a different course name or code.",
+                            "syllabus", emptyMotion, available, 53.dp, website)
                     }
-                    itemsIndexed(entries, key = { index, course -> "${course.code}-${course.number}-$index" }) { index, course ->
-                        val target = source.copy(page = course.number, indexedPage = true)
-                        ResourceGroupItem(index, entries.lastIndex) {
-                            ResourceRow(remember(course.title) { course.title.resourceTitleCase() }, "${course.code} · p. ${course.number}",
-                                progress = opener.downloading(target), onClick = { opener.open(target) })
+                    CourseGroup.entries.forEach { group ->
+                        val entries = groups[group] ?: return@forEach
+                        item(key = "course-group-${group.name}") {
+                            ResourceSectionLabel(group.label, Modifier.padding(top = 14.dp, bottom = 6.dp))
+                        }
+                        itemsIndexed(entries, key = { index, course -> "${course.code}-${course.number}-$index" }) { index, course ->
+                            val target = source.copy(page = course.number, indexedPage = true)
+                            ResourceGroupItem(index, entries.lastIndex) {
+                                ResourceRow(remember(course.title) { course.title.resourceTitleCase() }, "${course.code} · p. ${course.number}",
+                                    progress = opener.downloading(target), onClick = { opener.open(target) })
+                            }
+                        }
+                        if (group == CourseGroup.UNCLASSIFIED) item {
+                            ResourceStatus("These courses have no verified category in this edition’s scheme.")
                         }
                     }
-                    if (group == CourseGroup.UNCLASSIFIED) item {
-                        ResourceStatus("These courses have no verified category in this edition’s scheme.")
-                    }
+                } else {
+                    item { ResourceStatus("Course pages aren’t indexed for this PDF.") }
                 }
-            } else {
-                item { ResourceStatus("Course pages aren’t indexed for this PDF.") }
             }
-        } else {
-            item {
-                ResourceStatus(if (context.branch == null || context.year == null) {
-                    "Choose a branch and semester in Resources."
-                } else "No verified syllabus for this branch and semester.")
-            }
+            if (!noMatches) item { website() }
+            notice?.let { item { ResourceStatus(it) } }
         }
-        context.branch?.let { branch ->
-            item {
-                TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
-                    runCatching { browser.openUri(branch.website) }.onFailure { notice = "Couldn’t open the browser." }
-                }) { Text("Department website ↗") }
-            }
-        }
-        notice?.let { item { ResourceStatus(it) } }
     }
     if (choosingEdition) GroupedSheet("Syllabus edition", dismiss = { choosingEdition = false }, trailingDismiss = true) {
         SheetGroup {
@@ -173,7 +178,7 @@ private fun SyllabusCoverCard(
     val colors = MsritianTheme.colors
     val drawIn = rememberVectorDrawIn("syllabus_cover_art", emptyMotion, animateCopy = false)
     ResourceCard {
-        Box(Modifier.fillMaxWidth().height(124.dp).clipToBounds()
+        Box(Modifier.fillMaxWidth().height(syllabusCoverHeight).clipToBounds()
             .combinedClickable(role = Role.Button, enabled = !downloading, onClick = open,
                 onLongClick = options, onLongClickLabel = "Syllabus options")) {
             Column(
