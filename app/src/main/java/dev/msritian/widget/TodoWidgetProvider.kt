@@ -35,11 +35,16 @@ class TodoWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        triggerRefresh(context)
+        val scope = if (appWidgetIds.isEmpty()) {
+            WidgetRefreshScope.TodoOnly
+        } else {
+            WidgetRefreshScope.TodoIds(appWidgetIds.toSet())
+        }
+        triggerRefresh(context, scope)
     }
 
     override fun onEnabled(context: Context) {
-        triggerRefresh(context)
+        triggerRefresh(context, WidgetRefreshScope.TodoOnly)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -48,24 +53,24 @@ class TodoWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        triggerRefresh(context)
+        triggerRefresh(context, WidgetRefreshScope.TodoIds(setOf(appWidgetId)))
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        triggerRefresh(context)
+        triggerRefresh(context, WidgetRefreshScope.TodoOnly)
     }
 
     override fun onDisabled(context: Context) {
         HomeWidgetManager.cancelTodoMidnightAlarm(context)
     }
 
-    private fun triggerRefresh(context: Context) {
+    private fun triggerRefresh(context: Context, scope: WidgetRefreshScope) {
         val appContext = context.applicationContext ?: return
         val pendingResult = goAsync()
         providerScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
-                    HomeWidgetManager.refreshNow(appContext)
+                    HomeWidgetManager.refreshNow(appContext, scope = scope)
                 }
             } finally {
                 pendingResult.finish()
@@ -222,7 +227,7 @@ class TodoWidgetActionReceiver : BroadcastReceiver() {
                             }
                         }
                         TodoWidgetIntents.ACTION_MIDNIGHT_ROLLOVER -> {
-                            HomeWidgetManager.refreshNow(appContext)
+                            HomeWidgetManager.refreshNow(appContext, scope = WidgetRefreshScope.TodoOnly)
                         }
                     }
                 }

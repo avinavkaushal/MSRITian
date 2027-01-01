@@ -100,11 +100,42 @@ class PaperEmptyStateTest {
             }
             error("Missing $label")
         }
+        fun awaitGone(label: String, timeoutMs: Long = 5000) {
+            val deadline = SystemClock.uptimeMillis() + timeoutMs
+            while (SystemClock.uptimeMillis() < deadline) {
+                val found = find(label)
+                if (found == null || (android.os.Build.VERSION.SDK_INT < 34 && !found.refresh())) return
+                SystemClock.sleep(100)
+            }
+            error("Node still visible: $label")
+        }
         fun bounds(label: String) = Rect().also { awaitNode(label).getBoundsInScreen(it) }
+        fun tap(label: String) {
+            runner.uiAutomation.waitForIdle(200, 3000)
+            val node = awaitNode(label)
+            var clickable: AccessibilityNodeInfo = node
+            while (!clickable.isClickable) clickable = requireNotNull(clickable.parent)
+            val targetBounds = Rect().also(clickable::getBoundsInScreen)
+            check(!targetBounds.isEmpty) { "Empty bounds for '$label'" }
+            runner.uiAutomation.executeShellCommand(
+                "input tap ${targetBounds.centerX()} ${targetBounds.centerY()}",
+            ).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+            runner.waitForIdleSync()
+            runner.uiAutomation.waitForIdle(200, 3000)
+        }
         fun click(label: String) {
-            var node = awaitNode(label)
-            while (!node.isClickable) node = requireNotNull(node.parent)
-            check(node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            val deadline = SystemClock.uptimeMillis() + 5000
+            var lastError: String? = null
+            while (SystemClock.uptimeMillis() < deadline) {
+                runner.uiAutomation.waitForIdle(150, 2000)
+                val node = awaitNode(label)
+                var target = node
+                while (!target.isClickable) target = requireNotNull(target.parent)
+                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                lastError = "ACTION_CLICK=false for '$label' enabled=${target.isEnabled} visible=${target.isVisibleToUser}"
+                SystemClock.sleep(100)
+            }
+            error("Failed to click '$label': $lastError")
         }
         try {
             runner.runOnMainSync {
@@ -153,16 +184,25 @@ class PaperEmptyStateTest {
             }
             runner.runOnMainSync { warning = "Some listings couldn’t refresh. Showing available papers." }
             runner.waitForIdleSync()
+            awaitNode("Some listings couldn’t refresh. Showing available papers.")
             awaitNode("No matching papers")
-            check(bounds("Clear filters").bottom <= bounds(query).top)
-            click("Library website ↗")
-            runner.waitForIdleSync()
-            check(opened)
-            click("Clear filters")
+            runner.uiAutomation.waitForIdle(250, 3000)
+            val qBounds = bounds(query)
+            val libBounds = bounds("Library website ↗")
+            val clrBounds = bounds("Clear filters")
+            val warnBounds = bounds("Some listings couldn’t refresh. Showing available papers.")
+            check(libBounds.bottom <= qBounds.top) { "Library website ($libBounds) overlaps query ($qBounds)" }
+            check(clrBounds.bottom <= qBounds.top) { "Clear filters ($clrBounds) overlaps query ($qBounds)" }
+            check(warnBounds.bottom <= qBounds.top) { "Warning ($warnBounds) overlaps query ($qBounds)" }
+            tap("Library website ↗")
+            val openDeadline = SystemClock.uptimeMillis() + 3000
+            while (!opened && SystemClock.uptimeMillis() < openDeadline) SystemClock.sleep(50)
+            check(opened) { "Actual tap on Library website did not open link" }
+            tap("Clear filters")
             awaitNode("All semesters")
             awaitNode("No matching papers")
             check(period == PaperPeriod.YEAR)
-            check(find("Clear filters") == null)
+            awaitGone("Clear filters")
             runner.runOnMainSync {
                 warning = null
                 query = ""
@@ -177,15 +217,17 @@ class PaperEmptyStateTest {
             // Compose can finish the click before accessibility publishes the collapsed tree.
             runner.uiAutomation.waitForIdle(250, 5000)
             awaitNode("Signals 0")
-            check(find(paper.examLabel) == null) { "Collapsed subject still exposes its paper" }
+            awaitGone(paper.examLabel)
             val before = bounds("Exam type")
             var list = awaitNode("Signals 0")
             while (!list.isScrollable) list = requireNotNull(list.parent)
             check(list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD))
-            SystemClock.sleep(600)
-            check(find("Signals 0") == null)
+            runner.uiAutomation.waitForIdle(250, 3000)
+            awaitGone("Signals 0")
             // Filters scroll away with results and return together.
-            check(find("Exam type") == null && find("All semesters") == null && find("Year") == null)
+            awaitGone("Exam type")
+            awaitGone("All semesters")
+            awaitGone("Year")
             check(list.refresh() && list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD))
             awaitNode("Exam type")
             runner.uiAutomation.waitForIdle(350, 5000)
@@ -204,9 +246,22 @@ class PaperEmptyStateTest {
             check(!scroll.isScrollInProgress && !scroll.canScrollBackward) {
                 "List stopped at ${scroll.firstVisibleItemIndex} + ${scroll.firstVisibleItemScrollOffset}px"
             }
+            fun chipBounds(label: String): Rect {
+                val target = generateSequence(awaitNode(label)) { it.parent }.first { it.isClickable }
+                return Rect().also(target::getBoundsInScreen)
+            }
             val restored = bounds("Exam type")
             check(restored == before) { "Filter moved from $before to $restored" }
-            check(bounds("All semesters").top == before.top && bounds("Year").top == before.top)
+            val examChip = chipBounds("Exam type")
+            val semChip = chipBounds("All semesters")
+            val yearChip = chipBounds("Year")
+            check(semChip.top == examChip.top && yearChip.top == examChip.top) {
+                "Filter chips misaligned: exam=$examChip sem=$semChip year=$yearChip"
+            }
+            check(kotlin.math.abs(semChip.centerY() - examChip.centerY()) <= 1 &&
+                kotlin.math.abs(yearChip.centerY() - examChip.centerY()) <= 1) {
+                "Filter chip centers misaligned: exam=$examChip sem=$semChip year=$yearChip"
+            }
             var sawSkeleton = false
             val observer = android.view.ViewTreeObserver.OnPreDrawListener {
                 if (scroll.layoutInfo.visibleItemsInfo.any { it.key == "paper_loading" }) sawSkeleton = true

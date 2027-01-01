@@ -42,10 +42,10 @@ internal object WidgetRecovery {
 
     fun locked(context: Context) = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
 
-    fun update(context: Context, hidden: Boolean, retryIndex: Int = 0) {
+    fun update(context: Context, hidden: Boolean, retryIndex: Int = 0): Boolean {
         val prefs = context.getSharedPreferences("widget_recovery_state", Context.MODE_PRIVATE)
-        if (!hidden && !listening && retryIndex == 0 && !prefs.contains("index") &&
-            pending(context, null) == null) return
+        val hadState = listening || retryIndex != 0 || prefs.contains("index") || pending(context, null) != null
+        if (!hidden && !hadState) return false
         if (hidden && !listening) {
             // SystemUI can have a separate UID. Keep this filter limited to protected USER_PRESENT.
             ContextCompat.registerReceiver(context, unlock, IntentFilter(Intent.ACTION_USER_PRESENT),
@@ -55,19 +55,19 @@ internal object WidgetRecovery {
             context.unregisterReceiver(unlock)
             listening = false
         }
-        val alarms = context.getSystemService(AlarmManager::class.java) ?: return
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return true
         // Elapsed deadlines and exhaustion belong to this boot and hidden episode.
         val boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
         val saved = if (prefs.contains("index") && prefs.getInt("boot", -2) == boot)
             WidgetRetry(prefs.getInt("index", 0), prefs.getLong("deadline", 0)) else null
         val retry = if (hidden) nextWidgetRetry(saved, retryIndex, SystemClock.elapsedRealtime()) else null
         if (retry != null && retry.deadline > 0) {
-            val operation = pending(context, retry.index) ?: return
+            val operation = pending(context, retry.index) ?: return true
             alarms.set(AlarmManager.ELAPSED_REALTIME, retry.deadline, operation)
         } else {
             pending(context, null)?.let { alarms.cancel(it); it.cancel() }
         }
-        if (retry == saved && hidden) return
+        if (retry == saved && hidden) return true
         val editor = prefs.edit().clear()
         if (retry != null) editor.putInt("boot", boot).putInt("index", retry.index)
             .putLong("deadline", retry.deadline)
@@ -77,6 +77,7 @@ internal object WidgetRecovery {
             locked(context) -> AppEvent.WIDGET_LOCKED
             else -> AppEvent.WIDGET_READ_ERROR
         })
+        return true
     }
 
     private fun pending(context: Context, index: Int?): PendingIntent? =

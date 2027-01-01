@@ -24,6 +24,9 @@ import dev.msritian.R
 import dev.msritian.data.PlanItem
 import kotlin.math.roundToInt
 
+internal fun archiveExitRemaining(selected: Boolean, index: Int, exitTimeMs: Float): Float =
+    if (!selected) 1f else 1f - ((exitTimeMs - index.coerceAtMost(5) * 40) / 180f).coerceIn(0f, 1f)
+
 internal class ArchiveSelection(val ids: List<String>, val update: (List<String>) -> Unit) {
     var exitTime by mutableFloatStateOf(0f)
     var deleting by mutableStateOf(false)
@@ -45,8 +48,8 @@ internal fun ArchiveRow(
     val haptics = rememberActionHaptics()
     val tint by animateFloatAsState(if (selected) 1f else 0f,
         if (ValueAnimator.areAnimatorsEnabled()) tween(150, easing = CubicBezierEasing(.32f, .72f, 0f, 1f)) else snap(), label = "selection")
-    val remaining = if (!selected) 1f else
-        1f - ((selection.exitTime - index.coerceAtMost(5) * 40) / 180f).coerceIn(0f, 1f)
+    // Defer exitTime reads to layout and draw phases so bulk delete does not recompose rows per frame.
+    val remaining: () -> Float = { archiveExitRemaining(selected, index, selection.exitTime) }
     SwipeablePlan(!busy && !selection.deleting, restore, {}, restoring = true, swipeEnabled = !selecting) { transition ->
         fun select(): Boolean {
             if (!transition.enabled) return false
@@ -58,9 +61,9 @@ internal fun ArchiveRow(
             modifier = Modifier.testTag("planner_archive_item_${item.id}")
                 .layout { measurable, constraints ->
                     val card = measurable.measure(constraints)
-                    layout(card.width, (card.height * remaining).roundToInt()) { card.place(0, 0) }
+                    layout(card.width, (card.height * remaining()).roundToInt()) { card.place(0, 0) }
                 }
-                .graphicsLayer { alpha = remaining }
+                .graphicsLayer { alpha = remaining() }
                 .clip(MsritianTheme.shapes.card)
                 .semantics {
                     if (selecting) stateDescription = if (selected) "Selected" else "Not selected"

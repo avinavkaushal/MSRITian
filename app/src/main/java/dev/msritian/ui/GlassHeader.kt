@@ -101,13 +101,29 @@ internal enum class HeaderIcon {
     BACK, SYNC, REFRESH, CANCEL, ARCHIVE, BELL_ON, BELL_OFF, SETTINGS, THEME, ADD, BOOK, LOADING, DONE
 }
 
+internal fun headerFallbackSurface(surface: Color): Color = surface.copy(alpha = 1f)
+
+internal fun headerPillLensAlpha(
+    sdkInt: Int,
+    syncOpacity: Float,
+    scrollProgress: Float,
+    motion: Boolean,
+): Float {
+    val scrollAlpha = if (sdkInt < 33 || !motion) {
+        if (scrollProgress > 0f) 1f else 0f
+    } else {
+        scrollProgress
+    }
+    return maxOf(syncOpacity, scrollAlpha)
+}
+
 @Composable
 private fun BoxScope.HeaderLens(backdrop: GraphicsLayer, opacity: () -> Float) {
     val colors = MsritianTheme.colors
     Box(Modifier.matchParentSize().graphicsLayer { alpha = opacity() }
         .glassActionShape().clip(CircleShape)) {
         if (Build.VERSION.SDK_INT < 33) {
-            Box(Modifier.matchParentSize().background(colors.surface.copy(alpha = .94f)))
+            Box(Modifier.matchParentSize().background(headerFallbackSurface(colors.surface)))
         } else NavigationGlass(backdrop, colors.isDark, frost = HeaderFrost)
     }
 }
@@ -372,7 +388,7 @@ internal fun GlassHeader(
                 alpha = maxOf(syncOpacity.value, if (motion) reveal() else if (showTitle) 1f else 0f)
             }.testTag("glass_header_pill").then(interaction), contentAlignment = Alignment.Center) {
                 HeaderLens(backdrop) {
-                    maxOf(syncOpacity.value, if (motion) progress() else if (progress() > 0f) 1f else 0f)
+                    headerPillLensAlpha(Build.VERSION.SDK_INT, syncOpacity.value, progress(), motion)
                 }
                 val compact = density.fontScale >= 1.4f
                 val headline = MsritianTheme.typography.headline

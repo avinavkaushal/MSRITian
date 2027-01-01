@@ -569,13 +569,17 @@ class Phase6PlannerUiTest {
             runner.uiAutomation.waitForIdle(500, 5000)
             repeat(5) {
                 checkImmediateEdit(titles.first())
-                val deadline = SystemClock.uptimeMillis() + 1500
+                val startReenable = SystemClock.uptimeMillis()
+                val deadline = startReenable + 1500
                 val label = "Complete ${titles.first()}"
                 while (!action(label).isEnabled && SystemClock.uptimeMillis() < deadline) SystemClock.sleep(50)
+                val reenableMs = SystemClock.uptimeMillis() - startReenable
+                runner.sendStatus(0, Bundle().apply { putLong("edit_reenable_ms", reenableMs) })
                 assertTrue("Task still disabled after cancelling the editor", action(label).isEnabled)
             }
             runner.uiAutomation.waitForIdle(500, 5000)
             // Finish during a swipe animation, then check Room after the Activity is gone.
+            val swipeStart = SystemClock.uptimeMillis()
             swipeRow(titles.first(), left = false)
             runner.runOnMainSync { activity.finish() }
             runBlocking {
@@ -583,6 +587,8 @@ class Phase6PlannerUiTest {
                     repo.plans(profile.id).first { rows -> rows.filter { it.completed }.map { it.id } == listOf("sample-0") }
                 }
             }
+            val swipeCommitMs = SystemClock.uptimeMillis() - swipeStart
+            runner.sendStatus(0, Bundle().apply { putLong("final_swipe_commit_ms", swipeCommitMs) })
         } finally {
             runner.runOnMainSync { if (!activity.isFinishing) activity.finish() }
             runner.waitForIdleSync()

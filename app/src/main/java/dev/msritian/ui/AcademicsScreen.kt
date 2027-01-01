@@ -209,6 +209,17 @@ internal fun benchmarkRingColor(
     AttendanceBenchmarkBand.AT_OR_ABOVE_85 -> if (belowOfficialThreshold) colors.warning else colors.success
 }
 
+internal fun attendanceStatusTextColor(
+    band: AttendanceBenchmarkBand?,
+    belowTarget: Boolean,
+    colors: MsritianColors,
+    neutral: Color = colors.text,
+): Color = when {
+    band == AttendanceBenchmarkBand.BELOW_75 -> colors.errorText
+    belowTarget -> colors.warningText
+    else -> neutral
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AcademicsOverviewScreen(
@@ -539,7 +550,7 @@ internal fun CourseListRow(
                 Text(
                     text = insightLine,
                     style = MsritianTheme.typography.captionMedium.tabularFigures(),
-                    color = if (band == AttendanceBenchmarkBand.BELOW_75 || belowTarget) colors.error else colors.muted,
+                    color = attendanceStatusTextColor(band, belowTarget, colors, neutral = colors.muted),
                 )
             }
 
@@ -560,11 +571,7 @@ internal fun CourseListRow(
                     Text(
                         text = percent?.let { "${number(it)}%" } ?: "—",
                         style = MsritianTheme.typography.numericBody,
-                        color = when {
-                            band == AttendanceBenchmarkBand.BELOW_75 -> colors.error
-                            belowTarget -> colors.error
-                            else -> colors.text
-                        },
+                        color = attendanceStatusTextColor(band, belowTarget, colors),
                         textAlign = TextAlign.End,
                     )
                     if (percent == null) {

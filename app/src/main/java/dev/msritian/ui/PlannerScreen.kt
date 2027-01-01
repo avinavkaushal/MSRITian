@@ -66,6 +66,22 @@ internal fun planDestination(item: PlanItem): PlannerView = when {
     else -> PlannerView.AGENDA
 }
 
+internal class ArchiveTransitionTracker {
+    private var openIds: Set<String> = emptySet()
+
+    fun update(loaded: Boolean, plans: List<PlanItem>): Boolean {
+        if (!loaded) {
+            openIds = emptySet()
+            return false
+        }
+        val completed = plans.any { planDestination(it) == PlannerView.ARCHIVE && it.id in openIds }
+        openIds = plans.asSequence()
+            .filter { planDestination(it) == PlannerView.AGENDA }
+            .mapTo(mutableSetOf()) { it.id }
+        return completed
+    }
+}
+
 internal fun collegeEventsOn(items: List<PlanItem>, date: LocalDate): List<PlanItem> {
     val day = date.toString()
     return items.filter { it.source == EntrySource.PORTAL && it.date == day }
@@ -486,25 +502,31 @@ internal fun PlannerScreen(
         }
     }
 
-    val archived = state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }
+    val archived = remember(state.plans) { state.plans.filter { planDestination(it) == PlannerView.ARCHIVE } }
+    val agendaItems = remember(state.plans) { state.plans.filter { planDestination(it) == PlannerView.AGENDA } }
+    val archiveTracker = remember(profile?.id, view) { ArchiveTransitionTracker() }
     val pulse = remember(profile?.id, view) { Animatable(0f) }
-    var previousOpen by remember(profile?.id, view) { mutableStateOf(emptySet<String>()) }
+    var pulseEvent by remember(profile?.id, view) { mutableIntStateOf(0) }
     var announced by remember(profile?.id, view) { mutableStateOf(false) }
     LaunchedEffect(state.plans, state.loaded, view, profile?.id) {
-        val completed = archived.any { it.id in previousOpen }
-        previousOpen = if (state.loaded) state.plans.filter { planDestination(it) == PlannerView.AGENDA }
-            .mapTo(mutableSetOf()) { it.id } else emptySet()
-        announced = false
-        pulse.snapTo(0f)
-        if (view == PlannerView.AGENDA && state.loaded && completed) {
-            announced = true
-            if (animatorsEnabled) pulse.animateTo(0f, keyframes {
-                durationMillis = 420
-                1f at 170
-            })
-            delay(1200)
-            announced = false
+        if (archiveTracker.update(state.loaded, state.plans) && view == PlannerView.AGENDA) {
+            pulseEvent++
         }
+    }
+    LaunchedEffect(pulseEvent, view, profile?.id) {
+        if (pulseEvent == 0 || view != PlannerView.AGENDA) {
+            announced = false
+            pulse.snapTo(0f)
+            return@LaunchedEffect
+        }
+        announced = true
+        pulse.snapTo(0f)
+        if (ValueAnimator.areAnimatorsEnabled()) pulse.animateTo(0f, keyframes {
+            durationMillis = 420
+            1f at 170
+        })
+        delay(1200)
+        announced = false
     }
     val header = LocalPageControls.current
     if (header != null && view == PlannerView.AGENDA) {
@@ -636,7 +658,7 @@ internal fun PlannerScreen(
                 emptyMotion = emptyMotion,
             )
         } else {
-            val items = state.plans.filter { planDestination(it) == PlannerView.AGENDA }
+            val items = agendaItems
             val guide = items.isEmpty() && LocalTour.current?.step != QuickTourStep.SWIPE
             Crossfade(
                 guide,
@@ -683,7 +705,7 @@ internal fun PlannerScreen(
                                     Box(
                                         Modifier.fillMaxSize().clip(CircleShape)
                                             .semantics { contentDescription = "Complete ${item.title}" }
-                                            .toggleable(false, enabled = transition.enabled, role = Role.Checkbox) {
+                                            .toggleable(transition.checked, enabled = transition.enabled, role = Role.Checkbox) {
                                                 transition.complete()
                                             },
                                         contentAlignment = Alignment.Center,

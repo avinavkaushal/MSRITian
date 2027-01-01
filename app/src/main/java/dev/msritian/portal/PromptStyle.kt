@@ -10,6 +10,8 @@ import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckedTextView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.doOnDetach
@@ -17,6 +19,38 @@ import androidx.core.view.descendants
 import dev.msritian.R
 import dev.msritian.ui.observePromptBlur
 import kotlin.math.roundToInt
+
+internal enum class PromptTextRole {
+    TITLE,
+    MESSAGE,
+    CHOICE,
+    INPUT,
+}
+
+internal fun classifyPromptTextRole(
+    viewId: Int,
+    alertTitleId: Int,
+    messageId: Int,
+    isEditText: Boolean,
+    isChoiceItem: Boolean,
+    isButton: Boolean,
+): PromptTextRole? = when {
+    isButton -> null
+    alertTitleId != 0 && viewId == alertTitleId -> PromptTextRole.TITLE
+    messageId != 0 && viewId == messageId -> PromptTextRole.MESSAGE
+    isEditText -> PromptTextRole.INPUT
+    isChoiceItem -> PromptTextRole.CHOICE
+    else -> null
+}
+
+private fun View.isDescendantOf(ancestor: View): Boolean {
+    var current = parent
+    while (current is View) {
+        if (current === ancestor) return true
+        current = current.parent
+    }
+    return false
+}
 
 /** Keep the framework's list, EditText and button listeners, including auto-dismiss. */
 internal fun AlertDialog.stylePrompt(dark: Boolean) {
@@ -38,15 +72,50 @@ internal fun AlertDialog.stylePrompt(dark: Boolean) {
     val font = context.resources.getFont(R.font.inter)
     val primary = if (dark) Color.WHITE else Color.BLACK
     val secondary = context.getColor(if (dark) R.color.app_dark_text_secondary else R.color.app_light_text_secondary)
+    val allButtons = listOfNotNull(
+        getButton(AlertDialog.BUTTON_NEGATIVE),
+        getButton(AlertDialog.BUTTON_POSITIVE),
+        getButton(AlertDialog.BUTTON_NEUTRAL),
+    )
     val buttons = listOfNotNull(getButton(AlertDialog.BUTTON_NEGATIVE), getButton(AlertDialog.BUTTON_POSITIVE))
         .filter { it.visibility == View.VISIBLE }
-    root.descendants.filterIsInstance<TextView>().filter { it !in buttons }.forEach { view ->
-        val title = view.id != android.R.id.message && view !is android.widget.EditText
-        view.typeface = Typeface.create(font, if (title) 600 else 400, false)
-        view.textSize = if (title) 18f else 15f
-        view.setTextColor(if (title) primary else secondary)
+    val alertTitleId = context.resources.getIdentifier("alertTitle", "id", "android")
+    val list = listView
+    fun applyTextStyle(view: TextView, role: PromptTextRole) {
+        val (weight, size, color) = when (role) {
+            PromptTextRole.TITLE -> Triple(600, 18f, primary)
+            PromptTextRole.MESSAGE -> Triple(400, 15f, secondary)
+            PromptTextRole.CHOICE -> Triple(400, 15f, primary)
+            PromptTextRole.INPUT -> Triple(400, 15f, secondary)
+        }
+        view.typeface = Typeface.create(font, weight, false)
+        view.textSize = size
+        view.setTextColor(color)
         view.gravity = Gravity.START or Gravity.CENTER_VERTICAL
     }
+    root.descendants.filterIsInstance<TextView>().forEach { view ->
+        val isChoiceItem = view is CheckedTextView || (list != null && view.isDescendantOf(list))
+        val role = classifyPromptTextRole(
+            viewId = view.id,
+            alertTitleId = alertTitleId,
+            messageId = android.R.id.message,
+            isEditText = view is EditText,
+            isChoiceItem = isChoiceItem,
+            isButton = view in allButtons,
+        ) ?: return@forEach
+        applyTextStyle(view, role)
+    }
+    list?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+        override fun onChildViewAdded(parent: View?, child: View?) {
+            if (child == null) return
+            if (child is TextView) applyTextStyle(child, PromptTextRole.CHOICE)
+            if (child is ViewGroup) {
+                child.descendants.filterIsInstance<TextView>()
+                    .forEach { applyTextStyle(it, PromptTextRole.CHOICE) }
+            }
+        }
+        override fun onChildViewRemoved(parent: View?, child: View?) = Unit
+    })
     val bar = buttons.firstOrNull()?.parent as? ViewGroup ?: return
     val stack = buttons.size > 1 && buttons.any { it.paint.measureText(it.text.toString()) + dp(24) > (width - dp(50)) / 2 }
     val row = LinearLayout(context).apply {

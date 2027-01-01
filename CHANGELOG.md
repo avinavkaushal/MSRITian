@@ -1,6 +1,12 @@
 # Changes
 
-## Unreleased
+## 1.0.47 · Home agenda, Planner and academic search
+
+- Home now shows your agenda. Planner accepts quick swipes and keeps your latest selection when you switch views while scrolling.
+- Published records stay in place while loading. Question Papers keeps results visible while you type, and Syllabus uses the same no-results layout.
+- Syllabus covers and navigation labels adapt to larger text. Missing branch and semester selections now show how to get started.
+- PDF search highlights matching text on supported devices and explains when only page matches are available.
+- To-do widgets refresh together after tasks are saved. Account setup and file export now offer clearer recovery instructions.
 
 - Attendance starts in week view. Switch to a month or swipe the date grid to navigate. The tour now shows the current header, and completing a to-do highlights Archive.
 - The empty Favourites screen stays put when Undo disappears. PDF selection messages and actions are easier to read.

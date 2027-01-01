@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -40,6 +41,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -51,6 +53,26 @@ import androidx.compose.ui.window.PopupProperties
 import dev.msritian.R
 
 private val ReaderBubbleHeight = 48.dp
+private val ReaderToolbarGap = 8.dp
+
+internal fun readerToolbarMaxTitleWidth(
+    containerWidth: Int,
+    leftWidth: Int,
+    rightWidth: Int,
+    gap: Int,
+): Int = (containerWidth - leftWidth - rightWidth - gap * 2).coerceAtLeast(0)
+
+internal fun readerToolbarTitleX(
+    containerWidth: Int,
+    leftWidth: Int,
+    rightWidth: Int,
+    titleWidth: Int,
+    gap: Int,
+): Int {
+    val minX = leftWidth + gap
+    val maxX = (containerWidth - rightWidth - gap - titleWidth).coerceAtLeast(minX)
+    return ((containerWidth - titleWidth) / 2).coerceIn(minX, maxX)
+}
 
 @Composable
 internal fun ReaderToolbar(
@@ -68,32 +90,47 @@ internal fun ReaderToolbar(
     openWith: () -> Unit,
 ) {
     val dismiss = { onMenu(false) }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        Row(Modifier.align(Alignment.CenterStart), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_back, "Back", action = close) }
-            ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_pages, "Page navigation", action = navigation) }
-        }
-        Box(Modifier.align(Alignment.Center).fillMaxWidth().padding(horizontal = 104.dp),
-            contentAlignment = Alignment.Center) {
+    val gapPx = with(LocalDensity.current) { ReaderToolbarGap.roundToPx() }
+    Layout(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        content = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_back, "Back", action = close) }
+                ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_pages, "Page navigation", action = navigation) }
+            }
             ReaderPill(backdrop) {
-                Text(title, Modifier.padding(horizontal = 12.dp).semantics { heading() },
+                Text(title, Modifier.padding(horizontal = 12.dp, vertical = 6.dp).semantics { heading() },
                     style = MsritianTheme.typography.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        }
-        Box(Modifier.align(Alignment.CenterEnd)) {
-            ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_more, "PDF actions") { onMenu(true) } }
-            ReaderActionsMenu(menu, dismiss) {
-                ReaderMenuRow("Fit page", R.drawable.ic_pdf_fit) { dismiss(); fit() }
-                ReaderMenuDivider()
-                ReaderMenuRow("Go to page", R.drawable.ic_pdf_pages) { dismiss(); jump() }
-                ReaderMenuDivider()
-                ReaderMenuRow("Dim pages", if (dimmed) R.drawable.ic_sheet_check else R.drawable.ic_pdf_dim,
-                    checked = dimmed) { dismiss(); dim() }
-                ReaderMenuDivider()
-                ReaderMenuRow("Document info", R.drawable.ic_pdf_info) { dismiss(); info() }
-                ReaderMenuDivider()
-                ReaderMenuRow("Open with", R.drawable.ic_pdf_external) { dismiss(); openWith() }
+            Box {
+                ReaderPill(backdrop) { ReaderIcon(R.drawable.ic_pdf_more, "PDF actions") { onMenu(true) } }
+                ReaderActionsMenu(menu, dismiss) {
+                    ReaderMenuRow("Fit page", R.drawable.ic_pdf_fit) { dismiss(); fit() }
+                    ReaderMenuDivider()
+                    ReaderMenuRow("Go to page", R.drawable.ic_pdf_pages) { dismiss(); jump() }
+                    ReaderMenuDivider()
+                    ReaderMenuRow("Dim pages", if (dimmed) R.drawable.ic_sheet_check else R.drawable.ic_pdf_dim,
+                        checked = dimmed) { dismiss(); dim() }
+                    ReaderMenuDivider()
+                    ReaderMenuRow("Document info", R.drawable.ic_pdf_info) { dismiss(); info() }
+                    ReaderMenuDivider()
+                    ReaderMenuRow("Open with", R.drawable.ic_pdf_external) { dismiss(); openWith() }
+                }
             }
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val left = measurables[0].measure(loose)
+        val right = measurables[2].measure(loose)
+        val maxTitleWidth = readerToolbarMaxTitleWidth(constraints.maxWidth, left.width, right.width, gapPx)
+        val center = measurables[1].measure(Constraints(maxWidth = maxTitleWidth, maxHeight = loose.maxHeight))
+        val height = maxOf(left.height, center.height, right.height)
+        val width = constraints.maxWidth
+        val titleX = readerToolbarTitleX(width, left.width, right.width, center.width, gapPx)
+        layout(width, height) {
+            left.placeRelative(0, (height - left.height) / 2)
+            center.placeRelative(titleX, (height - center.height) / 2)
+            right.placeRelative(width - right.width, (height - right.height) / 2)
         }
     }
 }
@@ -202,13 +239,18 @@ internal fun ReaderSearchCapsule(
     previous: () -> Unit,
     next: () -> Unit,
     dismiss: () -> Unit,
+    searchNotice: String? = null,
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(focus) { focus.requestFocus() }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         ReaderPill(backdrop) {
             Icon(painterResource(R.drawable.ic_pdf_search), null, Modifier.padding(start = 12.dp, end = 8.dp).size(19.dp))
-            BasicTextField(query, update, Modifier.weight(1f).focusRequester(focus)
+            BasicTextField(query, update, Modifier.weight(1f).padding(vertical = 8.dp).focusRequester(focus)
                 .semantics { contentDescription = "Find words in this PDF" },
                 singleLine = true, textStyle = MsritianTheme.typography.body.copy(color = GlassBlack),
                 cursorBrush = SolidColor(MsritianTheme.colors.accentText), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -219,18 +261,34 @@ internal fun ReaderSearchCapsule(
                         field()
                     }
                 })
-            if (matchCount.isNotEmpty()) Text(matchCount, Modifier.padding(start = 4.dp)
-                .semantics { contentDescription = matchDescription }, style = MsritianTheme.typography.bodySecondary)
+            if (matchCount.isNotEmpty()) Text(matchCount, Modifier.padding(start = 4.dp, end = 2.dp)
+                .semantics { contentDescription = matchDescription },
+                style = MsritianTheme.typography.bodySecondary, maxLines = 1)
             ReaderSearchStep("Previous match", -90f, hasMatches, previous)
             ReaderSearchStep("Next match", 90f, hasMatches, next)
             ReaderIcon(R.drawable.ic_pdf_close, "Close search", action = dismiss)
+        }
+        if (!searchNotice.isNullOrBlank()) {
+            Surface(
+                color = GlassWhite.copy(alpha = .92f),
+                contentColor = msritianLightColors().textSecondary,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, GlassBlack.copy(alpha = .1f)),
+                shadowElevation = 2.dp,
+            ) {
+                Text(
+                    searchNotice,
+                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ReaderSearchStep(label: String, rotation: Float, enabled: Boolean, action: () -> Unit) {
-    IconButton(action, modifier = Modifier.size(40.dp, 48.dp), enabled = enabled) {
+    IconButton(action, modifier = Modifier.width(40.dp).heightIn(min = ReaderBubbleHeight), enabled = enabled) {
         Icon(painterResource(R.drawable.ic_chevron), label, Modifier.size(14.dp).rotate(rotation),
             tint = if (enabled) GlassBlack else GlassBlack.copy(alpha = .4f))
     }
@@ -243,7 +301,7 @@ private fun ReaderPill(backdrop: GraphicsLayer, content: @Composable RowScope.()
         Box {
             NavigationGlass(backdrop, dark = false)
             Box(Modifier.matchParentSize().background(GlassWhite.copy(alpha = .72f)))
-            Row(Modifier.height(ReaderBubbleHeight), verticalAlignment = Alignment.CenterVertically, content = content)
+            Row(Modifier.heightIn(min = ReaderBubbleHeight), verticalAlignment = Alignment.CenterVertically, content = content)
         }
     }
 }

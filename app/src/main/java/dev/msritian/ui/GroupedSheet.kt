@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -29,8 +30,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -167,20 +172,52 @@ internal fun GroupedSheet(
                     label.placeRelative((w - label.width) / 2, if (stacked) row else (row - label.height) / 2)
                 }
             }
-            val currentPage by rememberUpdatedState(page)
+            val pageKey = page?.title
+            val retainer = remember { SheetPageRetainer<SheetPage> { it.title } }
+            retainer.update(page)
+            var previousPageKey by remember { mutableStateOf(pageKey) }
+            LaunchedEffect(pageKey) {
+                if (previousPageKey != null && previousPageKey != pageKey) {
+                    focus.clearFocus()
+                    keyboard?.hide()
+                }
+                previousPageKey = pageKey
+            }
             val formScroll = rememberScrollState()
-            AnimatedContent(targetState = page?.title, transitionSpec = {
-                val forward = if (targetState == null) -1 else 1
-                slideInHorizontally { it * forward } togetherWith slideOutHorizontally { -it * forward }
-            }, label = "sheetPage") { pageTitle ->
-                val body = if (pageTitle == null) content else currentPage?.content
+            val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+            val sheetTransition = updateTransition(targetState = pageKey, label = "sheetPage")
+            LaunchedEffect(pageKey, sheetTransition.currentState, sheetTransition.targetState, sheetTransition.isRunning) {
+                if (sheetTransition.currentState == pageKey && sheetTransition.targetState == pageKey && !sheetTransition.isRunning) {
+                    retainer.prune(pageKey)
+                }
+            }
+            sheetTransition.AnimatedContent(
+                transitionSpec = {
+                    val forward = sheetSlideDirection(targetIsPage = targetState != null, rtl = rtl)
+                    slideInHorizontally { it * forward } togetherWith slideOutHorizontally { -it * forward }
+                },
+            ) { slotKey ->
+                val active = slotKey == pageKey
+                val displayed = if (slotKey == null) null else retainer.resolve(slotKey, page)
+                val body = if (slotKey == null) content else displayed?.content
                 if (body != null) {
-                    val scroll = if (pageTitle == null) formScroll else rememberScrollState()
-                    val viewport = if (pageTitle == null || currentPage?.scrollContent != false) {
+                    val scroll = if (slotKey == null) formScroll else rememberScrollState()
+                    val viewport = if (slotKey == null || displayed?.scrollContent != false) {
                         Modifier.verticalScroll(scroll)
                     } else Modifier.fillMaxHeight()
+                    val interaction = if (active) Modifier else Modifier
+                        .clearAndSetSemantics { }
+                        .onPreviewKeyEvent { true }
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        }
                     Column(
-                        Modifier.fillMaxWidth().then(viewport).padding(16.dp, 10.dp, 16.dp, 18.dp),
+                        Modifier.fillMaxWidth().then(interaction).then(viewport).padding(16.dp, 10.dp, 16.dp, 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         content = body,
                     )
@@ -206,6 +243,27 @@ internal class SheetPage(
     val scrollContent: Boolean = true,
     val content: @Composable ColumnScope.() -> Unit,
 )
+
+internal fun sheetSlideDirection(targetIsPage: Boolean, rtl: Boolean): Int =
+    if (targetIsPage != rtl) 1 else -1
+
+/** Retain outgoing nested sheet pages through exit transitions while preferring live instances. */
+internal class SheetPageRetainer<T>(private val key: (T) -> String) {
+    private val retained = mutableMapOf<String, T>()
+
+    fun update(page: T?) {
+        if (page != null) retained[key(page)] = page
+    }
+
+    fun resolve(pageKey: String?, current: T?): T? {
+        if (pageKey == null) return null
+        return current?.takeIf { key(it) == pageKey } ?: retained[pageKey]
+    }
+
+    fun prune(keepKey: String?) {
+        retained.keys.removeAll { it != keepKey }
+    }
+}
 
 @Composable
 internal fun CourseSheetOptions(

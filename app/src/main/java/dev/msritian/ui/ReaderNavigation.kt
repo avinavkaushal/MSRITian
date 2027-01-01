@@ -62,7 +62,9 @@ internal fun ReaderNavigation(
     var tab by rememberSaveable { mutableStateOf(ReaderTab.Pages) }
     var query by rememberSaveable { mutableStateOf("") }
     val emptyMotion = remember { PlannerEmptyMotion() }
-    val gridState = rememberLazyGridState(page - 1)
+    val safeCount = count.coerceAtLeast(0)
+    val safePage = if (safeCount > 0) page.coerceIn(1, safeCount) else 1
+    val gridState = rememberLazyGridState(safePage - 1)
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val contentsState = androidx.compose.foundation.lazy.rememberLazyListState()
     val bookmarksState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -126,8 +128,8 @@ internal fun ReaderNavigation(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(count) { index ->
-                        PageThumbnail(file, index, selected = page == index + 1) { jumpTo(index + 1) }
+                    items(safeCount) { index ->
+                        PageThumbnail(file, index, selected = safePage == index + 1) { jumpTo(index + 1) }
                     }
                 }
                 ReaderTab.Contents -> {
@@ -151,7 +153,7 @@ internal fun ReaderNavigation(
                     }
                 }
                 ReaderTab.Bookmarks -> LazyColumn(Modifier.weight(1f), state = bookmarksState, contentPadding = PaddingValues(12.dp)) {
-                    val pages = bookmarks.filter { it in 1..count }.sorted()
+                    val pages = bookmarks.filter { it in 1..safeCount }.sorted()
                     if (pages.isEmpty()) item {
                         AcademicEmptyState("No bookmarks yet", "Tap the bookmark icon to save a page here.",
                             "reader_empty_bookmarks", emptyMotion, R.drawable.empty_bookmark)

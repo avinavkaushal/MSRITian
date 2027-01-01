@@ -69,6 +69,30 @@ import dev.msritian.widget.formatHomeWidgetDisplayModel
 import java.time.LocalDate
 import java.time.LocalDateTime
 
+internal fun launchDocumentPicker(
+    onMissingProvider: () -> Unit,
+    launch: () -> Unit,
+): Boolean = try {
+    launch()
+    true
+} catch (_: ActivityNotFoundException) {
+    onMissingProvider()
+    false
+} catch (_: SecurityException) {
+    onMissingProvider()
+    false
+}
+
+internal fun dismissWidgetSheet(
+    tour: TourStage?,
+    clearLocalSheet: () -> Unit,
+) {
+    clearLocalSheet()
+    if (tour != null && tour.step == QuickTourStep.WIDGET && !tour.entering && !tour.leaving) {
+        tour.leaving = true
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PreviousSemesterBanner(
@@ -278,11 +302,14 @@ internal fun Phase12ToolsSection(
         DownloadedPdfsRow(!busy)
     }
 
-    if (showWidgetSheet || LocalTour.current?.let { it.step == QuickTourStep.WIDGET && !it.entering } == true) {
+    val widgetTour = LocalTour.current?.takeIf { it.step == QuickTourStep.WIDGET && !it.entering }
+    if (showWidgetSheet || widgetTour != null) {
         HomeWidgetConfigSheet(
             state = state,
             busy = busy,
-            onDismiss = { showWidgetSheet = false },
+            onDismiss = {
+                dismissWidgetSheet(widgetTour) { showWidgetSheet = false }
+            },
         )
     }
     if (showBackupSheet) {
@@ -427,6 +454,8 @@ private fun BackupRestoreSheet(
     var working by remember { mutableStateOf(false) }
     var statusTone by remember { mutableStateOf<NoticeTone?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    val noFilePickerExportMsg = stringResource(R.string.backup_no_file_picker_export)
+    val noFilePickerRestoreMsg = stringResource(R.string.backup_no_file_picker_restore)
 
     DisposableEffect(Unit) {
         onDispose {
@@ -537,7 +566,14 @@ private fun BackupRestoreSheet(
                     } else {
                         statusText = null
                         val dateStamp = LocalDate.now(PortalSyncEnvironment.clock()).toString()
-                        createBackupLauncher.launch("msritian-backup-$dateStamp.msritian")
+                        launchDocumentPicker(
+                            onMissingProvider = {
+                                statusTone = NoticeTone.ERROR
+                                statusText = noFilePickerExportMsg
+                            },
+                        ) {
+                            createBackupLauncher.launch("msritian-backup-$dateStamp.msritian")
+                        }
                     }
                 },
             )
@@ -559,7 +595,14 @@ private fun BackupRestoreSheet(
                         statusText = "Enter the backup passphrase first."
                     } else {
                         statusText = null
-                        openBackupLauncher.launch(arrayOf("*/*"))
+                        launchDocumentPicker(
+                            onMissingProvider = {
+                                statusTone = NoticeTone.ERROR
+                                statusText = noFilePickerRestoreMsg
+                            },
+                        ) {
+                            openBackupLauncher.launch(arrayOf("*/*"))
+                        }
                     }
                 },
             )
@@ -609,6 +652,7 @@ private fun PdfExportSheet(
     var savedUri by remember { mutableStateOf<Uri?>(null) }
     var statusTone by remember { mutableStateOf<NoticeTone?>(null) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    val noFilePickerPdfMsg = stringResource(R.string.pdf_no_file_picker_export)
 
     val createPdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf"),
@@ -637,7 +681,17 @@ private fun PdfExportSheet(
         action = stringResource(R.string.pdf_save_action),
         actionEnabled = !busy && !working,
         actionTag = "pdf_save_button",
-        onAction = { createPdfLauncher.launch("MSRITian-Semester-${targetProfile.semester}.pdf") },
+        onAction = {
+            statusText = null
+            launchDocumentPicker(
+                onMissingProvider = {
+                    statusTone = NoticeTone.ERROR
+                    statusText = noFilePickerPdfMsg
+                },
+            ) {
+                createPdfLauncher.launch("MSRITian-Semester-${targetProfile.semester}.pdf")
+            }
+        },
     ) {
         val enabled = !busy && !working
         SheetGroup(footer = stringResource(R.string.pdf_sheet_body) + " " + stringResource(R.string.pdf_include_usn_hint)) {

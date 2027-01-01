@@ -1774,6 +1774,13 @@ class Phase3CoursesUiTest {
                     runBlocking { withTimeout(15_000L) {
                         dev.msritian.resources.SavedRemovals.get(app).state.first { it.pending.isEmpty() }
                     } }
+                    // The state emission precedes the frame that removes the notice.
+                    val undoDeadline = SystemClock.elapsedRealtime() + 2_000L
+                    while (SystemClock.elapsedRealtime() < undoDeadline) {
+                        if (android.os.Build.VERSION.SDK_INT >= 34) runner.uiAutomation.clearCache()
+                        if (countVisibleLabels("Undo") == 0) break
+                        SystemClock.sleep(32)
+                    }
                     assertNoLabel("Undo")
                     assertEquals(before, emptyBounds())
                 }

@@ -6,6 +6,7 @@ import dev.msritian.diagnostics.AppLogs
 import android.app.Application
 import android.content.Context
 import android.net.Uri
+import dev.msritian.R
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -44,6 +45,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.ProviderException
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
@@ -269,6 +272,36 @@ internal fun syncedStudentName(accountId: String?, active: Profile?, profiles: L
         .filter { !it.demo && it.belongsToAccount(accountId) }
         .sortedByDescending { it.semester }
         .firstNotNullOfOrNull { it.realPortalName() }
+}
+
+internal fun isKeystoreOrCryptoFailure(error: Throwable): Boolean {
+    val seen = HashSet<Throwable>()
+    var current: Throwable? = error
+    var depth = 0
+    while (current != null && depth++ < 16 && seen.add(current)) {
+        if (current is ProviderException ||
+            current is GeneralSecurityException ||
+            current.javaClass.name == "android.security.KeyStoreException"
+        ) {
+            return true
+        }
+        current = current.cause
+    }
+    return false
+}
+
+internal fun resolveAccountSaveErrorMessage(
+    error: Throwable,
+    isDeviceLocked: Boolean?,
+    isDeviceSecure: Boolean?,
+    noScreenLockMessage: String,
+    lockedMessage: String,
+    genericMessage: String,
+): String = when {
+    isDeviceLocked == true -> lockedMessage
+    isDeviceLocked == false && isDeviceSecure == false && isKeystoreOrCryptoFailure(error) -> noScreenLockMessage
+    isDeviceLocked == null && isKeystoreOrCryptoFailure(error) -> lockedMessage
+    else -> genericMessage
 }
 
 class DashboardModel(application: Application) : AndroidViewModel(application) {
@@ -620,8 +653,17 @@ class DashboardModel(application: Application) : AndroidViewModel(application) {
                 throw e
             } catch (e: IllegalArgumentException) {
                 _error.value = e.message ?: "Check your USN and date of birth and try again."
-            } catch (_: Exception) {
-                _error.value = "Could not save details securely on this device. Make sure your screen is unlocked and try again."
+            } catch (e: Exception) {
+                val app = getApplication<Application>()
+                val keyguard = app.getSystemService(android.app.KeyguardManager::class.java)
+                _error.value = resolveAccountSaveErrorMessage(
+                    error = e,
+                    isDeviceLocked = keyguard?.isDeviceLocked,
+                    isDeviceSecure = keyguard?.isDeviceSecure,
+                    noScreenLockMessage = app.getString(R.string.account_save_error_no_screen_lock),
+                    lockedMessage = app.getString(R.string.account_save_error_locked),
+                    genericMessage = app.getString(R.string.account_save_error_generic),
+                )
             } finally {
                 _busy.value = false
             }

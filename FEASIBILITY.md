@@ -1,5 +1,13 @@
 # Portal feasibility and decision log
 
+### Android UI audit integration · 2 January 2027
+
+**Source review.** Commit section changes before resetting scroll so cancellation cannot discard a selection. For widget completion, wait for confirmed Room writes before removing rows and reload shared data for all affected instances. Slow writes may keep a checked row visible longer. A launcher test is still needed to assess the visual timing.
+
+**Emulator evidence.** Android 12 showed the paper search warning overlapping the search area with the keyboard open. Flowing the actions across the available width cleared the overlap. Indexed PDF search navigated to the expected page on this guest, where native highlighting was unavailable.
+
+**Follow-up.** Two isolated Planner checks failed. A stationary release sample can distort velocity, and idle instrumentation does not guarantee Compose has disposed a row. Ignore stationary release samples, control the synthetic flick timestamps and observe actual disposal. These explanations still need device verification. Preserve PDF zoom debouncing except when clearing painted matches, and use an inclusive label at the 75% attendance boundary.
+
 ### Profile and academic search stability · 2 January 2027
 
 **Participant evidence and source.** Two private screen recordings show a Profile layout jump and repeated loading placeholders during Question Papers search. ProfileGpa used a one-line loading state until its asynchronous store emitted. The paper filter discarded its last result on each query change and classified pending local work as archive loading.

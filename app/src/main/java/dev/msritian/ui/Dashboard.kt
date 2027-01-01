@@ -70,7 +70,9 @@ import dev.msritian.portal.PortalSyncActivity
 import dev.msritian.portal.PortalSyncEnvironment
 import dev.msritian.reminders.checkSystemNotificationStatus
 import dev.msritian.reminders.openNotificationSettings
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -224,23 +226,43 @@ fun Dashboard(
     val plannerScroll = key(active?.id, state.account?.id) { rememberScrollState() }
     val archiveScroll = key(active?.id, state.account?.id) { rememberScrollState() }
     val navigationScope = rememberCoroutineScope()
-    fun changeAcademicsSection(next: AcademicsSection) {
-        if (next == academicsSection) return
-        navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            academicsScrolls.getValue(next).scrollTo(0)
-            academicsSection = next
+    val academicsScrollReset = remember(navigationScope, academicsScrolls) { SectionScrollReset(navigationScope) }
+    val plannerScrollReset = remember(navigationScope, plannerScroll) { SectionScrollReset(navigationScope) }
+    val settingsScrollReset = remember(navigationScope, settingsScroll) { SectionScrollReset(navigationScope) }
+    DisposableEffect(academicsScrollReset, plannerScrollReset, settingsScrollReset) {
+        onDispose {
+            academicsScrollReset.cancel()
+            plannerScrollReset.cancel()
+            settingsScrollReset.cancel()
         }
     }
+    fun changeAcademicsSection(next: AcademicsSection) {
+        switchSection(
+            current = academicsSection,
+            next = next,
+            update = { academicsSection = it },
+            resetScroll = academicsScrollReset,
+            scrollToTop = { academicsScrolls.getValue(next).scrollTo(0) },
+        )
+    }
     fun changePlannerView(next: PlannerView) {
-        if (next == plannerView) return
-        if (next == PlannerView.ARCHIVE || plannerView == PlannerView.ARCHIVE) {
-            plannerView = next
-        } else {
-            navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                plannerScroll.scrollTo(0)
-                plannerView = next
-            }
-        }
+        switchSection(
+            current = plannerView,
+            next = next,
+            update = { plannerView = it },
+            resetScroll = plannerScrollReset,
+            shouldReset = { from, to -> from != PlannerView.ARCHIVE && to != PlannerView.ARCHIVE },
+            scrollToTop = { plannerScroll.scrollTo(0) },
+        )
+    }
+    fun openSettings() {
+        switchSection(
+            current = settingsOpen,
+            next = true,
+            update = { settingsOpen = it },
+            resetScroll = settingsScrollReset,
+            scrollToTop = { settingsScroll.scrollTo(0) },
+        )
     }
     val planSaving by model.planSaving.collectAsStateWithLifecycle()
     val inArchive = tab == Tab.PLANNER && plannerView == PlannerView.ARCHIVE
@@ -273,13 +295,18 @@ fun Dashboard(
     }
     var addingPlan by rememberSaveable(active?.id) { mutableStateOf(false) }
     LaunchedEffect(tab) {
-        if (tab != Tab.ACADEMICS) resourcePage = null
-        if (tab != Tab.PROFILE) settingsOpen = false
         if (tab != Tab.ACADEMICS) {
+            academicsScrollReset.cancel()
+            resourcePage = null
             selectedCourseId = null
             predictorOpen = false
         }
+        if (tab != Tab.PROFILE) {
+            settingsScrollReset.cancel()
+            settingsOpen = false
+        }
         if (tab != Tab.PLANNER) {
+            plannerScrollReset.cancel()
             addingPlan = false
             plannerView = PlannerView.AGENDA
         }
@@ -930,8 +957,8 @@ fun Dashboard(
                                         HomeScreen(
                                             onReuseChanged = home.onReuseChanged,
                                             onOpenPlanner = {
-                                                changePlannerView(PlannerView.AGENDA)
-                                                navigationScope.launch { plannerScroll.scrollTo(0) }
+                                                plannerView = PlannerView.AGENDA
+                                                plannerScrollReset.reset { plannerScroll.scrollTo(0) }
                                                 tab = Tab.PLANNER
                                             },
                                             greetingModifier = Modifier
@@ -961,7 +988,7 @@ fun Dashboard(
                                                 model.clearError()
                                                 academicsSection = AcademicsSection.COURSES
                                                 coursesFilter = CoursesFilter.BELOW_TARGET
-                                                navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                                academicsScrollReset.reset {
                                                     academicsScrolls.getValue(AcademicsSection.COURSES).scrollTo(0)
                                                 }
                                                 selectedCourseId = null
@@ -1117,12 +1144,7 @@ fun Dashboard(
                                             state = preview,
                                             today = currentDate,
                                             error = error,
-                                            onOpenSettings = {
-                                                if (!settingsOpen) navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                                    settingsScroll.scrollTo(0)
-                                                    settingsOpen = true
-                                                }
-                                            },
+                                            onOpenSettings = ::openSettings,
                                             showSyncAgain = profileAccount != null && stage == null,
                                             syncAgainEnabled = profileSyncWait == 0 && !busy && !profileSyncing,
                                             syncing = profileSyncing,
@@ -1300,12 +1322,8 @@ fun Dashboard(
                             !busy, reminderStateText(reminders, currentDate)) { toggle(!reminders.optedIn) }
                     }
                     tab == Tab.PROFILE -> HeaderAction(HeaderIcon.SETTINGS,
-                        stringResource(R.string.profile_settings_title), "header_settings", click = tactileClick {
-                            if (!settingsOpen) navigationScope.launch(start = CoroutineStart.UNDISPATCHED) {
-                                settingsScroll.scrollTo(0)
-                                settingsOpen = true
-                            }
-                        })
+                        stringResource(R.string.profile_settings_title), "header_settings",
+                        click = tactileClick(::openSettings))
                     else -> null
                 }
                 fun HeaderAction.inTour() = if (stage == null) this else copy(click = {})
@@ -1544,6 +1562,66 @@ internal fun score(marks: Double?, maximum: Double?): String =
         maximum == null -> number(marks)
         else -> "${number(marks)} / ${number(maximum)}"
     }
+
+internal class SectionScrollReset(private val scope: CoroutineScope) {
+    private var pending: Job? = null
+    private var version = 0L
+
+    fun reset(scrollToTop: suspend () -> Unit) {
+        val (previous, token) = synchronized(this) {
+            val prev = pending
+            pending = null
+            prev to ++version
+        }
+        previous?.cancel()
+        val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            scrollToTop()
+        }
+        val keep = synchronized(this) {
+            if (version == token && job.isActive) {
+                pending = job
+                true
+            } else false
+        }
+        if (keep) {
+            job.invokeOnCompletion {
+                synchronized(this) {
+                    if (pending === job) pending = null
+                }
+            }
+        } else if (job.isActive) {
+            job.cancel()
+        }
+    }
+
+    fun cancel() {
+        val previous = synchronized(this) {
+            val prev = pending
+            pending = null
+            version++
+            prev
+        }
+        previous?.cancel()
+    }
+}
+
+internal fun <T> switchSection(
+    current: T,
+    next: T,
+    update: (T) -> Unit,
+    resetScroll: SectionScrollReset,
+    shouldReset: (from: T, to: T) -> Boolean = { _, _ -> true },
+    scrollToTop: suspend () -> Unit,
+): Boolean {
+    if (next == current) return false
+    update(next)
+    if (shouldReset(current, next)) {
+        resetScroll.reset(scrollToTop)
+    } else {
+        resetScroll.cancel()
+    }
+    return true
+}
 
 // Children get first claim on horizontal drags (task actions, charts and pagers).
 @Composable

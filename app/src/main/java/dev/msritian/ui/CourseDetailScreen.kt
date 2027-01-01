@@ -137,9 +137,11 @@ internal fun CourseDetailScreen(
                     }
                 }
                 course.attendanceIssue?.let { reason ->
-                    val explanation = if (course.conducted == null) "History unavailable." else "Showing previous history."
-                    Text("Portal percentage updated. $explanation Predictions paused. ($reason)",
-                        style = MsritianTheme.typography.caption, color = colors.muted)
+                    Text(
+                        attendanceIssueMessage(reason, hasHistory = course.conducted != null),
+                        style = MsritianTheme.typography.caption,
+                        color = colors.muted,
+                    )
                 }
                 course.sourceDate?.let { date ->
                     Text(
@@ -194,6 +196,7 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
     val belowTarget = course.isBelowTarget()
     val eligibility = partition.throughTodayEligibility
 
+    val benchmarkLabel = attendanceBenchmarkLabel(band, belowTarget, course.threshold)
     val statusLabel = when {
         percent == null -> "Target ${number(course.threshold)}%"
         belowTarget -> "Below ${number(course.threshold)}% target"
@@ -239,14 +242,22 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
                 Text(
                     text = percent?.let { "${number(it)}%" } ?: "Unavailable",
                     style = MsritianTheme.typography.numericHero,
-                    color = if (band == AttendanceBenchmarkBand.BELOW_75 || belowTarget) colors.error else colors.text,
+                    color = attendanceStatusTextColor(band, belowTarget, colors),
                     modifier = Modifier.testTag("course_detail_percent"),
                 )
                 Text(
                     text = statusLabel,
                     style = MsritianTheme.typography.subheadline,
-                    color = if (belowTarget) colors.error else colors.text,
+                    color = if (belowTarget) attendanceStatusTextColor(band, belowTarget = true, colors) else colors.text,
                 )
+                benchmarkLabel?.let { label ->
+                    Text(
+                        text = label,
+                        style = MsritianTheme.typography.caption,
+                        color = colors.muted,
+                        modifier = Modifier.testTag("course_detail_benchmark"),
+                    )
+                }
                 Text(
                     text = provenanceLabel,
                     style = MsritianTheme.typography.caption,
@@ -326,6 +337,39 @@ private fun CourseOverviewCard(partition: CourseAttendancePartition) {
     }
 }
 
+internal fun attendanceIssueMessage(reason: String, hasHistory: Boolean): String {
+    val detail = when (reason) {
+        "ATT_COLUMNS" -> "The portal attendance table layout changed."
+        "ATT_INDEX" -> "Some session row numbers from the portal couldn't be read."
+        "ATT_DATE" -> "Some session dates from the portal couldn't be read."
+        "ATT_STATUS" -> "Some present or absent labels from the portal couldn't be read."
+        "ATT_TIME" -> "Some session times from the portal couldn't be read."
+        "ATT_TIME_ORDER" -> "Some session time ranges from the portal were out of order."
+        "ATT_DUPLICATE" -> "Duplicate attendance entries were returned by the portal."
+        "ATT_COUNTS" -> "The portal attendance counts didn't match the session list."
+        "ATT_EMPTY" -> "The portal didn't include individual session rows."
+        "ATT_INCOMPLETE" -> "The portal attendance history was incomplete."
+        else -> "The portal attendance history couldn't be verified."
+    }
+    val history = if (hasHistory) "Showing previous history." else "History unavailable."
+    return "Portal percentage updated. $detail $history Predictions paused."
+}
+
+internal fun attendanceBenchmarkLabel(
+    band: AttendanceBenchmarkBand?,
+    belowTarget: Boolean,
+    threshold: Double,
+): String? = when {
+    band == null -> null
+    band == AttendanceBenchmarkBand.BELOW_75 && abs(threshold - 75.0) >= 0.01 ->
+        "Below 75% benchmark"
+    band == AttendanceBenchmarkBand.BETWEEN_75_85 && belowTarget ->
+        "Meets 75% benchmark"
+    band == AttendanceBenchmarkBand.BETWEEN_75_85 ->
+        "Below 85% benchmark"
+    else -> null
+}
+
 internal fun attendanceCountMismatch(course: Course): String? {
     val reported = course.reportedPercent?.takeIf { it.isFinite() } ?: return null
     if (!course.hasConsistentPositiveCounts()) return null
@@ -359,7 +403,7 @@ private fun CountTile(
         Text(
             text = label,
             style = MsritianTheme.typography.caption,
-            color = colors.muted,
+            color = colors.readableInk(colors.muted, colors.highlight),
         )
     }
 }
@@ -715,7 +759,7 @@ private fun LegendItem(
         Text(
             text = label,
             style = MsritianTheme.typography.caption,
-            color = colors.muted,
+            color = colors.readableInk(colors.muted, colors.highlight),
         )
     }
 }
@@ -737,7 +781,7 @@ private fun LegendAdvanceItem(label: String) {
         Text(
             text = label,
             style = MsritianTheme.typography.caption,
-            color = colors.muted,
+            color = colors.readableInk(colors.muted, colors.highlight),
         )
     }
 }
@@ -943,7 +987,7 @@ private fun CourseSimulationsSection(
                 Surface(
                     shape = MsritianTheme.shapes.small,
                     color = colors.highlight,
-                    contentColor = colors.muted,
+                    contentColor = colors.readableInk(colors.muted, colors.highlight),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("simulation_manual_counts_prompt"),
@@ -1091,17 +1135,20 @@ private fun CourseSimulationsSection(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val highlightMuted = colors.readableInk(colors.muted, colors.highlight)
+                val goalBand = attendanceBenchmarkBand(100.0 * activePresent / activeConducted)
                 Text(
                     text = consecutiveText,
                     style = MsritianTheme.typography.bodySecondary.tabularFigures(),
-                    color = if (targetStats.meetsTarget) colors.text else colors.error,
+                    color = if (targetStats.meetsTarget) colors.text else attendanceStatusTextColor(goalBand, belowTarget = true, colors),
                     modifier = Modifier.testTag("goal_consecutive_summary"),
                 )
                 val nextAbsStr = "${number(targetStats.nextAbsencePercent)}% (${formatSignedPercentDelta(-targetStats.nextAbsenceDrop)})"
+                val nextBand = attendanceBenchmarkBand(targetStats.nextAbsencePercent)
                 Text(
                     text = "Next miss: $nextAbsStr",
                     style = MsritianTheme.typography.caption.tabularFigures(),
-                    color = if (targetStats.nextAbsenceMeetsTarget) colors.muted else colors.error,
+                    color = if (targetStats.nextAbsenceMeetsTarget) highlightMuted else attendanceStatusTextColor(nextBand, belowTarget = true, colors),
                     modifier = Modifier.testTag("goal_next_absence_impact"),
                 )
             }
@@ -1214,6 +1261,7 @@ private fun CourseSimulationsSection(
                 .testTag("whatif_result_box"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            val highlightMuted = colors.readableInk(colors.muted, colors.highlight)
             when {
                 whatIf == null -> {
                     Row(
@@ -1224,18 +1272,20 @@ private fun CourseSimulationsSection(
                         Text(
                             text = "—",
                             style = MsritianTheme.typography.numericHero,
-                            color = colors.muted,
+                            color = highlightMuted,
                             modifier = Modifier.testTag("whatif_projected_percent"),
                         )
                         Text(
                             text = "0 / 0 classes",
                             style = MsritianTheme.typography.caption.tabularFigures(),
-                            color = colors.muted,
+                            color = highlightMuted,
                             modifier = Modifier.testTag("whatif_projected_counts"),
                         )
                     }
                 }
                 else -> {
+                    val projectedBand = attendanceBenchmarkBand(whatIf.projectedPercent)
+                    val projectedColor = if (whatIf.meetsGoal) colors.text else attendanceStatusTextColor(projectedBand, belowTarget = true, colors)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -1244,7 +1294,7 @@ private fun CourseSimulationsSection(
                         Text(
                             text = "${number(whatIf.projectedPercent)}%",
                             style = MsritianTheme.typography.numericHero,
-                            color = if (whatIf.meetsGoal) colors.text else colors.error,
+                            color = projectedColor,
                             modifier = Modifier.testTag("whatif_projected_percent"),
                         )
                         Column(horizontalAlignment = Alignment.End) {
@@ -1254,10 +1304,10 @@ private fun CourseSimulationsSection(
                                 else -> "Simulated"
                             }
                             val statusColor = when {
-                                recovered == 0 && whatIfMiss == 0 -> colors.muted
-                                whatIf.deltaPercent == null -> colors.accent
-                                whatIf.deltaPercent >= 0 -> colors.success
-                                else -> colors.error
+                                recovered == 0 && whatIfMiss == 0 -> highlightMuted
+                                whatIf.deltaPercent == null -> colors.readableInk(colors.accentText, colors.highlight)
+                                whatIf.deltaPercent >= 0 -> colors.readableInk(colors.success, colors.highlight)
+                                else -> colors.errorText
                             }
                             Text(
                                 text = statusText,
@@ -1272,7 +1322,7 @@ private fun CourseSimulationsSection(
                             Text(
                                 text = "${whatIf.projectedPresent} / ${whatIf.projectedConducted} classes$countSuffix",
                                 style = MsritianTheme.typography.caption.tabularFigures(),
-                                color = colors.muted,
+                                color = highlightMuted,
                                 modifier = Modifier.testTag("whatif_projected_counts"),
                             )
                         }
@@ -1288,7 +1338,7 @@ private fun CourseSimulationsSection(
                     Text(
                         text = goalLine,
                         style = MsritianTheme.typography.bodySecondary.tabularFigures(),
-                        color = if (whatIf.meetsGoal) colors.text else colors.error,
+                        color = projectedColor,
                     )
                 }
             }

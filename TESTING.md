@@ -1,5 +1,21 @@
 # Testing MSRITian
 
+## 1.0.47 physical upgrade
+
+Gemini High verified the signed candidate on an Android 14 ARM64 phone. The installed digest matched the candidate. The in-place upgrade preserved login, records and the data directory through three cold starts (median 254 ms). Profile bounds stayed stable. Question Papers and Syllabus searches cleared correctly. Widget previews and core navigation passed. Sampled jank ranged from 1.15% to 4.76%. No crashes or ANRs were observed. Live sync, PDF search on this phone, task edits, launcher pinning and the in-app updater were not tested.
+
+## 1.0.47 (77) signed candidate · 2 January 2027
+
+The offline API 37 debug run passed 46 distinct targeted tests after a lifecycle fixture correction and one isolated Resources retry. Planner motion passed five consecutive runs. The isolated stop test dispatches lifecycle events via LifecycleRegistry. The separate six-test Planner suite passed unassisted. After adding a bounded wait for Undo to disappear, Resources passed both alone and in a three-test group.
+
+The compact candidate passed 407 JVM, 53 JavaScript and 11 Python tests. Debug and release lint had zero errors, 80 and 76 warnings respectively. AGP 9.3.2 reports tested SDK 37.1 against compile SDK 37.2. R8, package validation and pinned signer checks passed. The signed APK is `app/build/verified/1.0.47/MSRITian-v1.0.47.apk`, SHA-256 `2f3b4a3bdf522396ee2a20c8648a56c86853470afa7ebaae51be9754eb453b63`. Separate disposable API 37 guests verified an in-place 1.0.46 upgrade with unchanged first-install time and a fresh install. Neither guest verified migration of a real account.
+
+## Android 12 audit integration · 2 January 2027
+
+Before the follow-up Planner, reader and attendance edits, 407 JVM tests passed. Debug outputs were `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. On a disposable offline API 31 emulator (360 × 760 dp), 19 targeted and 11 additional regression checks passed. The paper empty-state interaction also passed five consecutive runs. Tour tests exercised Next, Skip and Back during the tour and Done outside it.
+
+Separately, three of five Planner motion checks passed. The fast flick and disposal retry failed. Six Phase6PlannerUiTest cases failed during key generation on the guest without a screen lock, leaving their Planner assertions unverified. No signed build, physical phone, live portal or pinned launcher verification in this run.
+
 ## Profile and academic search stability · 2 January 2027
 
 The offline wrapper run with two workers passed 342 JVM tests and built both debug APKs at `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`. No distribution.

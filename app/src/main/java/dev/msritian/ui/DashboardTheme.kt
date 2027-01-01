@@ -50,7 +50,9 @@ data class MsritianColors(
     val search: Color,
     val current: Color,
     val error: Color,
+    val errorText: Color,
     val warning: Color,
+    val warningText: Color,
     val onAccent: Color,
     val onAction: Color,
     val accentContainer: Color,
@@ -106,7 +108,12 @@ internal val GlassWhite = Color.White
 internal val GlassBlack = Color.Black
 
 internal fun MsritianColors.forOverlay(): MsritianColors =
-    if (isDark) copy(surface = selectedTab, control = selectedTab, inOverlay = true)
+    if (isDark) copy(
+        surface = selectedTab,
+        control = selectedTab,
+        textSecondary = readableInk(textSecondary, selectedTab),
+        inOverlay = true,
+    )
     else copy(inOverlay = true)
 
 @Composable
@@ -200,7 +207,9 @@ private fun buildSemanticColors(dark: Boolean, accentPreset: AccentColor): Msrit
             search = Color(0xFF8C6C1F),
             current = Color(0xFFEEA52B),
             error = Color(0xFFFB414A),
+            errorText = Color(0xFFFF8086),
             warning = Color(0xFFFE9A00),
+            warningText = Color(0xFFFE9A00),
             onAccent = palette.onAccent,
             onAction = palette.onAccent,
             accentContainer = palette.accentContainer,
@@ -239,7 +248,9 @@ private fun buildSemanticColors(dark: Boolean, accentPreset: AccentColor): Msrit
             search = Color(0xFFFFDE8B),
             current = Color(0xFFEEA52B),
             error = Color(0xFFFB2C36),
+            errorText = Color(0xFFA6131C),
             warning = Color(0xFFFE9A00),
+            warningText = Color(0xFF8A5000),
             onAccent = palette.onAccent,
             onAction = palette.onAccent,
             accentContainer = palette.accentContainer,

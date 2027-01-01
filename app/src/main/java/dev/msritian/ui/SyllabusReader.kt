@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.ui.graphics.graphicsLayer
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.res.AssetManager
 import android.graphics.Point
 import android.os.Build
 import android.text.format.Formatter
@@ -64,7 +65,7 @@ import kotlin.math.roundToInt
 private const val MaxPageDisplayHeightPx = 16_000f
 
 private data class SelectionRequest(val page: Int, val from: Point, val to: Point)
-private data class Document(val count: Int, val index: CourseIndex?)
+private data class Document(val count: Int, val index: CourseIndex?, val assets: AssetManager)
 private data class ReaderSource(
     val file: File,
     val key: String,
@@ -99,16 +100,17 @@ private fun PdfReader(source: ReaderSource, start: Int?, close: () -> Unit, resu
 @Composable
 private fun PdfReaderContent(source: ReaderSource, start: Int?, close: () -> Unit, resumePage: Boolean) = key(source.file, source.key) {
     val context = LocalContext.current
+    val assets = context.assets
     val prefs = remember(context) { context.getSharedPreferences("syllabus", 0) }
     var dimmed by remember { mutableStateOf(prefs.getBoolean("dim_pages", false)) }
-    val document by produceState<Document?>(null) {
+    val document by produceState<Document?>(null, source.file, source.key, source.syllabus, assets) {
         value = withContext(Dispatchers.IO) {
             pdfResult {
                 val index = source.syllabus?.let { item ->
-                    context.assets.courseIndexes()[item.indexId]?.takeIf { it.verifies(source.file) }
+                    assets.courseIndexes()[item.indexId]?.takeIf { it.verifies(source.file) }
                 }
-                Document(source.file.readPdf { it.pageCount }, index)
-            } ?: Document(0, null)
+                Document(source.file.readPdf { it.pageCount }, index, assets)
+            } ?: Document(0, null, assets)
         }
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -160,7 +162,9 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
     dimmed: Boolean, toggleDim: () -> Unit, save: (Int) -> Unit,
 ) {
     val list = rememberLazyListState(initial)
-    val current by remember(list) { derivedStateOf { visiblePdfPageIndex(list.layoutInfo, list.firstVisibleItemIndex) + 1 } }
+    val current by remember(list, doc.count) {
+        derivedStateOf { (visiblePdfPageIndex(list.layoutInfo, list.firstVisibleItemIndex) + 1).coerceIn(1, doc.count) }
+    }
     val lastPage by rememberUpdatedState(current)
     val horizontal = rememberScrollState()
     val context = LocalContext.current
@@ -201,16 +205,15 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
     var searchUnavailable by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var showControls by rememberSaveable { mutableStateOf(true) }
-    var highlight by remember { mutableStateOf("") }
+    var matchedQuery by remember { mutableStateOf("") }
+    var matchedPages by remember { mutableStateOf<Set<Int>>(emptySet()) }
     val index = doc.index
-    LaunchedEffect(query, search) {
-        if (search && query.isNotBlank()) delay(320)
-        highlight = if (search) query.trim() else ""
-    }
+    val searchMode = remember(index) { pdfSearchMode(hasIndex = index != null, nativeSearchSupported = supportsNativePdfSearch()) }
     fun endSearch() {
         search = false
         query = ""
-        highlight = ""
+        matchedQuery = ""
+        matchedPages = emptySet()
         focus.clearFocus()
     }
     fun toggleControls() {
@@ -245,7 +248,7 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
         navigationEpoch++
         pendingPan = 0
         clearSelection()
-        list.requestScrollToItem(current - 1)
+        list.requestScrollToItem((current - 1).coerceIn(0, doc.count - 1))
     }
     DisposableEffect(list) { onDispose { save(lastPage - 1) } }
     BackHandler(enabled = search || selectionRequest != null || !showControls) {
@@ -416,7 +419,11 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                             items(doc.count) { page ->
                                 Box(if (page == doc.count - 1) Modifier.heightIn(min = lastPageHeight) else Modifier) {
                                     val chosen = (selection as? PdfSelectionResult.Text).takeIf { selectionRequest?.page == page }
-                                    PdfPage(source.file, page, pixels, highlight, minAspectRatio, chosen, dimmed, follow = { link ->
+                                    val pageHighlight = if (search && query.isNotBlank() &&
+                                        matchedQuery == query.trim() && (page + 1) in matchedPages
+                                    ) matchedQuery else ""
+                                    PdfPage(source.file, page, pixels, pageHighlight, minAspectRatio, chosen, dimmed,
+                                        searchMode = searchMode, follow = { link ->
                                         when (link) {
                                             is PdfLink.Page -> go(link.number)
                                             is PdfLink.Web -> runCatching { uriHandler.openUri(link.uri.toString()) }
@@ -439,7 +446,16 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                 ) {
                     Box(Modifier.onSizeChanged { chromeHeight = it.height }) {
-                        if (search) ReaderSearch(backdrop, source.file, index, query, { query = it }, current, ::endSearch, ::go)
+                        if (search) ReaderSearch(
+                            backdrop, source.file, index, doc.count, doc.assets, searchMode, query, { query = it },
+                            current,
+                            onMatches = { term, pages ->
+                                matchedQuery = term
+                                matchedPages = pages
+                            },
+                            dismiss = ::endSearch,
+                            go = ::go,
+                        )
                         else ReaderToolbar(
                             backdrop, source.title, dimmed, menu, { menu = it }, close,
                             navigation = { endSearch(); navigating = true },
@@ -489,7 +505,7 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                             exports = exports,
                             search = {
                                 if (search) endSearch()
-                                else if (index != null || Build.VERSION.SDK_INT >= 35 || canSearchPdfOnExtension()) { clearSelection(); search = true }
+                                else if (searchMode != PdfSearchMode.Unavailable) { clearSelection(); search = true }
                                 else searchUnavailable = true
                             },
                         )
@@ -508,65 +524,77 @@ private fun ReaderSearch(
     backdrop: GraphicsLayer,
     file: File,
     index: CourseIndex?,
+    pageCount: Int,
+    assets: AssetManager,
+    mode: PdfSearchMode,
     query: String,
     update: (String) -> Unit,
     current: Int,
+    onMatches: (String, Set<Int>) -> Unit,
     dismiss: () -> Unit,
     go: (Int) -> Unit,
 ) {
-    val assets = LocalContext.current.assets
+    val latestOnMatches by rememberUpdatedState(onMatches)
     var hits by remember { mutableStateOf<List<Int>?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(query) {
+    LaunchedEffect(query, file, index, pageCount, assets, mode) {
         hits = null
         failed = false
+        latestOnMatches("", emptySet())
         if (query.isBlank()) return@LaunchedEffect
         delay(300)
+        val term = query.trim()
         val pages = withContext(Dispatchers.IO) {
             val job = coroutineContext.job
             pdfResult {
-                if (index != null) assets.open("syllabus/${index.id}.idx").bufferedReader().useLines { searchPages(it, query) }
-                else if (Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()) {
-                    file.pdfExtensionPages(query.trim()) { job.ensureActive() }
-                } else if (Build.VERSION.SDK_INT >= 35) file.readPdf { pdf ->
-                    val term = query.trim()
-                    var searched = 0
-                    val matches = buildList {
-                        for (page in 0 until pdf.pageCount) {
-                            job.ensureActive()
-                            val match = pdfResult { pdf.openPage(page).use { it.searchText(term).isNotEmpty() } } ?: continue
-                            searched++
-                            if (match) add(page + 1)
-                        }
+                when (mode) {
+                    PdfSearchMode.IndexedWithHighlights, PdfSearchMode.IndexedPagesOnly -> {
+                        val target = index ?: return@pdfResult null
+                        val raw = assets.open("syllabus/${target.id}.idx").bufferedReader()
+                            .useLines { searchPages(it, term) }
+                        resolveIndexedSearchPages(raw, pageCount)
                     }
-                    check(searched > 0)
-                    matches
-                } else emptyList()
+                    PdfSearchMode.NativePhrase -> {
+                        val raw = if (Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()) {
+                            file.pdfExtensionPages(term) { job.ensureActive() }
+                        } else if (Build.VERSION.SDK_INT >= 35) {
+                            file.readPdf { pdf ->
+                                var searched = 0
+                                val matches = buildList {
+                                    for (page in 0 until pdf.pageCount) {
+                                        job.ensureActive()
+                                        val match = pdfResult { pdf.openPage(page).use { it.searchText(term).isNotEmpty() } } ?: continue
+                                        searched++
+                                        if (match) add(page + 1)
+                                    }
+                                }
+                                check(searched > 0)
+                                matches
+                            }
+                        } else emptyList()
+                        sanitizePdfMatchPages(raw, pageCount)
+                    }
+                    PdfSearchMode.Unavailable -> emptyList()
+                }
             }
         }
         hits = pages
         failed = pages == null
-        pages?.firstOrNull()?.let(go)
+        latestOnMatches(if (pages != null) term else "", pages?.toSet().orEmpty())
+        pages?.firstOrNull()?.let { if (it in 1..pageCount) go(it) }
     }
     val results = hits
-    val count = when {
-        query.isBlank() -> ""
-        failed -> "!"
-        results == null -> "…"
-        results.isEmpty() -> "0"
-        else -> "${(results.indexOf(current) + 1).coerceAtLeast(1)}/${results.size}"
-    }
-    ReaderSearchCapsule(backdrop, query, update, count,
-        matchDescription = when {
-            failed -> "Couldn’t search this PDF"
-            results == null -> "Searching…"
-            results.isEmpty() -> "No matching pages"
-            current in results -> "${results.indexOf(current) + 1} of ${results.size} matching pages"
-            else -> "${results.size} matching pages"
-        }, hasMatches = !results.isNullOrEmpty(),
+    ReaderSearchCapsule(
+        backdrop,
+        query,
+        update,
+        matchCount = formatPdfMatchCount(query, results, failed, current),
+        matchDescription = formatPdfMatchDescription(query, results, failed, current, mode),
+        hasMatches = !results.isNullOrEmpty(),
         previous = { results?.let { pages -> (pages.lastOrNull { it < current } ?: pages.lastOrNull())?.let(go) } },
         next = { results?.let { pages -> (pages.firstOrNull { it > current } ?: pages.firstOrNull())?.let(go) } },
         dismiss = dismiss,
+        searchNotice = pdfSearchNotice(mode),
     )
 }
 

@@ -9,8 +9,11 @@ import android.graphics.Point
 import android.graphics.pdf.PdfRenderer
 import android.os.Build
 import android.os.ext.SdkExtensions
+import dev.msritian.resources.PdfSearchMode
+import dev.msritian.resources.findPdfHighlightBounds
 import dev.msritian.resources.pdfExtensionMatches
 import dev.msritian.resources.canSearchPdfOnExtension
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.toArgb
 import android.graphics.RectF
 import androidx.compose.foundation.Image
@@ -50,7 +53,7 @@ internal val renderLock = Mutex()
 internal const val MaxBitmapWidth = 2048
 private const val MaxBitmapHeight = 3072
 private const val MaxBitmapPixels = 4.0 * 1024 * 1024
-private data class RenderedPage(val bitmap: Bitmap, val width: Int, val height: Int)
+private data class RenderedPage(val bitmap: Bitmap, val width: Int, val height: Int, val highlighted: Boolean)
 
 @Composable
 internal fun PdfPage(
@@ -61,31 +64,40 @@ internal fun PdfPage(
     minAspectRatio: Float,
     selection: PdfSelectionResult.Text?,
     dimmed: Boolean,
+    searchMode: PdfSearchMode = PdfSearchMode.NativePhrase,
     follow: (PdfLink) -> Unit,
     select: (Point, Point) -> Unit,
 ) {
-    var rendered by remember(index) { mutableStateOf<RenderedPage?>(null) }
-    var failed by remember(index) { mutableStateOf(false) }
+    var rendered by remember(file, index) { mutableStateOf<RenderedPage?>(null) }
+    var failed by remember(file, index) { mutableStateOf(false) }
     val selectText by rememberUpdatedState(select)
     val followLink by rememberUpdatedState(follow)
     val highlightColor = MsritianTheme.colors.accent.copy(alpha = .32f).toArgb()
-    LaunchedEffect(index, pixels, highlight, highlightColor) {
+    LaunchedEffect(file, index, pixels, highlight, searchMode, highlightColor) {
         failed = false
-        if (rendered != null) delay(120)
+        // Debounce zoom renders, but clear stale highlights immediately.
+        val clearing = rendered?.highlighted == true && highlight.isEmpty()
+        if (rendered != null && !clearing) delay(120)
+        val canHighlight = searchMode == PdfSearchMode.NativePhrase ||
+            searchMode == PdfSearchMode.IndexedWithHighlights
         val page = withContext(Dispatchers.IO) {
             renderLock.withLock {
                 // Searched before rendering, so only one renderer has the file open at a time.
-                val words = highlight.split(Regex("\\s+")).filter { it.isNotBlank() }.distinct().take(8)
-                val matches = if (words.isNotEmpty() && Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()) {
-                    pdfResult { file.pdfExtensionMatches(index, words) }.orEmpty()
+                val matches = if (canHighlight && highlight.isNotBlank() &&
+                    Build.VERSION.SDK_INT < 35 && canSearchPdfOnExtension()
+                ) {
+                    pdfResult { file.pdfExtensionMatches(index, highlight, searchMode) }.orEmpty()
                 } else emptyList()
                 pdfResult {
                     file.readPdf { pdf ->
+                        if (index !in 0 until pdf.pageCount) return@readPdf null
                         pdf.openPage(index).use {
-                            val found = if (Build.VERSION.SDK_INT >= 35) words.flatMap { word ->
-                                pdfResult { it.searchText(word) }.orEmpty().flatMap { match -> match.bounds }
+                            val found = if (canHighlight && highlight.isNotBlank() && Build.VERSION.SDK_INT >= 35) {
+                                findPdfHighlightBounds(highlight, searchMode) { term ->
+                                    pdfResult { it.searchText(term) }.orEmpty().flatMap { match -> match.bounds }
+                                }
                             } else matches
-                            RenderedPage(it.renderBitmap(pixels, found, highlightColor), it.width, it.height)
+                            RenderedPage(it.renderBitmap(pixels, found, highlightColor), it.width, it.height, found.isNotEmpty())
                         }
                     }
                 }
@@ -99,8 +111,10 @@ internal fun PdfPage(
             renderLock.withLock {
                 pdfResult {
                     when {
-                        Build.VERSION.SDK_INT >= 35 ->
-                            file.readPdf { pdf -> pdf.openPage(index).use { it.pdfLinks() } }
+                        Build.VERSION.SDK_INT >= 35 -> file.readPdf { pdf ->
+                            if (index !in 0 until pdf.pageCount) return@readPdf emptyList()
+                            pdf.openPage(index).use { it.pdfLinks() }
+                        }
                         SdkExtensions.getExtensionVersion(Build.VERSION_CODES.S) >= 13 -> file.pdfExtensionLinks(index)
                         else -> emptyList()
                     }
@@ -169,12 +183,12 @@ internal fun PdfPage(
                     val scale = minOf(size.width / page.width, size.height / page.height)
                     val x = (size.width - page.width * scale) / 2
                     val y = (size.height - page.height * scale) / 2
-                    if (dimmed) drawRect(GlassBlack.copy(alpha = .32f), Offset(x, y),
-                        Size(page.width * scale, page.height * scale))
                     selection?.bounds?.forEach { rect ->
                         drawRect(tint, Offset(x + rect.left * scale, y + rect.top * scale),
-                            Size(rect.width() * scale, rect.height() * scale))
+                            Size(rect.width() * scale, rect.height() * scale), blendMode = BlendMode.Multiply)
                     }
+                    if (dimmed) drawRect(GlassBlack.copy(alpha = .32f), Offset(x, y),
+                        Size(page.width * scale, page.height * scale))
                 },
         )
     } else {
@@ -191,7 +205,12 @@ private fun pdfPoint(position: Offset, width: Int, height: Int, page: RenderedPa
 }
 
 internal suspend fun renderPdfThumbnail(file: File, index: Int): Bitmap? = renderLock.withLock {
-    pdfResult { file.readPdf { pdf -> pdf.openPage(index).use { it.renderBitmap(216) } } }
+    pdfResult {
+        file.readPdf { pdf ->
+            if (index !in 0 until pdf.pageCount) return@readPdf null
+            pdf.openPage(index).use { it.renderBitmap(216) }
+        }
+    }
 }
 
 private fun PdfRenderer.Page.renderBitmap(
@@ -212,7 +231,10 @@ private fun PdfRenderer.Page.renderBitmap(
         if (matches.isNotEmpty()) {
             val canvas = Canvas(this)
             canvas.concat(transform)
-            val paint = Paint().apply { color = matchColor }
+            val paint = Paint().apply {
+                color = matchColor
+                blendMode = android.graphics.BlendMode.MULTIPLY
+            }
             matches.forEach { canvas.drawRect(it, paint) }
         }
     }

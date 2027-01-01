@@ -1,0 +1,9 @@
+<resources>
+    <string name="account_save_error_no_screen_lock">Could not save details securely because this device has no screen lock. Set a PIN, pattern, or password in Android Settings, then try again.</string>
+    <string name="account_save_error_locked">Could not save details securely on this device. Make sure your screen is unlocked and try again.</string>
+    <string name="account_save_error_generic">Could not save details securely on this device. Try again.</string>
+
+    <string name="backup_no_file_picker_export">No file picker app is available to choose a backup destination. Enable or install a Files app in Android Settings and try again.</string>
+    <string name="backup_no_file_picker_restore">No file picker app is available to open a backup file. Enable or install a Files app in Android Settings and try again.</string>
+    <string name="pdf_no_file_picker_export">No file picker app is available to save the PDF report. Enable or install a Files app in Android Settings and try again.</string>
+</resources>

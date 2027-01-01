@@ -10,13 +10,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,7 +31,22 @@ import java.util.Locale
 internal fun resourceListPadding(dockClearance: Dp) =
     PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp + dockClearance)
 private val syllabusCoverHeight = 124.dp
+private val syllabusArtWidth = 100.dp
+private val syllabusArtHeight = 65.dp
+private val syllabusCompactArtWidth = 76.dp
+private val syllabusCompactArtHeight = 50.dp
 internal val resourceListSpacing = Arrangement.spacedBy(12.dp)
+
+internal fun syllabusCoverCompact(cardWidth: Dp, fontScale: Float): Boolean =
+    fontScale >= 1.4f || cardWidth < 300.dp
+
+internal fun syllabusNoMatchesSpace(
+    viewportHeight: Dp,
+    clearance: Dp,
+    dockClearance: Dp,
+    bottomPadding: Dp,
+    coverHeight: Dp,
+): Dp = (viewportHeight - clearance - dockClearance - bottomPadding - coverHeight).coerceAtLeast(0.dp)
 
 @Composable
 internal fun ColumnScope.SyllabusDestination(
@@ -81,27 +97,47 @@ internal fun ColumnScope.SyllabusDestination(
     val list = scroll ?: androidx.compose.foundation.lazy.rememberLazyListState()
     val noMatches = !coverOnly && courses.isNotEmpty() && groups.isEmpty()
     LaunchedEffect(noMatches, query) { if (noMatches) list.scrollToItem(0) }
+    val density = LocalDensity.current
+    var coverHeight by remember(item?.key, density) { mutableStateOf(syllabusCoverHeight) }
+    var actionHeight by remember(density, context.branch?.code) { mutableStateOf(53.dp) }
     val website: @Composable () -> Unit = {
         context.branch?.let { branch ->
-            TextButton(colors = accentButtonColors(), onClick = {
-                runCatching { browser.openUri(branch.website) }.onFailure { notice = "Couldn’t open the browser." }
-            }) { Text("Department website ↗") }
+            TextButton(
+                modifier = Modifier.onSizeChanged { size ->
+                    val measured = with(density) { size.height.toDp() }
+                    if (measured > 0.dp && measured != actionHeight) actionHeight = measured
+                },
+                colors = accentButtonColors(),
+                onClick = {
+                    runCatching { browser.openUri(branch.website) }.onFailure { notice = "Couldn’t open the browser." }
+                },
+            ) { Text("Department website ↗") }
         }
     }
     BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-        val available = (maxHeight - clearance - dockClearance - 24.dp - syllabusCoverHeight).coerceAtLeast(0.dp)
+        val available = syllabusNoMatchesSpace(maxHeight, clearance, dockClearance, 24.dp, coverHeight)
         LazyColumn(Modifier.fillMaxSize(), state = list,
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = clearance, bottom = 24.dp + dockClearance)) {
             if (source != null) {
                 item {
-                    SyllabusCoverCard(item, opener.downloading(source), { opener.open(source) }, { options = true }, emptyMotion)
+                    SyllabusCoverCard(
+                        item = item,
+                        downloading = opener.downloading(source),
+                        open = { opener.open(source) },
+                        options = { options = true },
+                        emptyMotion = emptyMotion,
+                        onMeasuredHeight = { px ->
+                            val measured = with(density) { px.toDp() }
+                            if (measured > 0.dp && measured != coverHeight) coverHeight = measured
+                        },
+                    )
                 }
                 if (coverOnly) return@LazyColumn
                 item { opener.Feedback() }
                 if (courses.isNotEmpty()) {
                     if (noMatches) item(key = "syllabus_empty") {
                         SearchNoMatches("No matching courses", "Try a different course name or code.",
-                            "syllabus", emptyMotion, available, 53.dp, website)
+                            "syllabus", emptyMotion, available, actionHeight, website)
                     }
                     CourseGroup.entries.forEach { group ->
                         val entries = groups[group] ?: return@forEach
@@ -174,31 +210,54 @@ private fun SyllabusCoverCard(
     open: () -> Unit,
     options: () -> Unit,
     emptyMotion: PlannerEmptyMotion,
+    onMeasuredHeight: (Int) -> Unit = {},
 ) {
     val colors = MsritianTheme.colors
     val drawIn = rememberVectorDrawIn("syllabus_cover_art", emptyMotion, animateCopy = false)
-    ResourceCard {
-        Box(Modifier.fillMaxWidth().height(syllabusCoverHeight).clipToBounds()
+    ResourceCard(Modifier.onSizeChanged { onMeasuredHeight(it.height) }) {
+        BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = syllabusCoverHeight).clipToBounds()
             .combinedClickable(role = Role.Button, enabled = !downloading, onClick = open,
                 onLongClick = options, onLongClickLabel = "Syllabus options")) {
-            Column(
-                Modifier.align(Alignment.CenterStart).fillMaxWidth().padding(start = 16.dp, end = 116.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text("Scheme & syllabus", color = colors.textPrimary, fontSize = 21.sp,
-                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(item.semesterLabel, color = colors.textSecondary, style = MsritianTheme.typography.caption,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(item.label, color = colors.textSecondary, style = MsritianTheme.typography.caption,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val compact = syllabusCoverCompact(maxWidth, LocalDensity.current.fontScale)
+            if (compact) {
+                Column(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text("Scheme & syllabus", color = colors.textPrimary, fontSize = 21.sp,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(item.semesterLabel, color = colors.textSecondary, style = MsritianTheme.typography.caption)
+                        Text(item.label, color = colors.textSecondary, style = MsritianTheme.typography.caption)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    VectorStrokeArt(
+                        resource = R.drawable.syllabus_pages_line,
+                        width = syllabusCompactArtWidth,
+                        height = syllabusCompactArtHeight,
+                        progress = { drawIn.ink },
+                        modifier = Modifier.align(Alignment.End).padding(end = 12.dp).testTag("syllabus_cover_art"),
+                    )
+                }
+            } else {
+                Column(
+                    Modifier.align(Alignment.CenterStart).fillMaxWidth()
+                        .padding(start = 16.dp, end = 116.dp, top = 16.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text("Scheme & syllabus", color = colors.textPrimary, fontSize = 21.sp,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(item.semesterLabel, color = colors.textSecondary, style = MsritianTheme.typography.caption)
+                    Text(item.label, color = colors.textSecondary, style = MsritianTheme.typography.caption)
+                }
+                VectorStrokeArt(
+                    resource = R.drawable.syllabus_pages_line,
+                    width = syllabusArtWidth,
+                    height = syllabusArtHeight,
+                    progress = { drawIn.ink },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).testTag("syllabus_cover_art"),
+                )
             }
-            VectorStrokeArt(
-                resource = R.drawable.syllabus_pages_line,
-                width = 100.dp,
-                height = 65.dp,
-                progress = { drawIn.ink },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).testTag("syllabus_cover_art"),
-            )
             if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.BottomCenter))
         }
     }

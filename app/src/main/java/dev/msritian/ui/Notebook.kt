@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -73,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import dev.msritian.R
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -97,9 +99,52 @@ internal val SNAP_POSITION_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.8
 internal val LIFT_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.80f, stiffness = 500f)
 internal val SETTLE_SPRING: SpringSpec<Float> = spring(dampingRatio = 0.82f, stiffness = 460f)
 
+internal fun dockSlotWeights(
+    availableWidthPx: Float,
+    labelWidthsPx: List<Float>,
+    labelPaddingPx: Float,
+    minSlotPx: Float,
+): List<Float> {
+    val count = labelWidthsPx.size
+    if (count == 0) return emptyList()
+    if (availableWidthPx <= 0f) return List(count) { 1f }
+    val equalSlot = availableWidthPx / count
+    val required = labelWidthsPx.map { (it + labelPaddingPx).coerceAtLeast(minSlotPx) }
+    if (required.all { it <= equalSlot }) return List(count) { 1f }
+    val totalRequired = required.sum()
+    if (totalRequired <= availableWidthPx) {
+        val spare = (availableWidthPx - totalRequired) / count
+        return required.map { it + spare }
+    }
+    val floor = minOf(minSlotPx, equalSlot)
+    val surplusBudget = (availableWidthPx - floor * count).coerceAtLeast(0f)
+    val demands = required.map { (it - floor).coerceAtLeast(0f) }
+    val totalDemand = demands.sum()
+    if (totalDemand <= 0f) return List(count) { 1f }
+    return demands.map { floor + surplusBudget * (it / totalDemand) }
+}
+
+internal fun interpolateSlotWidth(centers: FloatArray, widths: FloatArray, centerX: Float): Float {
+    if (centers.isEmpty() || widths.size != centers.size) return 0f
+    var leftIdx = -1
+    var rightIdx = -1
+    for (i in centers.indices) {
+        val c = centers[i]
+        if (c <= centerX && (leftIdx < 0 || c > centers[leftIdx])) leftIdx = i
+        if (c >= centerX && (rightIdx < 0 || c < centers[rightIdx])) rightIdx = i
+    }
+    if (leftIdx < 0) return widths[rightIdx]
+    if (rightIdx < 0 || leftIdx == rightIdx) return widths[leftIdx]
+    val span = centers[rightIdx] - centers[leftIdx]
+    if (span <= 0.5f) return widths[leftIdx]
+    val t = ((centerX - centers[leftIdx]) / span).coerceIn(0f, 1f)
+    return widths[leftIdx] + (widths[rightIdx] - widths[leftIdx]) * t
+}
+
 private class TabSlotLayout {
     val centers = FloatArray(Tab.entries.size)
     val widths = FloatArray(Tab.entries.size)
+    private val heights = FloatArray(Tab.entries.size)
     private val placed = BooleanArray(Tab.entries.size)
     var height: Float = 0f
         private set
@@ -110,17 +155,21 @@ private class TabSlotLayout {
         val changed = !placed[index] ||
             abs(centers[index] - center) > 0.5f ||
             abs(widths[index] - width) > 0.5f ||
-            abs(this.height - height) > 0.5f
+            abs(heights[index] - height) > 0.5f
         if (!changed) return false
         centers[index] = center
         widths[index] = width
-        this.height = height
+        heights[index] = height
+        this.height = heights.maxOrNull() ?: 0f
         placed[index] = true
         measured = placed.all { it }
         return measured
     }
 
     fun averageWidth(): Float = if (measured) widths.average().toFloat() else 0f
+
+    fun widthAtPosition(centerX: Float): Float =
+        if (!measured) 0f else interpolateSlotWidth(centers, widths, centerX)
 
     fun widthAtCenter(centerX: Float): Float {
         if (!measured) return 0f
@@ -385,8 +434,31 @@ internal fun TabBar(
             Box(Modifier.fillMaxWidth().padding(5.dp)) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val estimatedInnerWidthPx = with(density) { maxWidth.toPx() }
-                    val estimatedIndex = if (isRtl) Tab.entries.lastIndex - tab.ordinal else tab.ordinal
-                    val estimatedCenterX = (estimatedIndex + 0.5f) * (estimatedInnerWidthPx / Tab.entries.size.toFloat())
+                    val textMeasurer = rememberTextMeasurer()
+                    val labelMeasureStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp)
+                    val labelPaddingPx = with(density) { 4.dp.toPx() }
+                    val minSlotPx = with(density) { 48.dp.toPx() }
+                    val labelWidthsPx = remember(textMeasurer, labelMeasureStyle, density.fontScale, density.density) {
+                        Tab.entries.map { item ->
+                            textMeasurer.measure(item.label, style = labelMeasureStyle, maxLines = 1, softWrap = false)
+                                .size.width.toFloat()
+                        }
+                    }
+                    val slotWeights = remember(estimatedInnerWidthPx, labelWidthsPx, labelPaddingPx, minSlotPx) {
+                        dockSlotWeights(estimatedInnerWidthPx, labelWidthsPx, labelPaddingPx, minSlotPx)
+                    }
+                    val totalWeight = slotWeights.sum().coerceAtLeast(1f)
+                    val orderedIndices = if (isRtl) Tab.entries.indices.reversed() else Tab.entries.indices
+                    var prefixWeight = 0f
+                    for (i in orderedIndices) {
+                        val w = slotWeights[i]
+                        if (i == tab.ordinal) {
+                            prefixWeight += w * 0.5f
+                            break
+                        }
+                        prefixWeight += w
+                    }
+                    val estimatedCenterX = (prefixWeight / totalWeight) * estimatedInnerWidthPx
 
                     val slotLayout = remember { TabSlotLayout() }
                     var layoutVersion by remember { mutableIntStateOf(0) }
@@ -790,7 +862,11 @@ internal fun TabBar(
                         }
                         val expansion = with(density) { 10.dp.toPx() }
                         fun lensWidth(): Float {
-                            val base = estimatedInnerWidthPx / Tab.entries.size
+                            val base = if (slotLayout.measured) {
+                                slotLayout.widthAtPosition(lensCenter()).coerceAtLeast(1f)
+                            } else {
+                                estimatedInnerWidthPx / Tab.entries.size
+                            }
                             return base * stretchDisplay.floatValue + 2f * expansion * lift()
                         }
 
@@ -800,7 +876,7 @@ internal fun TabBar(
                         Box(
                             Modifier.matchParentSize()
                                 .layout { measurable, constraints ->
-                                    val width = (constraints.maxWidth / Tab.entries.size).coerceAtLeast(1)
+                                    val width = (if (slotLayout.measured) slotLayout.averageWidth().roundToInt() else constraints.maxWidth / Tab.entries.size).coerceAtLeast(1)
                                     val child = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
                                     layout(constraints.maxWidth, constraints.maxHeight) { child.place(0, 0) }
                                 }
@@ -840,7 +916,10 @@ internal fun TabBar(
                                 },
                         )
 
-                        Row(Modifier.fillMaxWidth().selectableGroup().tabLens(::lensCenter, ::lensWidth, ::lensHeightScale, ::lift)) {
+                        Row(
+                            Modifier.fillMaxWidth().selectableGroup().tabLens(::lensCenter, ::lensWidth, ::lensHeightScale, ::lift),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Tab.entries.forEachIndexed { index, item ->
                                 val selected = item == tab
                                 val visuallyActive = item == (previewTab ?: tab)
@@ -853,7 +932,7 @@ internal fun TabBar(
                                 val tag = "tab_${item.name.lowercase()}"
                                 Column(
                                     Modifier
-                                        .weight(1f)
+                                        .weight(slotWeights[index])
                                         .onPlaced { coords ->
                                             val left = coords.positionInParent().x
                                             val width = coords.size.width.toFloat()
@@ -890,10 +969,10 @@ internal fun TabBar(
                                     Spacer(Modifier.height(2.dp))
                                     BasicText(
                                         text = item.label,
-                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 2.dp),
                                         style = MaterialTheme.typography.labelSmall.copy(color = tint, textAlign = TextAlign.Center),
                                         autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
-                                        maxLines = 1,
+                                        maxLines = 2,
                                     )
                                 }
                             }

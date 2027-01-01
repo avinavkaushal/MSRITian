@@ -502,7 +502,11 @@ internal fun PaperList(
                             val actionsHeight = 5.dp + if (filteredByChip) 96.dp else 48.dp
                             SearchNoMatches("No matching papers", "Try a different search or change the filters.",
                                 "papers", emptyMotion, available, actionsHeight) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                @OptIn(ExperimentalLayoutApi::class)
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                                ) {
                                     TextButton(colors = accentButtonColors(), onClick = onArchiveWebsite) {
                                         Text("Library website ↗")
                                     }

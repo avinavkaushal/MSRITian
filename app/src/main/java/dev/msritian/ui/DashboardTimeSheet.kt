@@ -1,5 +1,6 @@
 package dev.msritian.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -77,6 +78,21 @@ internal enum class ClockWheel(val label: Int, val range: IntRange) {
 
 private fun LazyListState.center(rowPx: Int) =
     firstVisibleItemIndex + if (firstVisibleItemScrollOffset * 2 >= rowPx) 1 else 0
+
+/** Coalesce multi-row jumps and throttle rapid wheel crossings, matching SliderTicks spacing. */
+internal class WheelTicks(initialIndex: Int, private val minIntervalMs: Long = 35L) {
+    private var lastIndex: Int = initialIndex
+    private var lastTickMs: Long? = null
+
+    fun onIndex(index: Int, nowMs: Long, alwaysTick: Boolean = false): Boolean {
+        val previous = lastIndex
+        lastIndex = index
+        if (previous == index) return false
+        if (!alwaysTick && lastTickMs?.let { nowMs - it < minIntervalMs } == true) return false
+        lastTickMs = nowMs
+        return true
+    }
+}
 
 @Composable
 internal fun DashboardTimeSheet(
@@ -178,11 +194,10 @@ private fun TimeWheel(
         return true
     }
     if (input == null) LaunchedEffect(state, rowPx) {
-        var old = center
+        val ticks = WheelTicks(center)
         snapshotFlow { center }.collect { next ->
             // This observer is absent while typing and restarts at the typed index.
-            repeat(abs(next - old)) { tick() }
-            old = next
+            if (ticks.onIndex(next, SystemClock.uptimeMillis(), alwaysTick = !wheel.looping)) tick()
         }
     }
     Box(modifier.height(row * (2 * sideRows + 1)), contentAlignment = Alignment.Center) {

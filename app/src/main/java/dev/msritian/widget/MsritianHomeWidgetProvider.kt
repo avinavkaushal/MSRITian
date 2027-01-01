@@ -13,20 +13,24 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Binder
 import android.os.Build
+import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.util.SizeF
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.CompoundButton
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
+import android.widget.TextView
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.core.view.isEmpty
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.room.withTransaction
@@ -55,8 +59,6 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -65,7 +67,9 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 internal object TimetableWidgetIntents {
     const val ACTION_OPEN_HOME = "dev.msritian.widget.OPEN_HOME"
@@ -74,6 +78,8 @@ internal object TimetableWidgetIntents {
     const val ACTION_STEP_DAY = "dev.msritian.widget.STEP_TIMETABLE_DAY"
     const val ACTION_TICK_TIMETABLE = "dev.msritian.widget.TICK_TIMETABLE"
     const val EXTRA_DAY_DELTA = "dev.msritian.extra.DAY_DELTA"
+    const val EXTRA_REFRESH_SCOPE = "dev.msritian.extra.REFRESH_SCOPE"
+    const val REFRESH_SCOPE_TIMETABLE = "timetable"
 }
 
 private const val REQUEST_CODE_OPEN_HOME_BASE = 1200
@@ -115,9 +121,11 @@ internal object TimetableWidgetOffsetStore {
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return 0
         val current = readDayOffset(context, appWidgetId, today)
         val next = clampTimetableDayOffset(current + delta)
-        prefs(context).edit {
-            putInt(offsetKey(appWidgetId), next)
-            putString(anchorKey(appWidgetId), today.toString())
+        if (next != current) {
+            prefs(context).edit {
+                putInt(offsetKey(appWidgetId), next)
+                putString(anchorKey(appWidgetId), today.toString())
+            }
         }
         return next
     }
@@ -135,6 +143,18 @@ internal object TimetableWidgetOffsetStore {
     fun clearAllOffsets(context: Context) {
         prefs(context).edit { clear() }
     }
+
+    fun hasStaleAnchor(context: Context, appWidgetIds: IntArray, today: LocalDate): Boolean {
+        if (appWidgetIds.isEmpty()) return false
+        val store = prefs(context)
+        val todayIso = today.toString()
+        for (id in appWidgetIds) {
+            if (id == AppWidgetManager.INVALID_APPWIDGET_ID) continue
+            val anchor = store.getString(anchorKey(id), null)
+            if (anchor != null && anchor != todayIso) return true
+        }
+        return false
+    }
 }
 
 internal object HomeWidgetManager {
@@ -143,8 +163,13 @@ internal object HomeWidgetManager {
     private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeProfilePrefKey = stringPreferencesKey("active_profile")
     private val cachedDisplays = ConcurrentHashMap<Int, HomeWidgetDisplayModel>()
+    private val todoCompletionBatch = TodoCompletionBatch()
+    private val timetablePreviewCache = WeakHashMap<View, Pair<PreviewCacheKey, HomeWidgetDisplayModel>>()
+    private val todoPreviewCache = WeakHashMap<View, Triple<PreviewCacheKey, TodoWidgetSnapshot, Set<Pair<String, String>>>>()
     @Volatile
     private var cachedTodoState: Pair<LocalDate, TodoWidgetSnapshot>? = null
+    @Volatile
+    private var cachedTimetableDate: LocalDate? = null
 
     private val registeredProviderClasses: List<Class<out AppWidgetProvider>> = listOf(
         MsritianHomeWidgetProvider::class.java,
@@ -181,8 +206,15 @@ internal object HomeWidgetManager {
         withContext(Dispatchers.IO) {
             TimetableWidgetOffsetStore.clearAllOffsets(app)
             cachedDisplays.clear()
+            cachedTimetableDate = null
             cachedTodoState = null
             refreshNow(app)
+        }
+    }
+
+    internal fun clearCachedDisplays(appWidgetIds: IntArray) {
+        for (id in appWidgetIds) {
+            cachedDisplays.remove(id)
         }
     }
 
@@ -191,7 +223,7 @@ internal object HomeWidgetManager {
         withContext(Dispatchers.IO) {
             val today = LocalDate.now(PortalSyncEnvironment.clock())
             TimetableWidgetOffsetStore.stepDayOffset(app, appWidgetId, delta, today)
-            refreshNow(app)
+            refreshNow(app, scope = WidgetRefreshScope.TimetableIds(setOf(appWidgetId)))
         }
     }
 
@@ -309,7 +341,28 @@ internal object HomeWidgetManager {
     // Rebind once per process, keeping identity stable during ordinary refreshes.
     private val legacyAdapterEpoch by lazy { android.os.SystemClock.elapsedRealtimeNanos() }
 
-    private val pendingTodos = ConcurrentHashMap.newKeySet<Pair<String, String>>()
+    internal fun timetableAdapterUri(
+        appWidgetId: Int,
+        display: HomeWidgetDisplayModel,
+    ) = (
+        "msritian://widget-timetable/${if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) 0 else appWidgetId}" +
+            "?date=${display.selectedDateIso.orEmpty()}&scroll=${display.scrollTargetIndex}"
+        ).toUri()
+
+    internal fun todoAdapterUri(
+        appWidgetId: Int,
+        compact: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        epoch: Long = legacyAdapterEpoch,
+    ) = run {
+        val safeId = if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) 0 else appWidgetId
+        val mode = if (compact) "compact" else "standard"
+        val base = "msritian://todo-widget/$safeId/$mode"
+        (if (sdkInt < 31) "$base/$epoch" else base).toUri()
+    }
+
+    private val pendingTodos = ConcurrentHashMap<Pair<String, String>, Long>()
+    private val todoCompletionTokens = AtomicLong(1L)
 
     internal fun cachedTodoItems(context: Context): List<TodoWidgetItem> {
         val cached = cachedTodoState
@@ -334,68 +387,59 @@ internal object HomeWidgetManager {
         return (cached.second as? TodoWidgetSnapshot.Todo)?.items.orEmpty().take(TODO_WIDGET_MAX_ITEMS)
     }
 
+    private fun scheduleTodoReconciliation(context: Context) {
+        val app = context.applicationContext as? Application ?: return
+        refreshScope.launch {
+            runCatching { refreshNow(app, scope = WidgetRefreshScope.TodoOnly) }
+        }
+    }
+
+    private fun scheduleReminderReconciliation(context: Context) {
+        val app = context.applicationContext as? Application ?: return
+        refreshScope.launch {
+            runCatching { PlannerReminderManager.reconcile(app) }
+        }
+    }
+
     // Both controls dispatch the same profile and item identity.
     internal suspend fun completeTodoItem(context: Context, profileId: String, itemId: String): Boolean {
+        val app = context.applicationContext as? Application ?: return false
         val key = profileId to itemId
-        if (!pendingTodos.add(key)) return false
-        try {
-            return coroutineScope {
-                val write = async(Dispatchers.IO) {
-                    try {
-                        commitTodo(context, profileId, itemId)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        false
-                    }
-                }
-                if (Build.VERSION.SDK_INT < 31) {
-                    // The legacy button has no checked state. Always re-read Room after the write,
-                    // including when a stale tap is rejected or a saved item has changed.
-                    val changed = write.await()
-                    refreshNow(context)
-                    if (changed) PlannerReminderManager.reconcile(context)
-                    return@coroutineScope changed
-                }
-                if (android.animation.ValueAnimator.areAnimatorsEnabled()) kotlinx.coroutines.delay(350)
-                val updated = refreshMutex.withLock {
-                    val cached = cachedTodoState ?: return@withLock false
-                    val todo = cached.second as? TodoWidgetSnapshot.Todo ?: return@withLock false
-                    val next = todo.withoutItem(profileId, itemId) ?: return@withLock true
-                    cachedTodoState = cached.first to next
-                    val manager = AppWidgetManager.getInstance(context)
-                    val ids = manager.getAppWidgetIds(ComponentName(context, TodoWidgetProvider::class.java))
-                    for (id in ids) {
-                        if (next.items.isEmpty()) {
-                            manager.updateAppWidget(id, buildTodoRemoteViewsForWidget(context, id, next))
-                        } else {
-                            val count = RemoteViews(context.packageName, R.layout.todo_widget).apply {
-                                setTextViewText(R.id.todo_widget_count, formatTodoCountLabel(next.openCount))
-                            }
-                            manager.partiallyUpdateAppWidget(id, count)
-                        }
-                    }
-                    @Suppress("DEPRECATION")
-                    manager.notifyAppWidgetViewDataChanged(ids, R.id.todo_widget_list)
-                    true
-                }
-                val changed = write.await()
-                if (!changed || !updated) {
-                    pendingTodos.remove(key)
-                    refreshNow(context)
-                }
-                if (changed) PlannerReminderManager.reconcile(context)
-                changed
-            }
-        } finally {
-            pendingTodos.remove(key)
+        val token = todoCompletionTokens.getAndIncrement()
+        val useBatch = Build.VERSION.SDK_INT >= 31
+        val delayMs = if (useBatch && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            TODO_COMPLETION_VISUAL_DELAY_MS
+        } else {
+            0L
         }
+        return runConfirmedTodoCompletion(
+            key = key,
+            pendingTodos = pendingTodos,
+            token = token,
+            batch = todoCompletionBatch,
+            useBatch = useBatch,
+            delayMs = delayMs,
+            nowMs = SystemClock::elapsedRealtime,
+            delay = { ms -> kotlinx.coroutines.delay(ms) },
+            commit = { onCommitted -> commitTodo(app, profileId, itemId, onCommitted) },
+            withRefreshLock = { block -> refreshMutex.withLock { block() } },
+            refreshTodoLocked = {
+                withContext(Dispatchers.IO) {
+                    refreshNowLocked(app, retryIndex = 0, scope = WidgetRefreshScope.TodoOnly)
+                }
+            },
+            refreshTodo = { refreshNow(app, scope = WidgetRefreshScope.TodoOnly) },
+            reconcileReminders = { PlannerReminderManager.reconcile(app) },
+            scheduleTodoReconcile = { scheduleTodoReconciliation(app) },
+            scheduleReminderReconcile = { scheduleReminderReconciliation(app) },
+        )
     }
 
     private suspend fun commitTodo(
         context: Context,
         profileId: String,
         itemId: String,
+        onCommitted: () -> Unit = {},
     ): Boolean {
         val app = context.applicationContext as? Application ?: return false
         if (profileId.isBlank() || itemId.isBlank()) return false
@@ -426,6 +470,7 @@ internal object HomeWidgetManager {
                 PlannerReminderManager.mutate {
                     DashboardModel.sharedRepository(app).setPlanCompleted(profileId, targetPlan.id, true)
                 }
+                onCommitted()
                 true
             }
         }
@@ -454,104 +499,155 @@ internal object HomeWidgetManager {
         return runBlocking { resolveDisplayForWidget(context, appWidgetId) }
     }
 
-    suspend fun refreshNow(context: Context, retryIndex: Int = 0) {
+    suspend fun refreshNow(
+        context: Context,
+        retryIndex: Int = 0,
+        scope: WidgetRefreshScope = WidgetRefreshScope.All,
+    ) {
         val app = context.applicationContext as? Application ?: return
         withContext(Dispatchers.IO) {
             refreshMutex.withLock {
-                val manager = AppWidgetManager.getInstance(app) ?: return@withLock
-                val timetableIds = manager.getAppWidgetIds(
-                    ComponentName(app, MsritianHomeWidgetProvider::class.java),
-                ) ?: IntArray(0)
-                val todoIds = manager.getAppWidgetIds(
-                    ComponentName(app, TodoWidgetProvider::class.java),
-                ) ?: IntArray(0)
+                refreshNowLocked(app, retryIndex, scope)
+            }
+        }
+    }
 
-                val loaded = if (timetableIds.isNotEmpty() || todoIds.isNotEmpty()) {
-                    try {
-                        loadWidgetAccountData(app)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        LoadedWidgetData.ReadError
+    private suspend fun refreshNowLocked(
+        app: Application,
+        retryIndex: Int,
+        scope: WidgetRefreshScope,
+    ) {
+        val manager = AppWidgetManager.getInstance(app) ?: return
+        val timetableIds = manager.getAppWidgetIds(
+            ComponentName(app, MsritianHomeWidgetProvider::class.java),
+        ) ?: IntArray(0)
+        val todoIds = manager.getAppWidgetIds(
+            ComponentName(app, TodoWidgetProvider::class.java),
+        ) ?: IntArray(0)
+
+        if (timetableIds.isEmpty()) {
+            cachedDisplays.clear()
+            cachedTimetableDate = null
+        } else {
+            cachedDisplays.keys.retainAll(timetableIds.toHashSet())
+        }
+
+        val loaded = if (needsWidgetDataLoad(timetableIds, todoIds)) {
+            try {
+                loadWidgetAccountData(app)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                LoadedWidgetData.ReadError
+            }
+        } else {
+            null
+        }
+
+        val hidden = loaded == LoadedWidgetData.DeviceLocked || loaded == LoadedWidgetData.ReadError
+        val recoveryActiveOrChanged = runCatching {
+            WidgetRecovery.update(app, hidden, retryIndex)
+        }.getOrDefault(true)
+        val today = (loaded as? LoadedWidgetData.Ready)?.today
+            ?: LocalDate.now(PortalSyncEnvironment.clock())
+        val forceAll = recoveryActiveOrChanged ||
+            loaded == null ||
+            loaded == LoadedWidgetData.SignedOut ||
+            retryIndex > 0
+        val previousTodoState = cachedTodoState
+        val timetableAnchorRolledOver = TimetableWidgetOffsetStore.hasStaleAnchor(app, timetableIds, today)
+        val plan = resolveWidgetRefreshTargets(
+            requested = scope,
+            allTimetableIds = timetableIds,
+            allTodoIds = todoIds,
+            forceAll = forceAll,
+            cachedTodoDate = previousTodoState?.first,
+            today = today,
+            cachedTimetableDate = cachedTimetableDate,
+            timetableDayRolledOver = timetableAnchorRolledOver,
+        )
+
+        if (plan.timetableIds.isNotEmpty() && loaded != null) {
+            var nextBoundaryMillis: Long? = null
+
+            for (appWidgetId in plan.timetableIds) {
+                val offset = TimetableWidgetOffsetStore.readDayOffset(app, appWidgetId, today)
+                val snapshot = snapshotFromLoaded(loaded, offset)
+                if (snapshot is HomeWidgetSnapshot.TimetableDay && snapshot.hasSyncedSemester) {
+                    val candidate = snapshot.nextRefreshAtMillis
+                    if (candidate != null && (nextBoundaryMillis == null || candidate < nextBoundaryMillis)) {
+                        nextBoundaryMillis = candidate
                     }
-                } else {
-                    null
                 }
+                val display = formatHomeWidgetDisplayModel(snapshot)
+                cachedDisplays[appWidgetId] = display
+                val views = buildRemoteViewsForWidget(app, appWidgetId, display)
+                manager.updateAppWidget(appWidgetId, views)
+                if (display.rows.isNotEmpty()) {
+                    @Suppress("DEPRECATION")
+                    manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_timetable_list)
+                }
+            }
+            if (plan.timetableIds.size == timetableIds.size) {
+                cachedTimetableDate = today
+            }
 
-                val hidden = loaded == LoadedWidgetData.DeviceLocked || loaded == LoadedWidgetData.ReadError
-                runCatching { WidgetRecovery.update(app, hidden, retryIndex) }
-
-                if (timetableIds.isNotEmpty() && loaded != null) {
-                    val today = (loaded as? LoadedWidgetData.Ready)?.today
-                        ?: LocalDate.now(PortalSyncEnvironment.clock())
-                    var nextBoundaryMillis: Long? = null
-
-                    for (appWidgetId in timetableIds) {
-                        val offset = TimetableWidgetOffsetStore.readDayOffset(app, appWidgetId, today)
-                        val snapshot = snapshotFromLoaded(loaded, offset)
-                        if (snapshot is HomeWidgetSnapshot.TimetableDay && snapshot.hasSyncedSemester) {
-                            val candidate = snapshot.nextRefreshAtMillis
-                            if (candidate != null && (nextBoundaryMillis == null || candidate < nextBoundaryMillis)) {
-                                nextBoundaryMillis = candidate
-                            }
-                        }
-                        val display = formatHomeWidgetDisplayModel(snapshot)
-                        cachedDisplays[appWidgetId] = display
-                        val views = buildRemoteViewsForWidget(app, appWidgetId, display)
-                        manager.updateAppWidget(appWidgetId, views)
-                        if (display.rows.isNotEmpty()) {
-                            @Suppress("DEPRECATION")
-                            manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_timetable_list)
-                        }
-                    }
-
-                    if (nextBoundaryMillis != null) {
-                        scheduleNextTransitionAlarm(app, nextBoundaryMillis)
-                    } else {
-                        cancelTransitionAlarm(app)
-                    }
+            if (plan.updateTimetableAlarm) {
+                if (nextBoundaryMillis != null) {
+                    scheduleNextTransitionAlarm(app, nextBoundaryMillis)
                 } else {
                     cancelTransitionAlarm(app)
                 }
+            }
+        } else if (timetableIds.isEmpty() || (plan.updateTimetableAlarm && loaded == null)) {
+            cancelTransitionAlarm(app)
+        }
 
-                if (todoIds.isNotEmpty() && loaded != null) {
-                    val today = (loaded as? LoadedWidgetData.Ready)?.today
-                        ?: LocalDate.now(PortalSyncEnvironment.clock())
-                    val todoSnapshot = todoSnapshotFromLoaded(loaded)
-                    cachedTodoState = today to todoSnapshot
-                    for (appWidgetId in todoIds) {
-                        val views = buildTodoRemoteViewsForWidget(app, appWidgetId, todoSnapshot)
-                        manager.updateAppWidget(appWidgetId, views)
-                        @Suppress("DEPRECATION")
-                        manager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.todo_widget_list)
-                    }
-                    val clock = PortalSyncEnvironment.clock()
-                    val nextMidnightMillis = LocalDate.now(clock)
-                        .plusDays(1)
-                        .atStartOfDay(clock.zone)
-                        .toInstant()
-                        .toEpochMilli() + 1_000L
-                    scheduleTodoMidnightAlarm(app, nextMidnightMillis)
-                } else {
-                    cachedTodoState = null
-                    cancelTodoMidnightAlarm(app)
-                }
+        if (plan.todoIds.isNotEmpty() && loaded != null) {
+            val todoSnapshot = todoSnapshotFromLoaded(loaded)
+            val effectiveTodoIds = resolveEffectiveTodoRefreshIds(
+                plannedTodoIds = plan.todoIds,
+                allTodoIds = todoIds,
+                previousCachedTodoState = previousTodoState,
+                today = today,
+                nextSnapshot = todoSnapshot,
+            )
+            cachedTodoState = today to todoSnapshot
+            for (appWidgetId in effectiveTodoIds) {
+                val views = buildTodoRemoteViewsForWidget(app, appWidgetId, todoSnapshot)
+                manager.updateAppWidget(appWidgetId, views)
+            }
+            if (todoSnapshot is TodoWidgetSnapshot.Todo && todoSnapshot.items.isNotEmpty()) {
+                @Suppress("DEPRECATION")
+                manager.notifyAppWidgetViewDataChanged(effectiveTodoIds, R.id.todo_widget_list)
+            }
+            if (plan.updateTodoAlarm) {
+                val clock = PortalSyncEnvironment.clock()
+                val nextMidnightMillis = LocalDate.now(clock)
+                    .plusDays(1)
+                    .atStartOfDay(clock.zone)
+                    .toInstant()
+                    .toEpochMilli() + 1_000L
+                scheduleTodoMidnightAlarm(app, nextMidnightMillis)
+            }
+        } else if (todoIds.isEmpty()) {
+            cachedTodoState = null
+            cancelTodoMidnightAlarm(app)
+        }
 
-                for (providerClass in registeredProviderClasses) {
-                    if (providerClass == MsritianHomeWidgetProvider::class.java ||
-                        providerClass == TodoWidgetProvider::class.java
-                    ) {
-                        continue
-                    }
-                    val ids = manager.getAppWidgetIds(ComponentName(app, providerClass))
-                    if (ids != null && ids.isNotEmpty()) {
-                        val updateIntent = Intent(app, providerClass).apply {
-                            action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
-                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                        }
-                        app.sendBroadcast(updateIntent)
-                    }
+        for (providerClass in registeredProviderClasses) {
+            if (providerClass == MsritianHomeWidgetProvider::class.java ||
+                providerClass == TodoWidgetProvider::class.java
+            ) {
+                continue
+            }
+            val ids = manager.getAppWidgetIds(ComponentName(app, providerClass))
+            if (ids != null && ids.isNotEmpty()) {
+                val updateIntent = Intent(app, providerClass).apply {
+                    action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
                 }
+                app.sendBroadcast(updateIntent)
             }
         }
     }
@@ -607,36 +703,48 @@ internal object HomeWidgetManager {
 
         // Android 14 requires an explicit component on FLAG_MUTABLE PendingIntent templates so
         // collection rows can safely fill in EXTRA_HOME_DATE without a background-launch bounce.
-        val rowTemplateIntent = Intent(context, MainActivity::class.java).apply {
-            action = TimetableWidgetIntents.ACTION_OPEN_HOME_TIMETABLE
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            data = "msritian://widget-timetable-row/$safeId".toUri()
-            display.selectedDateIso?.let { putExtra(TimetableWidgetIntents.EXTRA_HOME_DATE, it) }
+        val rowTemplatePending = if (display.rows.isNotEmpty()) {
+            val rowTemplateIntent = Intent(context, MainActivity::class.java).apply {
+                action = TimetableWidgetIntents.ACTION_OPEN_HOME_TIMETABLE
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                data = "msritian://widget-timetable-row/$safeId".toUri()
+                display.selectedDateIso?.let { putExtra(TimetableWidgetIntents.EXTRA_HOME_DATE, it) }
+            }
+            PendingIntent.getActivity(
+                context,
+                REQUEST_CODE_ROW_TEMPLATE_BASE + safeId,
+                rowTemplateIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+        } else {
+            null
         }
-        val rowTemplatePending = PendingIntent.getActivity(
-            context,
-            REQUEST_CODE_ROW_TEMPLATE_BASE + safeId,
-            rowTemplateIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
 
-        val prevPending = stepDayPendingIntent(
-            context = context,
-            appWidgetId = safeId,
-            delta = if (display.showChevrons && display.canStepPrev) -1 else 0,
-            requestCode = REQUEST_CODE_PREV_DAY_BASE + safeId,
-        )
-        val nextPending = stepDayPendingIntent(
-            context = context,
-            appWidgetId = safeId,
-            delta = if (display.showChevrons && display.canStepNext) 1 else 0,
-            requestCode = REQUEST_CODE_NEXT_DAY_BASE + safeId,
-        )
+        val prevPending = if (display.showChevrons) {
+            stepDayPendingIntent(
+                context = context,
+                appWidgetId = safeId,
+                delta = if (display.canStepPrev) -1 else 0,
+                requestCode = REQUEST_CODE_PREV_DAY_BASE + safeId,
+            )
+        } else {
+            null
+        }
+        val nextPending = if (display.showChevrons) {
+            stepDayPendingIntent(
+                context = context,
+                appWidgetId = safeId,
+                delta = if (display.canStepNext) 1 else 0,
+                requestCode = REQUEST_CODE_NEXT_DAY_BASE + safeId,
+            )
+        } else {
+            null
+        }
 
-        fun render(size: WidgetSize): RemoteViews =
-            if (size == WidgetSize.COMPACT) {
+        return sizedWidget(context, appWidgetId) { compact ->
+            if (compact) {
                 renderCompact(context, display).apply {
                     setOnClickPendingIntent(R.id.widget_root, openDatePending)
                 }
@@ -645,46 +753,54 @@ internal object HomeWidgetManager {
                     setOnClickPendingIntent(R.id.widget_header_tap, openHomePending)
                     setOnClickPendingIntent(R.id.widget_empty_container, openDatePending)
                     if (display.showChevrons) {
-                        setOnClickPendingIntent(R.id.widget_prev_day, prevPending)
-                        setOnClickPendingIntent(R.id.widget_next_day, nextPending)
+                        prevPending?.let { setOnClickPendingIntent(R.id.widget_prev_day, it) }
+                        nextPending?.let { setOnClickPendingIntent(R.id.widget_next_day, it) }
                     }
                     if (display.rows.isNotEmpty()) {
                         val adapterIntent = Intent(context, TimetableWidgetService::class.java).apply {
                             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                            data = (
-                                "msritian://widget-timetable/$safeId?date=${display.selectedDateIso.orEmpty()}&scroll=${display.scrollTargetIndex}"
-                                ).toUri()
+                            data = timetableAdapterUri(appWidgetId, display)
                         }
                         @Suppress("DEPRECATION")
                         setRemoteAdapter(R.id.widget_timetable_list, adapterIntent)
-                        setPendingIntentTemplate(R.id.widget_timetable_list, rowTemplatePending)
+                        rowTemplatePending?.let { setPendingIntentTemplate(R.id.widget_timetable_list, it) }
                         setScrollPosition(R.id.widget_timetable_list, display.scrollTargetIndex)
                     }
                 }
             }
-
-        return sizedWidget(context, appWidgetId, ::render)
+        }
     }
 
     private fun sizedWidget(
         context: Context,
         appWidgetId: Int,
-        render: (WidgetSize) -> RemoteViews,
+        render: (compact: Boolean) -> RemoteViews,
     ): RemoteViews {
         if (Build.VERSION.SDK_INT >= 31) {
-            val variants = WidgetSize.entries.associateWith(render)
-            return RemoteViews(variants.mapKeys { (size, _) -> SizeF(size.width, size.height) })
+            val compactViews = render(true)
+            val listViews = render(false)
+            val variants = buildMap<SizeF, RemoteViews>(WidgetSize.entries.size) {
+                for (size in WidgetSize.entries) {
+                    put(
+                        SizeF(size.width, size.height),
+                        when (size) {
+                            WidgetSize.COMPACT -> compactViews
+                            WidgetSize.STANDARD -> listViews
+                            else -> RemoteViews(listViews)
+                        },
+                    )
+                }
+            }
+            return RemoteViews(variants)
         }
 
         val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
         val narrow = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
         val wide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)
-        fun legacySize(width: Int, other: Int) =
-            if (legacyWidgetCompact(width, other)) WidgetSize.COMPACT else WidgetSize.STANDARD
-        val portrait = legacySize(narrow, wide)
-        val landscape = legacySize(wide, narrow)
-        return if (portrait == landscape) render(portrait)
-        else RemoteViews(render(landscape), render(portrait))
+        val portraitCompact = legacyWidgetCompact(narrow, wide)
+        val landscapeCompact = legacyWidgetCompact(wide, narrow)
+        return if (portraitCompact == landscapeCompact) render(portraitCompact)
+        else RemoteViews(render(landscapeCompact), render(portraitCompact))
     }
 
     private fun stepDayPendingIntent(
@@ -835,42 +951,156 @@ internal object HomeWidgetManager {
     internal fun timetableViews(context: Context, display: HomeWidgetDisplayModel): RemoteViews =
         renderListWidget(context, display)
 
+    private data class PreviewCacheKey(
+        val uiMode: Int,
+        val fontScale: Float,
+        val densityDpi: Int,
+        val locales: String,
+    )
+
+    private fun previewCacheKey(context: Context): PreviewCacheKey {
+        val config = context.resources.configuration
+        return PreviewCacheKey(
+            uiMode = config.uiMode,
+            fontScale = config.fontScale,
+            densityDpi = config.densityDpi,
+            locales = config.locales.toLanguageTags(),
+        )
+    }
+
     internal fun applyPreview(parent: ViewGroup, display: HomeWidgetDisplayModel) {
-        val views = timetableViews(parent.context, display)
-        val root = if (parent.isEmpty()) {
-            views.apply(parent.context, parent).also { parent.addView(it) }
-        } else {
-            parent.getChildAt(0).also { views.reapply(parent.context, it) }
+        val cacheKey = previewCacheKey(parent.context)
+        val existingRoot = parent.getChildAt(0)
+        val previous = existingRoot?.let { timetablePreviewCache[it] }
+        if (existingRoot != null && existingRoot.id == R.id.widget_root && previous != null &&
+            previous.first == cacheKey && previous.second == display
+        ) {
+            val listView = existingRoot.findViewById<ListView>(R.id.widget_timetable_list)
+            if (listView != null && (display.rows.isEmpty()) == (listView.adapter == null)) {
+                return
+            }
         }
+        val views = timetableViews(parent.context, display)
+        val canReapply = existingRoot != null &&
+            existingRoot.id == R.id.widget_root &&
+            previous != null &&
+            previous.first == cacheKey
+        val root = if (canReapply) {
+            existingRoot.also { views.reapply(parent.context, it) }
+        } else {
+            existingRoot?.let { timetablePreviewCache.remove(it) }
+            parent.removeAllViews()
+            views.apply(parent.context, parent).also { parent.addView(it) }
+        }
+        timetablePreviewCache[root] = cacheKey to display
         val listView = root.findViewById<ListView>(R.id.widget_timetable_list) ?: return
         if (display.rows.isNotEmpty()) {
             listView.isNestedScrollingEnabled = true
-            listView.adapter = PreviewTimetableAdapter(parent.context, display.rows)
-            listView.setSelection(display.scrollTargetIndex.coerceIn(0, display.rows.lastIndex))
-        } else {
+            val existingAdapter = listView.adapter as? PreviewTimetableAdapter
+            val previousDisplay = previous?.second
+            val shouldResetSelection = if (existingAdapter != null && existingAdapter.matches(cacheKey)) {
+                existingAdapter.updateRows(display.rows)
+                previousDisplay == null ||
+                    previousDisplay.rows.isEmpty() ||
+                    previousDisplay.selectedDateIso != display.selectedDateIso ||
+                    previousDisplay.scrollTargetIndex != display.scrollTargetIndex
+            } else {
+                listView.adapter = PreviewTimetableAdapter(parent.context, cacheKey, display.rows)
+                true
+            }
+            if (shouldResetSelection) {
+                listView.setSelection(display.scrollTargetIndex.coerceIn(0, display.rows.lastIndex))
+            }
+        } else if (listView.adapter != null) {
             listView.adapter = null
         }
     }
 
+    private class TimetableRowHolder(val root: View) {
+        private val liveBar: ImageView = root.findViewById(R.id.widget_row_live_bar)
+        private val startTime: TextView = root.findViewById(R.id.widget_row_start_time)
+        private val endTime: TextView = root.findViewById(R.id.widget_row_end_time)
+        private val courseName: TextView = root.findViewById(R.id.widget_row_course_name)
+        private val subtitle: TextView = root.findViewById(R.id.widget_row_subtitle)
+        private val status: TextView = root.findViewById(R.id.widget_row_status)
+        private val divider: ImageView = root.findViewById(R.id.widget_row_divider)
+
+        fun bind(
+            row: TimetableWidgetRowDisplay,
+            isLast: Boolean,
+            textColor: Int,
+            accentColor: Int,
+            dimmedTextColor: Int,
+            mutedColor: Int,
+            dimmedMutedColor: Int,
+        ) {
+            val displayTextColor = if (row.isDimmed) dimmedTextColor else textColor
+            val displayMutedColor = if (row.isDimmed) dimmedMutedColor else mutedColor
+            liveBar.visibility = if (row.isLive) View.VISIBLE else View.INVISIBLE
+            startTime.text = row.startTimeText
+            startTime.setTextColor(if (row.isLive) accentColor else displayTextColor)
+            endTime.text = row.endTimeText
+            endTime.setTextColor(displayMutedColor)
+            courseName.text = row.courseName
+            courseName.setTextColor(displayTextColor)
+            if (row.subtitle != null) {
+                subtitle.visibility = View.VISIBLE
+                subtitle.text = row.subtitle
+                subtitle.setTextColor(displayMutedColor)
+            } else {
+                subtitle.visibility = View.GONE
+            }
+            if (row.statusLabel != null) {
+                status.visibility = View.VISIBLE
+                status.text = row.statusLabel
+            } else {
+                status.visibility = View.GONE
+            }
+            divider.visibility = if (isLast) View.GONE else View.VISIBLE
+        }
+    }
+
     private class PreviewTimetableAdapter(
-        private val context: Context,
-        private val rows: List<TimetableWidgetRowDisplay>,
+        context: Context,
+        private val cacheKey: PreviewCacheKey,
+        initialRows: List<TimetableWidgetRowDisplay>,
     ) : BaseAdapter() {
+        private val inflater = LayoutInflater.from(context)
+        private val textColor = context.getColor(R.color.widget_text)
+        private val mutedColor = context.getColor(R.color.widget_muted)
+        private val accentColor = context.getColor(R.color.widget_accent)
+        private val dimmedTextColor = alphaColor(textColor, 0.45f)
+        private val dimmedMutedColor = alphaColor(mutedColor, 0.45f)
+        private var rows: List<TimetableWidgetRowDisplay> = initialRows
+
+        fun matches(key: PreviewCacheKey): Boolean = cacheKey == key
+
+        fun updateRows(nextRows: List<TimetableWidgetRowDisplay>) {
+            if (rows == nextRows) return
+            rows = nextRows
+            notifyDataSetChanged()
+        }
+
         override fun getCount(): Int = rows.size
         override fun getItem(position: Int): TimetableWidgetRowDisplay = rows[position]
         override fun getItemId(position: Int): Long = rows[position].stableId
         override fun hasStableIds(): Boolean = true
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val row = rows[position]
-            val remote = RemoteViews(context.packageName, R.layout.msritian_home_widget_row)
-            bindTimetableRowRemoteViews(context, remote, row, isLast = position == rows.lastIndex)
-            return if (convertView != null) {
-                remote.reapply(context, convertView)
-                convertView
-            } else {
-                remote.apply(context, parent)
+            val holder = (convertView?.tag as? TimetableRowHolder) ?: run {
+                val view = inflater.inflate(R.layout.msritian_home_widget_row, parent, false)
+                TimetableRowHolder(view).also { view.tag = it }
             }
+            holder.bind(
+                row = rows[position],
+                isLast = position == rows.lastIndex,
+                textColor = textColor,
+                accentColor = accentColor,
+                dimmedTextColor = dimmedTextColor,
+                mutedColor = mutedColor,
+                dimmedMutedColor = dimmedMutedColor,
+            )
+            return holder.root
         }
     }
 
@@ -892,6 +1122,10 @@ internal object HomeWidgetManager {
     private fun transitionAlarmPendingIntent(context: Context, flags: Int): PendingIntent? {
         val intent = Intent(context, TimetableWidgetActionReceiver::class.java)
             .setAction(TimetableWidgetIntents.ACTION_TICK_TIMETABLE)
+            .putExtra(
+                TimetableWidgetIntents.EXTRA_REFRESH_SCOPE,
+                TimetableWidgetIntents.REFRESH_SCOPE_TIMETABLE,
+            )
         return PendingIntent.getBroadcast(
             context,
             REQUEST_CODE_TICK_ALARM,
@@ -945,52 +1179,57 @@ internal object HomeWidgetManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val addIntent = Intent(context, MainActivity::class.java).apply {
-            action = TodoWidgetIntents.ACTION_ADD_TODO
-            data = "msritian://todo-add/$safeId".toUri()
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        val addPending = if (snapshot is TodoWidgetSnapshot.Todo) {
+            val addIntent = Intent(context, MainActivity::class.java).apply {
+                action = TodoWidgetIntents.ACTION_ADD_TODO
+                data = "msritian://todo-add/$safeId".toUri()
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            PendingIntent.getActivity(
+                context,
+                REQUEST_CODE_TODO_ADD_BASE + safeId,
+                addIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            null
         }
-        val addPending = PendingIntent.getActivity(
-            context,
-            REQUEST_CODE_TODO_ADD_BASE + safeId,
-            addIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
 
         // Android 14 requires an explicit component on FLAG_MUTABLE templates; leave action null
         // so collection fill-in intents populate either complete or open actions cleanly.
-        val templateIntent = Intent(context, TodoWidgetActionActivity::class.java).apply {
-            data = "msritian://todo-row-template/$safeId".toUri()
+        val templatePending = if (snapshot is TodoWidgetSnapshot.Todo && snapshot.items.isNotEmpty()) {
+            val templateIntent = Intent(context, TodoWidgetActionActivity::class.java).apply {
+                data = "msritian://todo-row-template/$safeId".toUri()
+            }
+            PendingIntent.getActivity(
+                context,
+                REQUEST_CODE_TODO_TEMPLATE_BASE + safeId,
+                templateIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+        } else {
+            null
         }
-        val templatePending = PendingIntent.getActivity(
-            context,
-            REQUEST_CODE_TODO_TEMPLATE_BASE + safeId,
-            templateIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
 
-        return sizedWidget(context, appWidgetId) { size ->
-            val compact = size == WidgetSize.COMPACT
+        return sizedWidget(context, appWidgetId) { compact ->
             renderTodoWidget(context, snapshot, compact).apply {
                 setOnClickPendingIntent(R.id.todo_widget_header_tap, openPending)
                 if (snapshot is TodoWidgetSnapshot.Todo) {
-                    setOnClickPendingIntent(R.id.todo_widget_add_button, addPending)
+                    addPending?.let { setOnClickPendingIntent(R.id.todo_widget_add_button, it) }
                     if (snapshot.items.isNotEmpty()) {
-                        val mode = if (compact) "compact" else "standard"
                         val adapterIntent = Intent(context, TodoWidgetService::class.java).apply {
                             putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                             putExtra(TodoWidgetIntents.EXTRA_COMPACT, compact)
-                            val uri = "msritian://todo-widget/$safeId/$mode"
-                            data = if (Build.VERSION.SDK_INT < 31) "$uri/$legacyAdapterEpoch".toUri() else uri.toUri()
+                            data = todoAdapterUri(appWidgetId, compact)
                         }
                         @Suppress("DEPRECATION")
                         setRemoteAdapter(R.id.todo_widget_list, adapterIntent)
-                        setPendingIntentTemplate(R.id.todo_widget_list, templatePending)
+                        templatePending?.let { setPendingIntentTemplate(R.id.todo_widget_list, it) }
                     } else {
                         setOnClickPendingIntent(R.id.todo_widget_empty, openPending)
-                        setOnClickPendingIntent(R.id.todo_widget_empty_add, addPending)
+                        addPending?.let { setOnClickPendingIntent(R.id.todo_widget_empty_add, it) }
                     }
                 } else {
                     setOnClickPendingIntent(R.id.todo_widget_root, openPending)
@@ -1090,7 +1329,7 @@ internal object HomeWidgetManager {
         }
         rowViews.setInt(R.id.todo_row_ring, "setBackgroundResource", ringDrawable)
         if (Build.VERSION.SDK_INT >= 31) {
-            rowViews.setCompoundButtonChecked(R.id.todo_row_ring, (item.profileId to item.id) in pendingTodos)
+            rowViews.setCompoundButtonChecked(R.id.todo_row_ring, pendingTodos.containsKey(item.profileId to item.id))
         }
         val actionTitle = if (Build.VERSION.SDK_INT < 31) {
             listOf(item.title, formatTodoItemSubtitle(item)).filter { it.isNotBlank() }.joinToString(", ")
@@ -1135,28 +1374,100 @@ internal object HomeWidgetManager {
     }
 
     internal fun applyTodoPreview(parent: ViewGroup, snapshot: TodoWidgetSnapshot) {
-        val views = renderTodoWidget(parent.context, snapshot, compact = false)
+        val cacheKey = previewCacheKey(parent.context)
+        val pendingSnapshot = pendingTodos.keys.toSet()
+        val items = (snapshot as? TodoWidgetSnapshot.Todo)?.items.orEmpty()
         val existing = parent.getChildAt(0)
-        val root = if (existing != null && existing.id == R.id.todo_widget_root) {
+        val previous = existing?.let { todoPreviewCache[it] }
+        if (existing != null && existing.id == R.id.todo_widget_root && previous != null &&
+            previous.first == cacheKey && previous.second == snapshot && previous.third == pendingSnapshot
+        ) {
+            val listView = existing.findViewById<ListView>(R.id.todo_widget_list)
+            if (listView != null && (items.isEmpty()) == (listView.adapter == null)) {
+                return
+            }
+        }
+        val views = renderTodoWidget(parent.context, snapshot, compact = false)
+        val canReapply = existing != null &&
+            existing.id == R.id.todo_widget_root &&
+            previous != null &&
+            previous.first == cacheKey
+        val root = if (canReapply) {
             existing.also { views.reapply(parent.context, it) }
         } else {
+            existing?.let { todoPreviewCache.remove(it) }
             parent.removeAllViews()
             views.apply(parent.context, parent).also { parent.addView(it) }
         }
+        todoPreviewCache[root] = Triple(cacheKey, snapshot, pendingSnapshot)
         val listView = root.findViewById<ListView>(R.id.todo_widget_list) ?: return
-        val items = (snapshot as? TodoWidgetSnapshot.Todo)?.items.orEmpty()
         if (items.isNotEmpty()) {
             listView.isNestedScrollingEnabled = true
-            listView.adapter = PreviewTodoAdapter(parent.context, items)
-        } else {
+            val existingAdapter = listView.adapter as? PreviewTodoAdapter
+            if (existingAdapter != null && existingAdapter.matches(cacheKey)) {
+                existingAdapter.updateItems(items, pendingSnapshot)
+            } else {
+                listView.adapter = PreviewTodoAdapter(parent.context, cacheKey, items, pendingSnapshot)
+            }
+        } else if (listView.adapter != null) {
             listView.adapter = null
+        }
+    }
+
+    private class TodoRowHolder(val root: View) {
+        private val ring: View = root.findViewById(R.id.todo_row_ring)
+        private val title: TextView = root.findViewById(R.id.todo_row_title)
+        private val subtitle: TextView = root.findViewById(R.id.todo_row_subtitle)
+        private val divider: ImageView = root.findViewById(R.id.todo_row_divider)
+
+        fun bind(
+            context: Context,
+            item: TodoWidgetItem,
+            isLast: Boolean,
+            overdueColor: Int,
+            pendingKeys: Set<Pair<String, String>>,
+        ) {
+            ring.setBackgroundResource(
+                if (item.isOverdue) R.drawable.todo_check_overdue else R.drawable.todo_check_normal,
+            )
+            if (Build.VERSION.SDK_INT >= 31 && ring is CompoundButton) {
+                ring.isChecked = (item.profileId to item.id) in pendingKeys
+            }
+            val actionTitle = if (Build.VERSION.SDK_INT < 31) {
+                listOf(item.title, formatTodoItemSubtitle(item)).filter { it.isNotBlank() }.joinToString(", ")
+            } else {
+                item.title
+            }
+            ring.contentDescription = context.getString(R.string.todo_widget_complete_desc, actionTitle)
+            title.text = item.title
+            subtitle.text = formatTodoSubtitleCharSequence(item, overdueColor)
+            divider.visibility = if (isLast) View.GONE else View.VISIBLE
         }
     }
 
     private class PreviewTodoAdapter(
         private val context: Context,
-        private val items: List<TodoWidgetItem>,
+        private val cacheKey: PreviewCacheKey,
+        initialItems: List<TodoWidgetItem>,
+        initialPending: Set<Pair<String, String>>,
     ) : BaseAdapter() {
+        private val inflater = LayoutInflater.from(context)
+        private val overdueColor = context.getColor(R.color.todo_widget_overdue)
+        private var items: List<TodoWidgetItem> = initialItems
+        private var pendingKeys: Set<Pair<String, String>> = initialPending
+
+        fun matches(key: PreviewCacheKey): Boolean = cacheKey == key
+
+        fun updateItems(
+            nextItems: List<TodoWidgetItem>,
+            nextPending: Set<Pair<String, String>>,
+        ) {
+            if (items == nextItems && pendingKeys == nextPending) return
+            items = nextItems
+            pendingKeys = nextPending
+            notifyDataSetChanged()
+        }
+
         override fun getCount(): Int = items.size
         override fun getItem(position: Int): TodoWidgetItem = items[position]
         override fun getItemId(position: Int): Long =
@@ -1165,21 +1476,18 @@ internal object HomeWidgetManager {
         override fun hasStableIds(): Boolean = true
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val item = items[position]
-            val remote = RemoteViews(context.packageName, R.layout.todo_widget_item)
-            bindTodoRowRemoteViews(
-                context = context,
-                rowViews = remote,
-                item = item,
-                compact = false,
-                isLast = position == items.lastIndex,
-            )
-            return if (convertView != null) {
-                remote.reapply(context, convertView)
-                convertView
-            } else {
-                remote.apply(context, parent)
+            val holder = (convertView?.tag as? TodoRowHolder) ?: run {
+                val view = inflater.inflate(R.layout.todo_widget_item, parent, false)
+                TodoRowHolder(view).also { view.tag = it }
             }
+            holder.bind(
+                context = context,
+                item = items[position],
+                isLast = position == items.lastIndex,
+                overdueColor = overdueColor,
+                pendingKeys = pendingKeys,
+            )
+            return holder.root
         }
     }
 
@@ -1227,11 +1535,16 @@ class MsritianHomeWidgetProvider : AppWidgetProvider() {
         appWidgetManager: AppWidgetManager,
         appWidgetIds: IntArray,
     ) {
-        triggerRefresh(context)
+        val scope = if (appWidgetIds.isEmpty()) {
+            WidgetRefreshScope.TimetableOnly
+        } else {
+            WidgetRefreshScope.TimetableIds(appWidgetIds.toSet())
+        }
+        triggerRefresh(context, scope)
     }
 
     override fun onEnabled(context: Context) {
-        triggerRefresh(context)
+        triggerRefresh(context, WidgetRefreshScope.TimetableOnly)
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -1240,12 +1553,13 @@ class MsritianHomeWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: android.os.Bundle,
     ) {
-        triggerRefresh(context)
+        triggerRefresh(context, WidgetRefreshScope.TimetableIds(setOf(appWidgetId)))
     }
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         TimetableWidgetOffsetStore.clearOffsets(context, appWidgetIds)
-        triggerRefresh(context)
+        HomeWidgetManager.clearCachedDisplays(appWidgetIds)
+        triggerRefresh(context, WidgetRefreshScope.TimetableOnly)
     }
 
     override fun onDisabled(context: Context) {
@@ -1253,13 +1567,13 @@ class MsritianHomeWidgetProvider : AppWidgetProvider() {
         HomeWidgetManager.cancelTransitionAlarm(context)
     }
 
-    private fun triggerRefresh(context: Context) {
+    private fun triggerRefresh(context: Context, scope: WidgetRefreshScope) {
         val appContext = context.applicationContext ?: return
         val pendingResult = goAsync()
         providerScope.launch {
             try {
                 withTimeoutOrNull(8_000L) {
-                    HomeWidgetManager.refreshNow(appContext)
+                    HomeWidgetManager.refreshNow(appContext, scope = scope)
                 }
             } finally {
                 pendingResult.finish()
@@ -1300,7 +1614,15 @@ class TimetableWidgetActionReceiver : BroadcastReceiver() {
                             appContext, retryIndex = intent.getIntExtra(WIDGET_RETRY_INDEX, 1),
                         )
                         TimetableWidgetIntents.ACTION_TICK_TIMETABLE -> {
-                            HomeWidgetManager.refreshNow(appContext)
+                            val tickScope = if (
+                                intent.getStringExtra(TimetableWidgetIntents.EXTRA_REFRESH_SCOPE) ==
+                                TimetableWidgetIntents.REFRESH_SCOPE_TIMETABLE
+                            ) {
+                                WidgetRefreshScope.TimetableOnly
+                            } else {
+                                WidgetRefreshScope.All
+                            }
+                            HomeWidgetManager.refreshNow(appContext, scope = tickScope)
                         }
                     }
                 }

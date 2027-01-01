@@ -61,7 +61,7 @@ internal fun DialogAction(
     val colors = MsritianTheme.colors
     val style = ButtonDefaults.buttonColors(
         containerColor = colors.control,
-        contentColor = if (destructive) colors.error else colors.textPrimary,
+        contentColor = if (destructive) colors.errorText else colors.textPrimary,
     )
     val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     if (primary) {

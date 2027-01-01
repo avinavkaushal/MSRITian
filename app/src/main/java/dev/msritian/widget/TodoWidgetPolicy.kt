@@ -138,3 +138,16 @@ internal fun TodoWidgetSnapshot.Todo.withoutItem(profile: String, id: String): T
     return copy(items = items.filterNot { it.profileId == profile && it.id == id },
         openCount = (openCount - 1).coerceAtLeast(0))
 }
+
+internal fun TodoWidgetSnapshot.Todo.withoutItems(targets: Set<Pair<String, String>>): TodoWidgetSnapshot.Todo? {
+    if (targets.isEmpty() || profileId == null) return null
+    val matching = targets.filterTo(HashSet()) { it.first == profileId }
+    if (matching.isEmpty()) return null
+    val remaining = items.filterNot { (it.profileId to it.id) in matching }
+    val removedCount = items.size - remaining.size
+    if (removedCount <= 0) return null
+    return copy(
+        items = remaining,
+        openCount = (openCount - removedCount).coerceAtLeast(0),
+    )
+}

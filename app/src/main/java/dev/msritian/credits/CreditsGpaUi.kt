@@ -146,7 +146,7 @@ internal fun ProfileGpa(profileId: String?, credits: State<CreditsView?>? = null
                     if (history.isEmpty() && semesters.isEmpty()) {
                         Text("No semester results published yet.", color = colors.muted)
                     } else {
-                        HistoryRow("Exam period", "SGPA", "CGPA")
+                        HistoryRow("Exam period", "SGPA", "CGPA", header = true)
                         if (history.isNotEmpty()) {
                             history.forEach { HistoryRow(it.period, formatGpaValue(it.sgpa), formatGpaValue(it.cgpa)) }
                         } else {
@@ -156,6 +156,7 @@ internal fun ProfileGpa(profileId: String?, credits: State<CreditsView?>? = null
                         }
                     }
                 } else {
+                    HistoryRow("Exam period", "SGPA", "CGPA", header = true)
                     HistoryRow("Semester", "••••", "••••")
                 }
             }
@@ -308,12 +309,17 @@ internal fun CreditsGpaPage(
 }
 
 @Composable
-private fun HistoryRow(term: String, sgpa: String, cgpa: String) {
+private fun HistoryRow(term: String, sgpa: String, cgpa: String, header: Boolean = false) {
+    val type = MsritianTheme.typography
+    val colors = MsritianTheme.colors
+    val termStyle = if (header) type.captionMedium else type.bodySecondary
+    val valueStyle = if (header) type.captionMedium else type.numericBody
+    val ink = if (header) colors.textSecondary else colors.textPrimary
     HairlineDivider()
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
-        Text(term, Modifier.weight(2f), style = MsritianTheme.typography.bodySecondary)
-        Text(sgpa, Modifier.weight(1f), style = MsritianTheme.typography.numericBody)
-        Text(cgpa, Modifier.weight(1f), style = MsritianTheme.typography.numericBody)
+        Text(term, Modifier.weight(2f), style = termStyle, color = ink)
+        Text(sgpa, Modifier.weight(1f), style = valueStyle, color = ink)
+        Text(cgpa, Modifier.weight(1f), style = valueStyle, color = ink)
     }
 }
 
