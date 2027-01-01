@@ -1,5 +1,9 @@
 # Portal feasibility and decision log
 
+### Alert windows · 1 January 2027
+
+Compose dialogs own a separate window. Use system blur behind that window when available and a nearly opaque elevated surface otherwise. Retain secure flags for sign-out and restore. Gecko prompts keep framework input, list and completion handling. Style the existing buttons after showing the prompt and exclude the date picker.
+
 ### Course headers, library failure and entry timing · 1 January 2027
 
 **Decision.** Course codes belong under the subject title in the shared header and its scrolled pill. Reserve the subtitle height without moving the underlying overview. Keep the type and update date below the header and omit empty metadata rows. A failed listing or discovery request without local papers shows a connection illustration, a message covering the network and library site, and Retry. Keep cached results usable and keep malformed or oversized listing errors distinct.

@@ -139,15 +139,14 @@ internal fun ArchiveBar(
 
 @Composable
 internal fun ArchiveConfirmation(count: Int, cancel: () -> Unit, confirm: () -> Unit) {
-    val colors = MsritianTheme.colors
     AppAlertDialog(
         onDismissRequest = cancel,
-        title = { Text("Delete $count completed to-dos?") },
-        text = { Text("This permanently removes them and can't be undone.") },
+        title = { Text(androidx.compose.ui.res.pluralStringResource(R.plurals.delete_archived_tasks, count, count)) },
+        text = { Text("This action is permanent and can't be undone.") },
         confirmButton = {
-            TertiaryButton(onClick = confirm, hapticEnabled = true) { Text("Delete", color = colors.error) }
+            DialogAction(destructive = true, onClick = confirm, hapticEnabled = true) { Text("Delete") }
         },
-        dismissButton = { TertiaryButton(onClick = cancel) { Text("Cancel") } },
+        dismissButton = { DialogAction(onClick = cancel) { Text("Cancel") } },
     )
 }
 

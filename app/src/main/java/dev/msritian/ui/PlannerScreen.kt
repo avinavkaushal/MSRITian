@@ -806,15 +806,15 @@ private fun PlanEditor(
         if (deleting && existing != null) {
             AppAlertDialog(
                 onDismissRequest = { deleting = false },
-                title = { Text("Delete this item?") },
+                title = { Text("Delete to-do?") },
                 text = { Text(existing.title) },
                 confirmButton = {
-                    TertiaryButton(onClick = { submit(existing, true) }, enabled = !busy, hapticEnabled = true) {
-                        Text("Delete", color = colors.error)
+                    DialogAction(destructive = true, onClick = { submit(existing, true) }, enabled = !busy, hapticEnabled = true) {
+                        Text("Delete")
                     }
                 },
                 dismissButton = {
-                    TertiaryButton(onClick = { deleting = false }, enabled = !busy) { Text("Cancel") }
+                    DialogAction(onClick = { deleting = false }, enabled = !busy) { Text("Cancel") }
                 },
             )
         }

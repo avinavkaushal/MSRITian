@@ -291,21 +291,21 @@ internal fun ProfileSettingsScreen(
     if (confirmSignOut) {
         AppAlertDialog(
             onDismissRequest = { if (!busy) confirmSignOut = false },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text(stringResource(R.string.profile_sign_out_dialog_title)) },
             text = { Text(stringResource(R.string.profile_sign_out_dialog_body)) },
             confirmButton = {
-                TertiaryButton(
+                DialogAction(destructive = true,
                     enabled = !busy,
                     modifier = Modifier.testTag("profile_sign_out_confirm_button"),
                     onClick = {
                         confirmSignOut = false
                         onSignOut()
                     },
-                ) { Text(stringResource(R.string.profile_sign_out_confirm), color = colors.error) }
+                ) { Text(stringResource(R.string.profile_sign_out_confirm)) }
             },
             dismissButton = {
-                TertiaryButton(enabled = !busy, onClick = { confirmSignOut = false }) {
+                DialogAction(enabled = !busy, onClick = { confirmSignOut = false }) {
                     Text(stringResource(R.string.onboarding_cancel))
                 }
             },

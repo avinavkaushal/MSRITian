@@ -100,7 +100,7 @@ internal fun CourseSyllabusControl(code: String, semester: Int, beforeButton: @C
     if (failed) AppAlertDialog(onDismissRequest = { failed = false },
         title = { Text("Couldn’t download syllabus") },
         text = { Text("Check your connection or visit the department page in Resources.") },
-        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { failed = false }) { Text("Close") } })
+        confirmButton = { DialogAction(onClick = { failed = false }) { Text("Close") } })
     selected?.let { entry ->
         if (reader) SyllabusReader(file(entry.item), entry.item, entry.page.number) { reader = false }
     }

@@ -45,6 +45,7 @@ class GeckoPromptHandler(private val activity: Activity, private val beforeShow:
         activeDialog = dialog
         beforeShow()
         dialog.show()
+        if (dialog is AlertDialog && dialog !is DatePickerDialog) dialog.stylePrompt(dialogTheme == R.style.MSRITianDialogDark)
     }
 
     private fun completeOnce(

@@ -53,6 +53,8 @@ Show branch and semester only beside Change. In Syllabus and Question papers, ce
 
 ## Type and interaction
 
+Use a 320 dp maximum alert panel with 24 dp minimum side margins, 34 dp corners and a thin light rim. Set Inter titles at 18 sp semibold and messages at 15 sp. Neutral action pills have a 48 dp minimum height and a 10 dp gap. Place Cancel before the action and stack long labels. Use error ink for destructive actions. Keep scrollable reports bounded and actions reachable.
+
 Bundle [Inter](https://github.com/google/fonts/tree/main/ofl/inter) with its SIL Open Font License. Use a compact centred screen heading and one variable sans family for forms, academic figures, navigation and controls. Preserve Android font scaling and flexible row heights. [Apple’s San Francisco license](https://developer.apple.com/fonts/) restricts embedding on Android.
 
 Use grouped surfaces, short headings and rounded actions with at least 48 dp touch targets. Give immediate pressed feedback and keep the primary action visually distinct. The inset tab bar follows system insets. Keep the last content row reachable above the dock and the keyboard. Use the header Sync semester button for manual sync. Pulling down in Academics only scrolls.

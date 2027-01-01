@@ -52,7 +52,7 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
                 "You’ll need a connection to download files again.")
         },
         confirmButton = {
-            TextButton(onClick = {
+            DialogAction(destructive = true, onClick = {
                 confirming = false
                 scope.launch {
                     try {
@@ -64,8 +64,8 @@ internal fun DownloadedPdfsRow(enabled: Boolean) {
                     }
                     revision++
                 }
-            }) { Text("Clear", color = MsritianTheme.colors.error) }
+            }) { Text("Clear") }
         },
-        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { confirming = false }) { Text("Cancel") } },
+        dismissButton = { DialogAction(onClick = { confirming = false }) { Text("Cancel") } },
     )
 }

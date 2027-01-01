@@ -24,7 +24,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.semantics.selected
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -568,15 +567,15 @@ private fun BackupRestoreSheet(
         pendingRestore?.let { uri ->
             AppAlertDialog(
                 onDismissRequest = { pendingRestore = null },
-                properties = androidx.compose.ui.window.DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn),
                 title = { Text("Restore this backup?") },
                 text = { Text("This can overwrite matching academic records on this device. Local plans and class changes are kept.") },
                 confirmButton = {
-                    TextButton(enabled = !busy && !working, onClick = { pendingRestore = null; restore(uri) }) {
-                        Text("Restore", color = colors.error)
+                    DialogAction(destructive = true, enabled = !busy && !working, onClick = { pendingRestore = null; restore(uri) }) {
+                        Text("Restore")
                     }
                 },
-                dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { pendingRestore = null }) { Text("Cancel") } },
+                dismissButton = { DialogAction(onClick = { pendingRestore = null }) { Text("Cancel") } },
             )
         }
     }

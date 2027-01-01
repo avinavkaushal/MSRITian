@@ -150,7 +150,7 @@ internal fun TimetableEditorSheet(
             title = { Text(stringResource(R.string.timetable_delete_dialog_title)) },
             text = { Text(stringResource(R.string.timetable_delete_dialog_body)) },
             confirmButton = {
-                TertiaryButton(
+                DialogAction(destructive = true,
                     enabled = !busy,
                     modifier = Modifier.testTag("timetable_confirm_delete_button"),
                     onClick = {
@@ -158,11 +158,11 @@ internal fun TimetableEditorSheet(
                         onDelete(editingEntry.id)
                     },
                 ) {
-                    Text(stringResource(R.string.timetable_delete_confirm), color = colors.error)
+                    Text(stringResource(R.string.timetable_delete_confirm))
                 }
             },
             dismissButton = {
-                TertiaryButton(enabled = !busy, onClick = { confirmDelete = false }) {
+                DialogAction(enabled = !busy, onClick = { confirmDelete = false }) {
                     Text(stringResource(R.string.onboarding_cancel))
                 }
             },

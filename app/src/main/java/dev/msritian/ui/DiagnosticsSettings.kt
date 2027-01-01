@@ -50,7 +50,8 @@ internal fun DiagnosticsSettings() {
     }
     preview?.let { report ->
         val entries = remember(report) { report.split("\n\n") }
-        AlertDialog(onDismissRequest = { preview = null }, title = { Text("Diagnostic logs") },
+        AppAlertDialog(onDismissRequest = { preview = null }, title = { Text("Diagnostic logs") },
+            scrollableList = true,
             text = {
                 LazyColumn(Modifier.heightIn(max = 380.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (report.isEmpty()) item {
@@ -61,36 +62,30 @@ internal fun DiagnosticsSettings() {
                 }
             },
             confirmButton = {
-                Column {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        TextButton(onClick = { clear = true }, enabled = report.isNotEmpty()) { Text("Clear logs") }
-                        TextButton(onClick = { preview = null }) { Text("Done") }
-                    }
-                    if (report.isNotEmpty()) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            TextButton(onClick = {
-                                runCatching {
-                                    context.getSystemService(ClipboardManager::class.java)
-                                        .setPrimaryClip(ClipData.newPlainText("MSRITian diagnostics", report))
-                                }.onSuccess { notice("Logs copied") }.onFailure { notice("Couldn’t copy logs") }
-                            }) { Text("Copy logs") }
-                            TextButton(onClick = {
-                                val send = Intent(Intent.ACTION_SEND).setType("text/plain")
-                                    .putExtra(Intent.EXTRA_SUBJECT, "MSRITian diagnostics")
-                                    .putExtra(Intent.EXTRA_TEXT, report)
-                                runCatching { context.startActivity(Intent.createChooser(send, "Share logs")) }
-                                    .onFailure { notice("Couldn’t open sharing") }
-                            }) { Text("Share logs") }
-                        }
-                    }
+                DialogAction(destructive = true, onClick = { clear = true }, enabled = report.isNotEmpty()) { Text("Clear logs") }
+                DialogAction(onClick = { preview = null }) { Text("Done") }
+                if (report.isNotEmpty()) {
+                    DialogAction(onClick = {
+                        runCatching {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("MSRITian diagnostics", report))
+                        }.onSuccess { notice("Logs copied") }.onFailure { notice("Couldn’t copy logs") }
+                    }) { Text("Copy logs") }
+                    DialogAction(onClick = {
+                        val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_SUBJECT, "MSRITian diagnostics")
+                            .putExtra(Intent.EXTRA_TEXT, report)
+                        runCatching { context.startActivity(Intent.createChooser(send, "Share logs")) }
+                            .onFailure { notice("Couldn’t open sharing") }
+                    }) { Text("Share logs") }
                 }
             })
     }
-    if (clear) AlertDialog(onDismissRequest = { clear = false },
+    if (clear) AppAlertDialog(onDismissRequest = { clear = false },
         title = { Text("Clear all diagnostic logs?") },
         text = { Text("This only deletes the report on this device.") },
         confirmButton = {
-            TextButton(onClick = { AppLogs.clear(context); preview = null; clear = false }) { Text("Clear") }
+            DialogAction(destructive = true, onClick = { AppLogs.clear(context); preview = null; clear = false }) { Text("Clear") }
         },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("Cancel") } })
+        dismissButton = { DialogAction(onClick = { clear = false }) { Text("Cancel") } })
 }

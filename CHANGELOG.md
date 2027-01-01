@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Confirmations have larger buttons that stack for long labels. Planner uses singular wording when deleting one archived to-do.
+
 ## 1.0.45 · Dashboard recovery after unlock
 
 - If your saved login is temporarily unavailable when you unlock your phone, MSRITian retries automatically. If it still cannot read your login, tap Try again without re-entering your USN or date of birth.

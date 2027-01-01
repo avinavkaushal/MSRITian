@@ -1,5 +1,11 @@
 # Testing MSRITian
 
+## Glass dialogs · 1 January 2027
+
+The wrapper ran `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleDebugAndroidTest` offline with two workers. All 336 JVM tests passed. Debug APKs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
+
+Pixel 6 API 37.1 emulator passed four synthetic tests covering to-do deletion, single and multiple archived tasks, offline diagnostics with nested Clear, and light input and dark multiple-choice framework prompts. No physical device, API 30, live portal, spoken TalkBack or forced blur transition tested.
+
 ## v1.0.46 (76) · 1 January 2027
 
 **Artifacts.** The production candidate is built at `app/build/outputs/apk/release/app-release-unsigned.apk`. The production signing destination is `app/build/verified/1.0.46/MSRITian-v1.0.46.apk`. Keep the matching checksum and R8 mapping privately beside the signed APK. The debug APK and test APK are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.

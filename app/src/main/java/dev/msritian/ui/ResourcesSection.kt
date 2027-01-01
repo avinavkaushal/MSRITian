@@ -145,9 +145,9 @@ internal fun ResourcesSection(
         title = { Text("Clear recent files?") },
         text = { Text("Your saved files and bookmarks will remain available.") },
         confirmButton = {
-            TextButton(onClick = { library.clearRecents(); clearing = false }) { Text("Clear", color = MsritianTheme.colors.error) }
+            DialogAction(destructive = true, onClick = { library.clearRecents(); clearing = false }) { Text("Clear") }
         },
-        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { clearing = false }) { Text("Cancel") } },
+        dismissButton = { DialogAction(onClick = { clearing = false }) { Text("Cancel") } },
     )
     opener.Reader()
 }

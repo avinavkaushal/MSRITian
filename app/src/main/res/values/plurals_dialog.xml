@@ -1,0 +1,6 @@
+<resources>
+    <plurals name="delete_archived_tasks">
+        <item quantity="one">Delete %1$d completed to-do?</item>
+        <item quantity="other">Delete %1$d completed to-dos?</item>
+    </plurals>
+</resources>

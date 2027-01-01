@@ -5,6 +5,7 @@ import dev.msritian.diagnostics.AppLogs
 import dev.msritian.diagnostics.RequestTrace
 import dev.msritian.ui.PrimaryButton
 import dev.msritian.ui.SecondaryButton
+import dev.msritian.ui.DialogAction
 import dev.msritian.ui.TertiaryButton
 import android.content.Context
 import android.content.Intent
@@ -539,7 +540,7 @@ open class PortalSyncActivity : ComponentActivity() {
             onDismissRequest = { editing = false },
             title = { Text("Secondary verification") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
+                Column {
                     Text("Submit once for this sync. The four digits aren’t saved.")
                     choices.forEachIndexed { index, label ->
                         Row(Modifier.fillMaxWidth().clickable {
@@ -565,7 +566,7 @@ open class PortalSyncActivity : ComponentActivity() {
                 }
             },
             confirmButton = {
-                TertiaryButton(enabled = digits.length == 4, onClick = {
+                DialogAction(enabled = digits.length == 4, onClick = {
                     verification = SecondaryVerification(listOf("father", "mother", "abc")[selected], digits)
                     // The page may have announced readiness before the student opted in.
                     if (uiState.secondaryAvailable) {
@@ -574,7 +575,7 @@ open class PortalSyncActivity : ComponentActivity() {
                     editing = false
                 }) { Text(if (uiState.secondaryAvailable) "Submit in 5 seconds" else "Submit after login") }
             },
-            dismissButton = { TertiaryButton(onClick = { editing = false }) { Text("Cancel") } },
+            dismissButton = { DialogAction(onClick = { editing = false }) { Text("Cancel") } },
         )
     }
 

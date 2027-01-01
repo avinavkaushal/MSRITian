@@ -9,12 +9,9 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +47,7 @@ internal fun AppUpdateDialog(model: UpdateModel) {
         onDismissRequest = { if (state !is UpdateState.Downloading) model.dismiss() },
         title = { Text(title) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (state) {
                     is UpdateState.Available -> {
                         val release = state.release
@@ -79,13 +76,13 @@ internal fun AppUpdateDialog(model: UpdateModel) {
         },
         confirmButton = {
             when (state) {
-                is UpdateState.Available -> PrimaryButton(onClick = {
+                is UpdateState.Available -> DialogAction(primary = true, onClick = {
                     if (Build.VERSION.SDK_INT >= 33 &&
                         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
                     ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                     else model.download(state.release)
                 }) { Text(if (state.resume) "Resume update" else "Update now") }
-                is UpdateState.Ready -> PrimaryButton(onClick = {
+                is UpdateState.Ready -> DialogAction(primary = true, onClick = {
                     try {
                         if (allowed) {
                             check(state.file.isFile)
@@ -99,17 +96,17 @@ internal fun AppUpdateDialog(model: UpdateModel) {
                         model.installerFailed()
                     }
                 }) { Text(if (allowed) "Install" else "Open settings") }
-                is UpdateState.Failure -> TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
+                is UpdateState.Failure -> DialogAction(onClick = {
                     model.dismiss()
                     model.check(automatic = false)
                 }) { Text("Try again") }
-                is UpdateState.Current -> TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = model::dismiss) { Text("Done") }
+                is UpdateState.Current -> DialogAction(onClick = model::dismiss) { Text("Done") }
                 else -> Unit
             }
         },
         dismissButton = {
             if (state !is UpdateState.Current) {
-                TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = model::dismiss) {
+                DialogAction(onClick = model::dismiss) {
                     Text(when (state) {
                         is UpdateState.Available, is UpdateState.Ready -> "Later"
                         is UpdateState.Failure -> "Close"

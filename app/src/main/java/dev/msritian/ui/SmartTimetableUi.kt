@@ -625,7 +625,7 @@ internal fun SmartTimetableOverrideSheet(
             title = { Text("Remove extra class?") },
             text = { Text(selectedCourse?.name.orEmpty()) },
             confirmButton = {
-                TertiaryButton(onClick = {
+                DialogAction(destructive = true, onClick = {
                     removingExtra = false
                     savingLocal = true
                     scope.launch {
@@ -633,9 +633,9 @@ internal fun SmartTimetableOverrideSheet(
                         savingLocal = false
                         onDismiss()
                     }
-                }) { Text("Remove", color = colors.error) }
+                }) { Text("Remove") }
             },
-            dismissButton = { TertiaryButton(onClick = { removingExtra = false }) { Text("Cancel") } },
+            dismissButton = { DialogAction(onClick = { removingExtra = false }) { Text("Cancel") } },
         )
         return
     }

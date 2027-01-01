@@ -204,8 +204,8 @@ internal fun ConfirmDownloadRemoval(onDismiss: () -> Unit, onRemove: () -> Unit)
     onDismissRequest = onDismiss,
     title = { Text("Remove download?") },
     text = { Text("You can download this PDF again.") },
-    confirmButton = { TextButton(onClick = onRemove) { Text("Remove", color = MsritianTheme.colors.error) } },
-    dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = onDismiss) { Text("Cancel") } },
+    confirmButton = { DialogAction(destructive = true, onClick = onRemove) { Text("Remove") } },
+    dismissButton = { DialogAction(onClick = onDismiss) { Text("Cancel") } },
 )
 
 @Composable

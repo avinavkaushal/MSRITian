@@ -279,14 +279,14 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
                 if (source.syllabus != null && courses.isEmpty()) Text("Course index unavailable for this edition.")
             }
         },
-        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { info = false }) { Text("Done") } },
+        confirmButton = { DialogAction(onClick = { info = false }) { Text("Done") } },
     )
     if (searchUnavailable) AppAlertDialog(
         onDismissRequest = { searchUnavailable = false },
         title = { Text("Search PDF") },
         text = { Text("Search this PDF in another reader on this Android version.") },
-        confirmButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { searchUnavailable = false; openWith() }) { Text("Open with") } },
-        dismissButton = { TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = { searchUnavailable = false }) { Text("Cancel") } },
+        confirmButton = { DialogAction(onClick = { searchUnavailable = false; openWith() }) { Text("Open with") } },
+        dismissButton = { DialogAction(onClick = { searchUnavailable = false }) { Text("Cancel") } },
     )
 
     val uriHandler = LocalUriHandler.current
