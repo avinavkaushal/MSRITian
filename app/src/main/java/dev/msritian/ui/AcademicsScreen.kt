@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -404,7 +402,7 @@ private fun CoursesSection(
             .fillMaxWidth()
             .testTag("courses_filter_row"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         availableFilters.forEach { item ->
             val selected = item == effectiveFilter
@@ -415,25 +413,12 @@ private fun CoursesSection(
                 CoursesFilter.THEORY -> stringResource(R.string.courses_filter_theory)
                 CoursesFilter.LAB -> stringResource(R.string.courses_filter_lab)
             }
-            FilterChip(
+            AppFilterChip(
                 selected = selected,
                 onClick = { onFilterChange(item) },
                 modifier = Modifier
                     .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
                     .testTag("courses_filter_${item.name.lowercase()}"),
-                shape = MsritianTheme.shapes.small,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = colors.control,
-                    labelColor = colors.text,
-                    selectedContainerColor = colors.accentContainer,
-                    selectedLabelColor = colors.onAccentContainer,
-                ),
-                border = FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = selected,
-                    borderColor = colors.input,
-                    selectedBorderColor = colors.accent,
-                ),
                 label = {
                     Text(
                         text = label,

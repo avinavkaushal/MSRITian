@@ -1,6 +1,9 @@
 package dev.msritian.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -865,3 +868,38 @@ internal fun SliderResetAction(visible: Boolean, label: String, modifier: Modifi
 internal fun accentButtonColors() = androidx.compose.material3.ButtonDefaults.textButtonColors(
     contentColor = MsritianTheme.colors.accentText,
 )
+
+@Composable
+internal fun AppFilterChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+    label: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = MsritianTheme.colors
+    val motion = ValueAnimator.areAnimatorsEnabled()
+    val fill by animateColorAsState(
+        if (selected) colors.accentContainer else colors.control,
+        if (motion) tween(150) else snap(), label = "Chip fill",
+    )
+    val ink by animateColorAsState(
+        if (selected) colors.onAccentContainer else colors.textPrimary,
+        if (motion) tween(150) else snap(), label = "Chip label",
+    )
+    Box(
+        modifier.heightIn(min = 48.dp).clip(CircleShape)
+            .selectable(selected, enabled = enabled, role = Role.Checkbox, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.heightIn(min = 38.dp).background(fill.copy(alpha = if (enabled) 1f else .55f), CircleShape)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            CompositionLocalProvider(LocalContentColor provides ink.copy(alpha = if (enabled) 1f else .48f)) {
+                ProvideTextStyle(MsritianTheme.typography.captionMedium, label)
+            }
+        }
+    }
+}

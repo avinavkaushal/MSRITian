@@ -144,6 +144,44 @@ class Phase3CoursesUiTest {
     private val app = runner.targetContext.applicationContext as Application
 
     @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun filterChipsWrapKeepTouchSizeAndExposeSelection() {
+        PortalSyncEnvironment.configureTestEnvironment("test-filter-chips.db") { error("Offline chip fixture") }
+        val activity = launch() as MainActivity
+        val selected = mutableStateOf(false)
+        val night = mutableStateOf(false)
+        var clicks = 0
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                        DashboardTheme(night.value) {
+                            androidx.compose.foundation.layout.FlowRow(Modifier.width(170.dp).padding(top = 64.dp)) {
+                                AppFilterChip(selected.value, { selected.value = !selected.value; clicks++ }, { Text("Sem 12") })
+                                AppFilterChip(false, { error("Disabled action") }, { Text("Sem 10") }, enabled = false)
+                            }
+                        }
+                    }
+                }
+            }
+            for (dark in listOf(false, true)) {
+                runner.runOnMainSync { night.value = dark }
+                val chip = awaitNode("Semester option") { it.isCheckable && it.childrenContain("Sem 12") }
+                val other = awaitNode("Disabled option") { it.isCheckable && !it.isEnabled && it.childrenContain("Sem 10") }
+                check(bounds(chip).height() >= 48 * app.resources.displayMetrics.density - 1)
+                check(bounds(chip).bottom <= bounds(other).top)
+                clickFilter("Sem 12")
+                awaitNode("Selected semester") { it.isCheckable && it.childrenContain("Sem 12") && it.isChecked == !dark }
+                assertEquals(if (dark) 2 else 1, clicks)
+            }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase("test-filter-chips.db")
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
     @Test fun homeCalendarCollapseMovesTimetableToExactWeekHeight() {
         val db = "test-calendar-collapse.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline calendar animation fixture") }

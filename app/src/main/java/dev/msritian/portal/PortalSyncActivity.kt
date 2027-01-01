@@ -594,16 +594,17 @@ open class PortalSyncActivity : ComponentActivity() {
                 color = colors.onBackground)
             Text(preview.courses.joinToString(" · ") { it.course.code },
                 style = MaterialTheme.typography.bodyMedium, color = colors.onBackground)
-            for (row in (1..12).chunked(3)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    row.forEach { number ->
-                        androidx.compose.material3.FilterChip(
-                            selected = selected == number,
-                            onClick = { selected = number },
-                            label = { Text("Sem $number") },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        )
-                    }
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.fillMaxWidth(), maxItemsInEachRow = 3,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (number in 1..12) {
+                    dev.msritian.ui.AppFilterChip(
+                        selected = selected == number,
+                        onClick = { selected = number },
+                        label = { Text("Sem $number") },
+                    )
                 }
             }
             PrimaryButton(

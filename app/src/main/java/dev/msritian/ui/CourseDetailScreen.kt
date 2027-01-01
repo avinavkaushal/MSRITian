@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -992,36 +990,23 @@ private fun CourseSimulationsSection(
         }
 
         // Quick target presets (75%, 85%, 90%) + fine slider
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 GOAL_PRESETS.forEach { preset ->
                     val selected = abs(personalGoal - preset) < 0.01
-                    FilterChip(
+                    AppFilterChip(
                         selected = selected,
                         onClick = { storedGoal = preset },
                         modifier = Modifier
                             .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
                             .testTag("goal_preset_${preset.toInt()}"),
-                        shape = MsritianTheme.shapes.small,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.control,
-                            labelColor = colors.text,
-                            selectedContainerColor = colors.accentContainer,
-                            selectedLabelColor = colors.onAccentContainer,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = colors.input,
-                            selectedBorderColor = colors.accent,
-                        ),
                         label = {
                             Text(
                                 text = "${preset.toInt()}%",

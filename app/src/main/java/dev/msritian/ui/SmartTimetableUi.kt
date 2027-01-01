@@ -25,8 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -874,12 +872,12 @@ internal fun SmartTimetableOverrideSheet(
             if (parsedStart != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(55 to "+55 min", 110 to "+1h 50m").forEach { (duration, label) ->
                         val targetEnd = (parsedStart + duration).coerceAtMost(1440)
                         val activePreset = parsedEnd == targetEnd && targetEnd > parsedStart
-                        FilterChip(
+                        AppFilterChip(
                             selected = activePreset,
                             enabled = !disabled && parsedStart < 1440,
                             onClick = {
@@ -887,19 +885,6 @@ internal fun SmartTimetableOverrideSheet(
                                 formError = null
                             },
                             modifier = Modifier.heightIn(min = MsritianButtonDefaults.MinTouchHeight),
-                            shape = MsritianTheme.shapes.small,
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MsritianTheme.colors.control,
-                                labelColor = colors.text,
-                                selectedContainerColor = colors.accentContainer,
-                                selectedLabelColor = colors.onAccentContainer,
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = !disabled,
-                                selected = activePreset,
-                                borderColor = colors.border,
-                                selectedBorderColor = colors.accent,
-                            ),
                             label = { Text(label, style = MsritianTheme.typography.captionMedium) },
                         )
                     }

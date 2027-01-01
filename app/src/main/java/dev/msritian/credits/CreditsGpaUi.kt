@@ -10,9 +10,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.alpha
-import androidx.compose.foundation.horizontalScroll
+import dev.msritian.ui.AppFilterChip
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -251,14 +250,10 @@ internal fun CreditsGpaPage(
                     if (block != null) {
                         Text(block.message, color = colors.muted, style = type.caption)
                         if (block.manual && row.effectiveCredits != 0.0) {
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 AbsoluteGrade.entries.forEach { option ->
                                     val selected = manual[i] == option
-                                    FilterChip(
-                                        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                                            containerColor = MsritianTheme.colors.control,
-                                            selectedContainerColor = MsritianTheme.colors.selectedTab,
-                                        ),
+                                    AppFilterChip(
                                         selected = selected,
                                         onClick = {
                                             if (preview == null) CreditsGpaStore.saveTarget(
@@ -364,21 +359,11 @@ private fun ExamSlider(cie: Double, see: Double, hasCredits: Boolean, finish: ()
             Triple(target, need, "${target.letter} · $value" + if (need == PASS_MINIMUM_SEE) " (pass)" else "")
         }
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         targets.forEach { (target, need, label) ->
-            FilterChip(
-                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
-                    containerColor = colors.control,
-                    selectedContainerColor = colors.selectedTab,
-                ),
+            AppFilterChip(
                 selected = grade == target,
                 enabled = need != null,
-                border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
-                    enabled = need != null,
-                    selected = grade == target,
-                    selectedBorderColor = colors.accent,
-                    selectedBorderWidth = 1.dp,
-                ),
                 onClick = {
                     if (!hasCredits) toast.value.show()
                     else need?.let { onChange(it.toFloat()); finish() }

@@ -1,5 +1,9 @@
 # Portal feasibility and decision log
 
+### Filter chips · 1 January 2027
+
+Ten Material chip call sites now share one checkable control. Let GPA options and semester numbers wrap so long labels stay legible. The CIE scenario options are chips while target presets keep the segmented selector.
+
 ### Alert windows · 1 January 2027
 
 Compose dialogs own a separate window. Use system blur behind that window when available and a nearly opaque elevated surface otherwise. Retain secure flags for sign-out and restore. Gecko prompts keep framework input, list and completion handling. Style the existing buttons after showing the prompt and exclude the date picker.

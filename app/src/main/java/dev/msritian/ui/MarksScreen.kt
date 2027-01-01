@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -569,29 +567,16 @@ private fun MarksTargetCalculatorCard(
                     .fillMaxWidth()
                     .testTag("marks_scenario_row"),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 scenarios.forEach { scenario ->
                     val selected = scenario == selectedScenario
-                    FilterChip(
+                    AppFilterChip(
                         selected = selected,
                         onClick = { onScenarioSelect(scenario) },
                         modifier = Modifier
                             .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
                             .testTag("marks_scenario_${scenario.name.lowercase()}"),
-                        shape = MsritianTheme.shapes.small,
-                        colors = FilterChipDefaults.filterChipColors(
-                            containerColor = colors.control,
-                            labelColor = colors.text,
-                            selectedContainerColor = colors.accentContainer,
-                            selectedLabelColor = colors.onAccentContainer,
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = colors.input,
-                            selectedBorderColor = colors.accent,
-                        ),
                         label = {
                             Text(
                                 text = scenario.label,

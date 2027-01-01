@@ -53,6 +53,8 @@ Show branch and semester only beside Change. In Syllabus and Question papers, ce
 
 ## Type and interaction
 
+Use AppFilterChip for filters and individual options. Give each pill a 38 dp minimum face, 48 dp touch target, 16 dp side padding and an 8 dp gap. Wrap rows and labels as needed. Animate control to accentContainer and textPrimary to onAccentContainer over 150 ms when motion is enabled. Leave CIE target presets and existing segmented duration controls segmented.
+
 Use a 320 dp maximum alert panel with 24 dp minimum side margins, 34 dp corners and a thin light rim. Set Inter titles at 18 sp semibold and messages at 15 sp. Neutral action pills have a 48 dp minimum height and a 10 dp gap. Place Cancel before the action and stack long labels. Use error ink for destructive actions. Keep scrollable reports bounded and actions reachable.
 
 Bundle [Inter](https://github.com/google/fonts/tree/main/ofl/inter) with its SIL Open Font License. Use a compact centred screen heading and one variable sans family for forms, academic figures, navigation and controls. Preserve Android font scaling and flexible row heights. [Apple’s San Francisco license](https://developer.apple.com/fonts/) restricts embedding on Android.

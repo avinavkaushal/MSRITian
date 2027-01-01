@@ -38,8 +38,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -682,25 +680,12 @@ internal fun AttendanceTargetDialog(
         ) {
             for (option in listOf(75, 85)) {
                 val isSelected = currentTarget == option && customInput.isBlank()
-                FilterChip(
+                AppFilterChip(
                     selected = isSelected,
                     onClick = { onSelectTarget(option) },
                     modifier = Modifier
                         .heightIn(min = MsritianButtonDefaults.MinTouchHeight)
                         .testTag("home_target_preset_$option"),
-                    shape = MsritianTheme.shapes.small,
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MsritianTheme.colors.control,
-                        labelColor = colors.text,
-                        selectedContainerColor = colors.accentContainer,
-                        selectedLabelColor = colors.onAccentContainer,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = isSelected,
-                        borderColor = colors.input,
-                        selectedBorderColor = colors.accent,
-                    ),
                     label = {
                         Text(
                             text = stringResource(R.string.home_attendance_target_percent, option),

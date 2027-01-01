@@ -1,5 +1,9 @@
 # Testing MSRITian
 
+## Filter chips · 1 January 2027
+
+Same wrapper checks and APK paths as Glass dialogs. All 336 JVM tests passed. Pixel 6 API 37.1 emulator passed course filters and Marks scenarios, offline GPA persistence and the 170 dp wide double-font chip test in light and dark themes. The first chip test assumed the label owned the checkable state. It passed after locating the checkable parent. No physical device, spoken TalkBack or live portal.
+
 ## Glass dialogs · 1 January 2027
 
 The wrapper ran `:app:testDebugUnitTest :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleDebugAndroidTest` offline with two workers. All 336 JVM tests passed. Debug APKs are `app/build/outputs/apk/debug/app-debug.apk` and `app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`.
