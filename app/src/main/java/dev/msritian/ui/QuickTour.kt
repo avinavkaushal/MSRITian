@@ -29,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import dev.msritian.R
 import dev.msritian.data.*
+import dev.msritian.portal.PortalAccount
+import java.time.LocalDate
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.ui.unit.toSize
@@ -50,8 +52,10 @@ internal enum class QuickTourStep(val title: String, val cue: String, val automa
     CACHE("Downloaded PDF cache", "Manage downloaded PDFs and free up storage whenever you need to."),
 }
 
+private val tourAccountId = "0".repeat(32)
+private val tourProfile = Profile("portal-$tourAccountId-4", "Example Student", 4)
 internal val tourCourse = CourseSnapshot(
-    Course("sample", "sample-1", "EX101", "Example · Mathematics", CourseType.THEORY,
+    Course("sample", tourProfile.id, "EX101", "Example · Mathematics", CourseType.THEORY,
         present = 17, absent = 3, conducted = 20, reportedPercent = 85.0, equalWeight = true,
         finalCie = 36.0, maxCie = 50.0),
     listOf(
@@ -59,6 +63,18 @@ internal val tourCourse = CourseSnapshot(
         Assessment("sample", "b", "Presentation", "Other", Publication.PENDING, maximum = 25.0),
     ),
 )
+
+// No profile, course or task from the signed-in student is needed to preview the screens.
+internal fun tourDashboard(appearance: Appearance, accent: AccentColor, today: LocalDate): DashboardState {
+    val account = PortalAccount(tourAccountId, "EXAMPLE", LocalDate.of(2000, 1, 1))
+    val lesson = TimetableEntry("sample-class", tourProfile.id, tourCourse.course.id,
+        today.dayOfWeek.value, 540, 595, room = "Room 101")
+    return DashboardState(
+        profile = tourProfile, profiles = listOf(tourProfile), account = AccountSummary(account.id, account),
+        courses = listOf(tourCourse), timetable = listOf(lesson),
+        loaded = true, accountLoaded = true, appearance = appearance, accent = accent,
+    )
+}
 
 internal class TourStage(val step: QuickTourStep) {
     val tool = step == QuickTourStep.WIDGET
@@ -110,6 +126,7 @@ internal fun SettleTour(stage: TourStage, scroll: ScrollState) {
             val view = requireNotNull(stage.viewport)
             // Keep the Settings list in place between adjacent tools.
             val delta = when {
+                stage.step == QuickTourStep.SYNC -> 0f
                 stage.step == QuickTourStep.WIDGET && rect.top >= view.top && rect.bottom <= view.bottom - margin -> 0f
                 else -> rect.center.y - view.top - view.height * .38f
             }
@@ -124,7 +141,7 @@ internal fun SettleTour(stage: TourStage, scroll: ScrollState) {
         }
         if (stage.tool) return@LaunchedEffect
         snapshotFlow { stage.bounds != null && stage.viewport != null }.first { it }
-        if (stage.step != QuickTourStep.ADD) {
+        if (stage.step !in listOf(QuickTourStep.ADD, QuickTourStep.ARCHIVE, QuickTourStep.BELL)) {
             val view = requireNotNull(stage.viewport)
             val rect = requireNotNull(stage.bounds)
             val delta = if (stage.step == QuickTourStep.HOME) {
@@ -246,14 +263,9 @@ internal fun QuickTourCard(
                             val liveGlass = backdrop != null && android.os.Build.VERSION.SDK_INT >= 33 &&
                                 LocalView.current.isHardwareAccelerated
                             if (liveGlass) NavigationGlass(backdrop, dark)
-                            // Preserve contrast when the cue is in a separate sheet window.
-                            val wash = when {
-                                liveGlass -> .16f
-                                dark -> .34f
-                                else -> .55f
-                            }
-                            val tint = if (dark) GlassBlack else GlassWhite
-                            Box(Modifier.matchParentSize().background(tint.copy(alpha = wash)))
+                            // The card can sit directly above other labels, even in a separate sheet window.
+                            val panel = MsritianTheme.colors.surfaceElevated
+                            Box(Modifier.matchParentSize().background(panel.copy(alpha = if (liveGlass) .9f else .97f)))
                             Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp)) {
                                 key(step) {
                                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {

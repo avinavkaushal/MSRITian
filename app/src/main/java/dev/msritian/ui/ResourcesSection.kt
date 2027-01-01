@@ -123,7 +123,7 @@ internal fun ResourcesSection(
     val recent = documents.recentDocuments.filter {
         !isImportedPdfKey(it.key) || (it.key !in pending.hidden && library.isAvailable(it.key))
     }.take(3)
-    if (recent.isNotEmpty()) {
+    if (LocalTour.current == null && recent.isNotEmpty()) {
         Column {
             Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 ResourceSectionLabel("Recent files", Modifier.weight(1f))

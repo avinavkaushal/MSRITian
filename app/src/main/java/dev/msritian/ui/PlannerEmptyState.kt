@@ -150,6 +150,7 @@ internal fun EmptyStateGroup(
     budgetSubtitles: Collection<String> = listOfNotNull(subtitle),
     recordAgendaTop: Boolean = false,
     centeredSpace: Dp? = null,
+    centerBelow: Dp? = null,
     artAspectRatio: Float = 1f,
     actions: @Composable (() -> Unit)? = null,
 ) {
@@ -189,7 +190,8 @@ internal fun EmptyStateGroup(
         val copyHeight = with(density) { (titleHeight + supportHeight).toDp() } + 13.dp
         val viewportEnd = viewport - bottomClearance
         // Use the same window-relative centre and copy budget for all empty states.
-        val center = (viewportEnd + (268.dp + 48.dp * (density.fontScale - 1f).coerceAtLeast(0f))) / 2f
+        val start = centerBelow ?: (268.dp + 48.dp * (density.fontScale - 1f).coerceAtLeast(0f))
+        val center = (viewportEnd + start) / 2f
         val agendaTop = motion.agendaTop?.takeIf { it.first == viewport }?.second ?: 0.dp
         val artSize = if (centeredSpace != null) {
             (centeredSpace - copyHeight - 5.dp).coerceIn(32.dp, 96.dp)

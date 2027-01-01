@@ -488,14 +488,15 @@ internal fun PlannerScreen(
 
     val archived = state.plans.filter { planDestination(it) == PlannerView.ARCHIVE }
     val pulse = remember(profile?.id, view) { Animatable(0f) }
-    var previous by remember(profile?.id, view) { mutableStateOf<Int?>(null) }
+    var previousOpen by remember(profile?.id, view) { mutableStateOf(emptySet<String>()) }
     var announced by remember(profile?.id, view) { mutableStateOf(false) }
-    LaunchedEffect(archived.size, state.loaded, view, profile?.id) {
-        val before = previous
-        previous = if (state.loaded) archived.size else null
+    LaunchedEffect(state.plans, state.loaded, view, profile?.id) {
+        val completed = archived.any { it.id in previousOpen }
+        previousOpen = if (state.loaded) state.plans.filter { planDestination(it) == PlannerView.AGENDA }
+            .mapTo(mutableSetOf()) { it.id } else emptySet()
         announced = false
         pulse.snapTo(0f)
-        if (view == PlannerView.AGENDA && state.loaded && before != null && archived.size > before) {
+        if (view == PlannerView.AGENDA && state.loaded && completed) {
             announced = true
             if (animatorsEnabled) pulse.animateTo(0f, keyframes {
                 durationMillis = 420
@@ -507,6 +508,10 @@ internal fun PlannerScreen(
     }
     val header = LocalPageControls.current
     if (header != null && view == PlannerView.AGENDA) {
+        DisposableEffect(header, pulse) {
+            header.archivePulse = { pulse.value }
+            onDispose { header.archivePulse = null }
+        }
         DisposableEffect(header, announced) {
             header.archivedAnnouncement = announced
             onDispose { header.archivedAnnouncement = false }

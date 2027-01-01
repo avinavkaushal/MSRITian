@@ -69,7 +69,6 @@ import dev.msritian.data.SimulationBaselineMode
 import dev.msritian.data.attendanceBenchmarkBand
 import dev.msritian.data.computeAttendanceTargetStats
 import dev.msritian.data.computeWhatIfProjection
-import dev.msritian.data.dayOfWeekShortName
 import dev.msritian.data.formatTimeMinute
 import dev.msritian.data.groupCourseSlotsByDate
 import dev.msritian.data.hasConsistentPositiveCounts
@@ -78,6 +77,8 @@ import dev.msritian.data.isBelowTarget
 import dev.msritian.data.meetsTargetCounts
 import dev.msritian.data.monthAttendanceSummary
 import dev.msritian.data.monthGridWeeks
+import dev.msritian.data.weekDates
+import dev.msritian.data.weekStartFor
 import dev.msritian.data.parseSlotDateOrNull
 import dev.msritian.data.partitionAttendance
 import dev.msritian.data.simulationBaseline
@@ -365,7 +366,7 @@ private fun CountTile(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CourseCalendarCard(
+internal fun CourseCalendarCard(
     course: Course,
     slots: List<AttendanceSlot>,
     today: LocalDate,
@@ -377,16 +378,11 @@ private fun CourseCalendarCard(
     val latestSlotDate = remember(slotsByDate, today) { initialCourseCalendarDate(slotsByDate, today) }
 
     var selectedDateIso by rememberSaveable(course.id) { mutableStateOf(today.toString()) }
-    var displayedMonthIso by rememberSaveable(course.id) {
-        mutableStateOf(YearMonth.from(today).toString())
-    }
-
+    var expanded by rememberSaveable(course.id) { mutableStateOf(false) }
     val selectedDate = remember(selectedDateIso, today) {
         runCatching { LocalDate.parse(selectedDateIso) }.getOrElse { today }
     }
-    val displayedMonth = remember(displayedMonthIso, today) {
-        runCatching { YearMonth.parse(displayedMonthIso) }.getOrElse { YearMonth.from(today) }
-    }
+    val displayedMonth = YearMonth.from(selectedDate)
     val monthTitle = remember(displayedMonth, locale) {
         DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
     }
@@ -396,150 +392,122 @@ private fun CourseCalendarCard(
     val hasAdvanceSlots = remember(slotsByDate, today) {
         slotsByDate.values.any { it.isAdvance(today) }
     }
-    val weeks = remember(displayedMonth) {
-        val monthWeeks = monthGridWeeks(displayedMonth)
-        // Keep the controls and the content below the grid in place across months.
-        monthWeeks + List(6 - monthWeeks.size) { List<LocalDate?>(7) { null } }
-    }
+    val weeks = remember(displayedMonth) { monthGridWeeks(displayedMonth) }
     fun showMonth(month: YearMonth) {
         val date = slotsByDate.keys
             .filter { YearMonth.from(it) == month }
             .maxOrNull()
             ?: if (YearMonth.from(today) == month) today else month.atDay(1)
-        displayedMonthIso = month.toString()
         selectedDateIso = date.toString()
+    }
+    fun navigate(next: Boolean) {
+        val step = if (next) 1L else -1L
+        val anchor = LocalDate.parse(selectedDateIso)
+        if (expanded) showMonth(YearMonth.from(anchor).plusMonths(step))
+        else selectedDateIso = anchor.plusWeeks(step).toString()
     }
     val selectedDaySlots = remember(slotsByDate, selectedDate) {
         slotsByDate[selectedDate]?.slots.orEmpty()
     }
 
     GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = MsritianButtonDefaults.MinTouchHeight),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.course_detail_calendar_title),
-                modifier = Modifier.weight(1f),
-                style = MsritianTheme.typography.headline,
-                color = colors.text,
+        @Composable
+        fun Step(forward: Boolean) {
+            val period = if (expanded) "month" else "week"
+            val direction = if (forward) "next" else "prev"
+            DayStepButton(
+                forward = forward,
+                label = if (forward) "Next $period" else "Previous $period",
+                modifier = Modifier.testTag("course_calendar_${direction}_$period"),
+                onClick = { navigate(forward) },
             )
-            if (slotsByDate.isNotEmpty() && selectedDate != latestSlotDate) {
-                TertiaryButton(
-                    onClick = {
-                        displayedMonthIso = YearMonth.from(latestSlotDate).toString()
-                        selectedDateIso = latestSlotDate.toString()
-                    },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("course_calendar_latest_button"),
-                ) {
-                    Text(stringResource(R.string.course_detail_calendar_latest))
-                }
-            } else {
-                Text(
-                    text = "${slots.size} ${if (slots.size == 1) "session" else "sessions"}",
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                    style = MsritianTheme.typography.caption.tabularFigures(),
-                    color = colors.muted,
-                )
-            }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            DayStepButton(
-                forward = false,
-                label = "Previous month",
-                modifier = Modifier.testTag("course_calendar_prev_month"),
-                onClick = { showMonth(displayedMonth.minusMonths(1)) },
-            )
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = monthTitle,
-                    style = MsritianTheme.typography.subheadline,
-                    color = colors.text,
-                    modifier = Modifier.testTag("course_calendar_month_label"),
-                )
-                val summaryText = when {
-                    monthSummary.elapsedTotal > 0 && monthSummary.advanceCount > 0 ->
-                        "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent · ${monthSummary.advanceCount} in advance"
-                    monthSummary.elapsedTotal > 0 ->
-                        "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent"
-                    monthSummary.advanceCount > 0 ->
-                        "${monthSummary.advanceCount} recorded in advance"
-                    else ->
-                        "No recorded sessions"
+        CalendarHeader(
+            title = monthTitle,
+            tagPrefix = "course_calendar",
+            expanded = expanded,
+            onToggle = { expanded = !expanded },
+            shortcut = stringResource(if (slotsByDate.isEmpty()) R.string.home_calendar_today else R.string.course_detail_calendar_latest),
+            shortcutTag = "course_calendar_latest_button",
+            shortcutEnabled = selectedDate != latestSlotDate,
+            onShortcut = { selectedDateIso = latestSlotDate.toString() },
+        ) { forward ->
+            if (expanded) Step(forward)
+        }
+
+        @Composable
+        fun CalendarRow(week: List<LocalDate?>) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                week.forEach { date ->
+                    if (date == null) {
+                        Spacer(
+                            Modifier
+                                .weight(1f)
+                                .height(MsritianButtonDefaults.MinTouchHeight),
+                        )
+                    } else {
+                        val dayAttendance = slotsByDate[date]
+                        CourseCalendarDayCell(
+                            dateFormatter = dateFormatter,
+                            date = date,
+                            dayAttendance = dayAttendance,
+                            isSelected = date == selectedDate,
+                            isToday = date == today,
+                            isAdvance = dayAttendance?.isAdvance(today) == true && dayAttendance.slots.isNotEmpty(),
+                            modifier = Modifier.weight(1f),
+                            onClick = { selectedDateIso = date.toString() },
+                        )
+                    }
+                }
+            }
+        }
+        val weekStart = weekStartFor(selectedDate)
+        CalendarGridTransition(
+            monthExpanded = expanded,
+            rowCount = weeks.size,
+            selectedWeek = weeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0),
+            modifier = Modifier.testTag("course_calendar_grid").sectionSwipe { navigate(it) },
+            weekContent = { CalendarRow(remember(weekStart) { weekDates(weekStart) }) },
+            monthContent = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    weeks.forEach { CalendarRow(it) }
+                }
+            },
+        )
+
+        val summaryText = when {
+            monthSummary.elapsedTotal > 0 && monthSummary.advanceCount > 0 ->
+                "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent · ${monthSummary.advanceCount} in advance"
+            monthSummary.elapsedTotal > 0 ->
+                "${monthSummary.elapsedPresent} present · ${monthSummary.elapsedAbsent} absent"
+            monthSummary.advanceCount > 0 ->
+                "${monthSummary.advanceCount} recorded in advance"
+            else ->
+                "No recorded sessions"
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (!expanded) {
+                    val range = remember(weekStart, locale) {
+                        val format = DateTimeFormatter.ofPattern("d MMM", locale)
+                        "${format.format(weekStart)} – ${format.format(weekStart.plusDays(6))}"
+                    }
+                    Text(range, style = MsritianTheme.typography.subheadline, color = colors.text)
                 }
                 Text(
-                    text = summaryText,
+                    text = if (expanded) summaryText else "Month total · $summaryText",
                     style = MsritianTheme.typography.caption.tabularFigures(),
                     color = colors.muted,
                     modifier = Modifier.testTag("course_calendar_month_summary"),
                 )
             }
-            DayStepButton(
-                forward = true,
-                label = "Next month",
-                modifier = Modifier.testTag("course_calendar_next_month"),
-                onClick = { showMonth(displayedMonth.plusMonths(1)) },
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            (1..7).forEach { day ->
-                Text(
-                    text = dayOfWeekShortName(day, locale),
-                    style = MsritianTheme.typography.captionMedium,
-                    color = colors.muted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("course_calendar_grid"),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            weeks.forEach { week ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    week.forEach { date ->
-                        if (date == null) {
-                            Spacer(
-                                Modifier
-                                    .weight(1f)
-                                    .height(MsritianButtonDefaults.MinTouchHeight),
-                            )
-                        } else {
-                            val dayAttendance = slotsByDate[date]
-                            CourseCalendarDayCell(
-                                dateFormatter = dateFormatter,
-                                date = date,
-                                dayAttendance = dayAttendance,
-                                isSelected = date == selectedDate,
-                                isToday = date == today,
-                                isAdvance = dayAttendance?.isAdvance(today) == true && dayAttendance.slots.isNotEmpty(),
-                                modifier = Modifier.weight(1f),
-                                onClick = { selectedDateIso = date.toString() },
-                            )
-                        }
-                    }
-                }
+            if (!expanded) {
+                Step(false)
+                Step(true)
             }
         }
 

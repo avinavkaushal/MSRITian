@@ -143,7 +143,6 @@ class Phase3CoursesUiTest {
     private val runner = InstrumentationRegistry.getInstrumentation()
     private val app = runner.targetContext.applicationContext as Application
 
-    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun filterChipsWrapKeepTouchSizeAndExposeSelection() {
         PortalSyncEnvironment.configureTestEnvironment("test-filter-chips.db") { error("Offline chip fixture") }
         val activity = launch() as MainActivity
@@ -182,6 +181,166 @@ class Phase3CoursesUiTest {
         }
     }
 
+    @Test fun calendarsSwipeAcrossYearAndLeapDayWithoutLosingSelection() {
+        val db = "test-calendar-swipes.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline calendar fixture") }
+        val activity = launch() as MainActivity
+        val profile = Profile("fixture-calendar", "Calendar Example", 4)
+        val today = LocalDate.of(2023, 12, 31)
+        val course = mutableStateOf(true)
+        val calendars = listOf(true, false).associateWith { androidx.compose.foundation.ScrollState(0) }
+        val extend = mutableStateOf(false)
+        fun cell(date: LocalDate, selected: Boolean = false): AccessibilityNodeInfo {
+            val prefix = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.getDefault()).format(date)
+            return awaitNode("Calendar day $date, selected=$selected, course=${course.value}") { day ->
+                day.contentDescription?.toString()?.startsWith(prefix) == true &&
+                    (!selected || generateSequence(day) { it.parent }.any { it.isSelected })
+            }
+        }
+        fun swipe(date: LocalDate, left: Boolean) {
+            runner.uiAutomation.waitForIdle(400, 5000)
+            val y = bounds(cell(date)).centerY()
+            val width = app.resources.displayMetrics.widthPixels
+            val from = if (left) width * 3 / 4 else width / 4
+            runner.uiAutomation.executeShellCommand("input swipe $from $y ${width - from} $y 300").use {
+                android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+            }
+        }
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    DashboardTheme(course.value) {
+                        Column(Modifier.fillMaxSize().verticalScroll(calendars.getValue(course.value)).padding(20.dp, 56.dp)) {
+                            if (course.value) CourseCalendarCard(tourCourse.course, emptyList(), today)
+                            else HomeScreen(DashboardState(profile = profile), busy = false, error = null, today = today,
+                                onSyncClick = {}, onEditClass = {}, attendanceTarget = 85, labBatch = null,
+                                onOpenBelowTargetCourses = {})
+                            if (extend.value) Box(Modifier.padding(vertical = 400.dp))
+                        }
+                    }
+                }
+            }
+            for (attendance in listOf(true, false)) {
+                runner.runOnMainSync { course.value = attendance }
+                awaitLabel(if (attendance) "Next week" else "Today")
+                cell(today, true)
+                // Test the resting grid before any pager transitions. Give the outer page
+                // enough overflow for the swipe, then remove it before date discovery.
+                runner.runOnMainSync { extend.value = true }
+                val page = calendars.getValue(attendance)
+                val deadline = SystemClock.uptimeMillis() + 5000
+                while (page.maxValue !in 1 until Int.MAX_VALUE && SystemClock.uptimeMillis() < deadline) {
+                    SystemClock.sleep(50)
+                }
+                runner.uiAutomation.waitForIdle(400, 5000)
+                val y = bounds(cell(today, true)).centerY()
+                val x = app.resources.displayMetrics.widthPixels / 2
+                val start = page.value
+                check(page.maxValue > start)
+                runner.uiAutomation.executeShellCommand("input swipe $x $y $x ${y / 2} 350").use {
+                    android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes()
+                }
+                runner.uiAutomation.waitForIdle(400, 5000)
+                check(page.value > start) { "Vertical swipe at $y failed for attendance=$attendance, scroll=$start to ${page.value}" }
+                runner.runOnMainSync { extend.value = false }
+                runner.uiAutomation.waitForIdle(400, 5000)
+                captureResourceFrame("calendar-week-$attendance")
+                swipe(today, true)
+                cell(today.plusWeeks(1), true)
+                swipe(today.plusWeeks(1), false)
+                cell(today, true)
+                click("Month")
+                awaitLabel("Next month")
+                // Wait for the 300 ms expansion before targeting a row that moves with the grid.
+                SystemClock.sleep(550)
+                captureResourceFrame("calendar-month-$attendance")
+                swipe(today.minusWeeks(2), true)
+                awaitLabelContaining("January 2024")
+                swipe(LocalDate.of(2024, 1, 15), true)
+                awaitLabelContaining("February 2024")
+                swipe(LocalDate.of(2024, 2, 15), false)
+                awaitLabelContaining("January 2024")
+                click("Next month")
+                awaitLabelContaining("February 2024")
+                val leap = LocalDate.of(2024, 2, 29)
+                SystemClock.sleep(550)
+                runner.uiAutomation.waitForIdle(400, 5000)
+                val target = bounds(cell(leap))
+                pressAt(target.exactCenterX(), target.exactCenterY())
+                cell(leap, true)
+                click("Week")
+                cell(leap, true)
+                if (attendance) {
+                    val next = awaitNode("Next week") { it.contentDescription?.toString() == "Next week" }
+                    val previous = awaitNode("Previous week") { it.contentDescription?.toString() == "Previous week" }
+                    for (button in listOf(next, previous)) {
+                        val action = generateSequence(button) { it.parent }.first { it.isClickable }
+                        check(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    }
+                    runner.waitForIdleSync()
+                    cell(leap, true)
+                    click("Next week")
+                    cell(leap.plusWeeks(1), true)
+                    click("Previous week")
+                    cell(leap, true)
+                } else {
+                    click("Today")
+                    cell(today, true)
+                }
+            }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @Test fun pdfSelectionPanelKeepsFallbackAndNativeActionsReachable() {
+        val db = "test-pdf-selection.db"
+        PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline PDF fixture") }
+        val activity = launch() as MainActivity
+        val mode = mutableStateOf(0)
+        val actions = listOf("Open with", "Copy", null)
+        val messages = listOf("Text selection is unavailable on this Android version.", "Text selected", "No selectable text on this page.")
+        var handled = 0
+        try {
+            runner.runOnMainSync {
+                activity.setContent {
+                    val index = mode.value
+                    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, if (index == 0) 2f else 1f)) {
+                        DashboardTheme(index != 0) {
+                            Column(Modifier.width(296.dp).padding(top = 64.dp)) {
+                                SelectionPanel(messages[index], actions[index], { handled++ }, { handled++ })
+                            }
+                        }
+                    }
+                }
+            }
+            for (index in actions.indices) {
+                runner.runOnMainSync { mode.value = index }
+                val message = bounds(awaitNode("Selection status") { it.text?.toString() == messages[index] })
+                fun button(label: String) = bounds(awaitNode(label) { it.isClickable && it.childrenContain(label) })
+                val dismiss = button("Dismiss")
+                check(dismiss.top >= message.bottom && dismiss.height() >= 48 * app.resources.displayMetrics.density - 1)
+                actions[index]?.let { label ->
+                    val action = button(label)
+                    check(kotlin.math.abs(dismiss.width() - action.width()) <= 1 && !android.graphics.Rect.intersects(dismiss, action))
+                    click(label)
+                } ?: click("Dismiss")
+                assertEquals(index + 1, handled)
+            }
+        } finally {
+            runner.runOnMainSync { activity.finish() }
+            runner.waitForIdleSync()
+            DashboardModel.closeSharedDatabase()
+            app.deleteDatabase(db)
+            PortalSyncEnvironment.clearTestEnvironment()
+        }
+    }
+
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
     @Test fun homeCalendarCollapseMovesTimetableToExactWeekHeight() {
         val db = "test-calendar-collapse.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline calendar animation fixture") }
@@ -1282,6 +1441,26 @@ class Phase3CoursesUiTest {
         }
     }
 
+    @Test fun favouriteRemovalRetriesAfterTemporaryFileFailure() = runBlocking {
+        val removals = dev.msritian.resources.SavedRemovals.get(app)
+        val key = "pyq-${java.util.UUID.randomUUID()}"
+        // A non-empty directory at the synthetic file path makes deleteIfExists fail once.
+        val directory = File(app.filesDir, "syllabus/$key.pdf")
+        check(directory.mkdirs())
+        val blocker = File(directory, "fixture")
+        try {
+            check(blocker.createNewFile())
+            removals.stage(setOf(key), 100)
+            withTimeout(5000) { removals.state.first { it.retrying && key in it.pending } }
+            check(blocker.delete())
+            withTimeout(12000) { removals.state.first { !it.retrying && key in it.deletedImports } }
+            check(!directory.exists() && key !in removals.state.value.pending)
+        } finally {
+            blocker.delete()
+            directory.delete()
+        }
+    }
+
     @Test fun resourcesOpenOfflineWithoutPortalCourses() {
         val db = "test-resources.db"
         PortalSyncEnvironment.configureTestEnvironment(db) { error("Offline fixture") }
@@ -1451,6 +1630,20 @@ class Phase3CoursesUiTest {
                 check(removeId.first.performAction(removeId.second))
                 click("Undo")
                 awaitLabel("Synthetic Circuits")
+                if (appearance == Appearance.DARK) {
+                    val last = awaitNode("Last favourite") { row ->
+                        row.actionList.any { it.label?.toString() == "Remove from Favourites" }
+                    }
+                    check(last.performAction(last.actionList.first { it.label?.toString() == "Remove from Favourites" }.id))
+                    awaitLabel("Undo")
+                    fun emptyBounds() = bounds(awaitNode("Empty favourites") { it.text?.toString() == "No favourites yet" })
+                    val before = emptyBounds()
+                    runBlocking { withTimeout(15_000L) {
+                        dev.msritian.resources.SavedRemovals.get(app).state.first { it.pending.isEmpty() }
+                    } }
+                    assertNoLabel("Undo")
+                    assertEquals(before, emptyBounds())
+                }
                 click("Back to Resources")
                 awaitLabel("Recent files")
                 ResourceLibrary(app).setFavourite(archive.key, false)
@@ -1550,7 +1743,20 @@ class Phase3CoursesUiTest {
                 click("Replay quick tour")
                 awaitLabel("Skip tour")
                 captureResourceFrame("tour-${theme.name.lowercase(Locale.ROOT)}")
-                click("Skip tour")
+                if (theme == Appearance.LIGHT) {
+                    click("Skip tour")
+                } else {
+                    for (step in QuickTourStep.entries) {
+                        awaitNode("Tour target ${step.name}") { it.isHeading && it.text?.toString() == step.title }
+                        awaitLabel(step.cue)
+                        if (InstrumentationRegistry.getArguments().getString("frames") == "true") {
+                            SystemClock.sleep(600)
+                            captureResourceFrame("tour-step-${step.ordinal}")
+                        }
+                        click(if (step == QuickTourStep.CACHE) "Done" else "Next")
+                    }
+                    awaitLabel(app.expectedHomeGreeting())
+                }
             }
         } finally {
             activity?.let { runner.runOnMainSync { it.finish() } }
@@ -2627,7 +2833,22 @@ class Phase3CoursesUiTest {
                 org.junit.Assert.assertTrue("Course badge gap including text padding was $gap dp", gap in 18f..20f)
                 captureResourceFrame(frame)
             }
-            checkSlide(true) { click("Motion Sample") }
+            val durations = java.util.concurrent.CopyOnWriteArrayList<Long>()
+            val thread = android.os.HandlerThread("CourseEntry").apply { start() }
+            val metrics = android.view.Window.OnFrameMetricsAvailableListener { _, frame, _ ->
+                durations.add(frame.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1_000_000L)
+            }
+            activity.window.addOnFrameMetricsAvailableListener(metrics, android.os.Handler(thread.looper))
+            try {
+                checkSlide(true) { click("Motion Sample") }
+            } finally {
+                activity.window.removeOnFrameMetricsAvailableListener(metrics)
+                thread.quitSafely()
+            }
+            runner.sendStatus(0, Bundle().apply {
+                putLong("course_entry_max_ms", durations.maxOrNull() ?: -1)
+                putInt("course_entry_frames", durations.size)
+            })
             checkCourseHeader("Back to courses", "attendance-detail")
             val dispatcher = (activity as MainActivity).onBackPressedDispatcher
             fun offset(): Float {

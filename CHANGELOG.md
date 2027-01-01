@@ -2,8 +2,9 @@
 
 ## Unreleased
 
+- Attendance starts in week view. Switch to a month or swipe the date grid to navigate. The tour now shows the current header, and completing a to-do highlights Archive.
+- The empty Favourites screen stays put when Undo disappears. PDF selection messages and actions are easier to read.
 - Course filters, GPA options and semester choices now use rounded chips that wrap on smaller screens.
-
 - Confirmations have larger buttons that stack for long labels. Planner uses singular wording when deleting one archived to-do.
 
 ## 1.0.45 · Dashboard recovery after unlock

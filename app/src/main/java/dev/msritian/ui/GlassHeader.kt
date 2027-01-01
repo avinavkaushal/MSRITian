@@ -57,6 +57,7 @@ internal data class HeaderPage(
 // Destination-owned handlers keep their original picker, download and reader lifetimes.
 internal class PageControls {
     var action by mutableStateOf<HeaderAction?>(null)
+    var archivePulse by mutableStateOf<(() -> Float)?>(null)
     var archivedAnnouncement by mutableStateOf(false)
     var rightBounds by mutableStateOf<androidx.compose.ui.geometry.Rect?>(null)
 
@@ -118,6 +119,13 @@ private fun HeaderButton(
     overrideAction: HeaderAction? = null, syncOpacity: () -> Float = { 0f },
 ) {
     val current = overrideAction ?: if (detail) child else parent
+    val preview = when (current?.icon) {
+        HeaderIcon.ARCHIVE -> Modifier.tourAnchor(QuickTourStep.ARCHIVE)
+        HeaderIcon.BELL_ON, HeaderIcon.BELL_OFF -> Modifier.tourAnchor(QuickTourStep.BELL)
+        HeaderIcon.SETTINGS -> Modifier.tourEntry(QuickTourStep.SYNC)
+        else -> Modifier
+    }
+    val pulse = if (motion && current?.icon == HeaderIcon.ARCHIVE) LocalPageControls.current?.archivePulse else null
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val press = animateFloatAsState(if (pressed && motion) .94f else 1f,
@@ -149,12 +157,16 @@ private fun HeaderButton(
         else remember(presence) { mutableFloatStateOf(presence) }
     val parentAlpha = { visibility.value * (1f - fraction()) }
     val childAlpha = { if (child == null) 0f else fraction() }
-    Box(Modifier.width(width).height(48.dp).then(target), contentAlignment = Alignment.Center) {
+    Box(Modifier.width(width).height(48.dp).then(preview).then(target), contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxSize().graphicsLayer {
-            scaleX = press.value
+            scaleX = press.value * (1f + .18f * (pulse?.invoke() ?: 0f))
             scaleY = scaleX
         }, contentAlignment = Alignment.Center) {
             HeaderLens(backdrop) { maxOf(parentAlpha() + childAlpha(), syncOpacity()) }
+            if (pulse != null) {
+                Box(Modifier.matchParentSize().padding(3.dp).graphicsLayer { alpha = .56f * pulse() }
+                    .testTag("header_archive_glow").background(MsritianTheme.colors.accent, CircleShape))
+            }
             if (!motion) {
                 HeaderGlyph(current?.icon, current?.enabled == true)
             } else {

@@ -19,6 +19,9 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -457,29 +460,23 @@ private fun ReaderBody(source: ReaderSource, doc: Document, initial: Int, close:
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (selectionText != null || selectionMessage != null) {
-                Surface(
-                    Modifier.padding(horizontal = 8.dp), shape = RoundedCornerShape(16.dp),
-                    color = MsritianTheme.colors.surfaceElevated,
-                ) {
-                    FlowRow(
-                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        itemVerticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            selectionMessage ?: "Text selected",
-                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                        if (selectionText != null) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = {
+                SelectionPanel(
+                    message = selectionMessage ?: "Text selected",
+                    action = when {
+                        selectionText != null -> "Copy"
+                        !nativeSelection -> "Open with"
+                        else -> null
+                    },
+                    dismiss = ::clearSelection,
+                    perform = {
+                        if (selectionText != null) {
                             context.getSystemService(ClipboardManager::class.java)
                                 .setPrimaryClip(ClipData.newPlainText("PDF text", selectionText))
                             clearSelection()
-                        }) { Text("Copy") }
-                        if (!nativeSelection) TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = openWith) { Text("Open with") }
-                        TextButton(colors = dev.msritian.ui.accentButtonColors(), onClick = ::clearSelection) { Text("Dismiss") }
-                    }
-                }
+                        } else openWith()
+                    },
+                    modifier = Modifier.weight(1f, fill = false),
+                )
             }
             if (chromeVisible && !imeShown) Box(Modifier.chrome(1f)) {
                 Box(Modifier.fillMaxWidth().onSizeChanged { actionsHeight = it.height }) {
@@ -581,3 +578,35 @@ internal fun visiblePdfPageIndex(layout: LazyListLayoutInfo, fallback: Int): Int
 internal fun visiblePdfPageHeight(offset: Int, size: Int, start: Int, end: Int): Int =
     (minOf(offset + size, end) - maxOf(offset, start)).coerceAtLeast(0)
 
+
+@Composable
+internal fun SelectionPanel(
+    message: String,
+    action: String?,
+    dismiss: () -> Unit,
+    perform: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ElevatedTheme {
+        val colors = MsritianTheme.colors
+        Surface(
+            modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(horizontal = 12.dp, vertical = 6.dp).widthIn(max = 480.dp).fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.textSecondary.copy(alpha = .8f)),
+            shadowElevation = 5.dp,
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, lineHeight = 21.sp),
+                    color = colors.textPrimary)
+                PromptActions {
+                    DialogAction(onClick = dismiss) { Text("Dismiss") }
+                    if (action != null) DialogAction(onClick = perform) { Text(action, color = colors.accentText) }
+                }
+            }
+        }
+    }
+}

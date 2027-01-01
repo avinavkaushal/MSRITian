@@ -1,5 +1,11 @@
 # Portal feasibility and decision log
 
+### Shared header feedback and calendars · 1 January 2027
+
+Source review of a758250 showed that the shared header received the Archive announcement while only the inline icon read the pulse. Publish the pulse to the visible button and trigger it on an open-to-archived transition for the same task and profile. The tour now uses the glass header, preview scroll positions and a sample dashboard. Favourites already draws Undo in the scaffold. Its variable clearance belongs only to populated results.
+
+Use one calendar header and weekday row across Home and Attendance. Omit the redundant Attendance calendar title. In month view, center the month and both arrows across the card and align Today or Latest and Week to the right on the next row. Keep Latest for recorded sessions and show Today for an empty calendar. Use the actual weeks in the displayed month. The first shared-header preview wrapped controls when week arrows flanked the title. Place those arrows next to the week range below the grid to match Home’s compact week heading. Keep Home’s two pagers. Attendance uses the same height transition, a single date for the visible month and selected day, and one navigation path for arrows and swipes. The emulator caught a reversed swipe using a stale date. Read the selection when committing navigation. Week paging keeps the weekday and month paging preserves the existing latest-session rule. With motion disabled, returning from leap day to Today also failed on Home. Two paths moved the week pager. Let the guarded date effect own the jump so a settled-page callback cannot carry the former weekday into the target week.
+
 ### Filter chips · 1 January 2027
 
 Ten Material chip call sites now share one checkable control. Let GPA options and semester numbers wrap so long labels stay legible. The CIE scenario options are chips while target presets keep the segmented selector.

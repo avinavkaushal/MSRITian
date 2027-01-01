@@ -712,7 +712,7 @@ class PortalDashboardTest {
             click("Fictional Systems Lab")
             awaitLabel("Fictional Systems Lab")
             assertNoLabel("75% & 85% benchmarks")
-            awaitLabel(app.getString(R.string.course_detail_calendar_title))
+            awaitLabel(app.getString(R.string.home_calendar_month_toggle))
             if (LocalDate.now() != LocalDate.of(2026, 5, 11)) click(app.getString(R.string.course_detail_calendar_latest))
             awaitLabelContaining(
                 DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())

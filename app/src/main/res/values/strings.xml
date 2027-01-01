@@ -135,7 +135,6 @@
     <string name="courses_show_all_action">Show all courses</string>
 
     <string name="course_detail_back">Courses</string>
-    <string name="course_detail_calendar_title">Attendance calendar</string>
     <string name="course_detail_calendar_latest">Latest</string>
     <string name="course_detail_whatif_title">What-if simulator</string>
     <string name="course_detail_reset">Reset</string>

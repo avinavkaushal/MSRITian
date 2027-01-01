@@ -803,7 +803,7 @@ private fun CalendarScheduleCard(
         DateTimeFormatter.ofPattern("MMMM yyyy", locale).format(displayedMonth.atDay(1))
     }
     GroupedCard(
-        modifier = Modifier.testTag("home_calendar_schedule_card"),
+        modifier = calendarAnchor.testTag("home_calendar_schedule_card"),
         contentPadding = PaddingValues(0.dp),
         verticalArrangement = Arrangement.Top,
     ) {
@@ -813,208 +813,114 @@ private fun CalendarScheduleCard(
                 .padding(start = HomeSpacing.CardInset, end = HomeSpacing.CardInset, top = HomeSpacing.CardInset, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(HomeSpacing.SectionGap),
         ) {
-            FlowRow(
-                modifier = calendarAnchor.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (monthExpanded) {
-                        DayStepButton(
-                            forward = false,
-                            label = "Previous month",
-                            enabled = monthPagerState.currentPage > 0,
-                            modifier = Modifier.testTag("home_month_prev_button"),
-                            onClick = {
-                                val target = monthPagerState.currentPage - 1
-                                scope.launch {
-                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                    else monthPagerState.scrollToPage(target)
-                                }
-                            },
-                        )
+            CalendarHeader(
+                title = monthTitle,
+                tagPrefix = "home_calendar",
+                expanded = monthExpanded,
+                onToggle = onToggleMonth,
+                shortcut = stringResource(R.string.home_calendar_today),
+                shortcutTag = "home_calendar_today_button",
+                shortcutEnabled = todayEnabled,
+                onShortcut = {
+                    // Only the guarded selected-date effect moves the week. An immediate
+                    // jump can reselect the old weekday before recomposition.
+                    onSelectDate(today)
+                    if (monthExpanded) scope.launch {
+                        if (animatorsEnabled) monthPagerState.animateScrollToPage(INITIAL_MONTH_PAGE)
+                        else monthPagerState.scrollToPage(INITIAL_MONTH_PAGE)
                     }
-                    Text(
-                        text = monthTitle,
-                        style = MsritianTheme.typography.headline,
-                        color = colors.text,
-                        modifier = Modifier.weight(1f, fill = false)
-                            .testTag("home_calendar_month_label").semantics { heading() },
-                    )
-                    if (monthExpanded) {
-                        DayStepButton(
-                            forward = true,
-                            label = "Next month",
-                            enabled = monthPagerState.currentPage < MONTH_PAGE_COUNT - 1,
-                            modifier = Modifier.testTag("home_month_next_button"),
-                            onClick = {
-                                val target = monthPagerState.currentPage + 1
-                                scope.launch {
-                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
-                                    else monthPagerState.scrollToPage(target)
-                                }
-                            },
-                        )
-                    }
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TertiaryButton(
+                },
+            ) { forward ->
+                if (monthExpanded) {
+                    val target = monthPagerState.currentPage + if (forward) 1 else -1
+                    DayStepButton(
+                        forward = forward,
+                        label = if (forward) "Next month" else "Previous month",
+                        enabled = target in 0 until MONTH_PAGE_COUNT,
+                        modifier = Modifier.testTag(if (forward) "home_month_next_button" else "home_month_prev_button"),
                         onClick = {
-                            onSelectDate(today)
                             scope.launch {
-                                if (animatorsEnabled && !monthExpanded) weekPagerState.animateScrollToPage(INITIAL_WEEK_PAGE)
-                                else weekPagerState.scrollToPage(INITIAL_WEEK_PAGE)
-                                if (monthExpanded) {
-                                    if (animatorsEnabled) monthPagerState.animateScrollToPage(INITIAL_MONTH_PAGE)
-                                    else monthPagerState.scrollToPage(INITIAL_MONTH_PAGE)
-                                }
+                                if (animatorsEnabled) monthPagerState.animateScrollToPage(target)
+                                else monthPagerState.scrollToPage(target)
                             }
                         },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("home_calendar_today_button"),
-                        enabled = todayEnabled,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.home_calendar_today),
-                            style = MsritianTheme.typography.action,
-                            color = if (todayEnabled) colors.accentText else colors.muted,
-                            maxLines = 1,
-                        )
-                    }
-
-                    TertiaryButton(
-                        onClick = onToggleMonth,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        modifier = Modifier.testTag("home_calendar_expand_button").semantics {
-                            stateDescription = if (monthExpanded) "Month view" else "Week view"
-                        },
-                    ) {
-                        Text(
-                            text = if (monthExpanded) {
-                                stringResource(R.string.home_calendar_week_toggle)
-                            } else {
-                                stringResource(R.string.home_calendar_month_toggle)
-                            },
-                            style = MsritianTheme.typography.action,
-                            color = colors.accentText,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        ExpandChevronGlyph(
-                            expanded = monthExpanded,
-                            tint = colors.accentText,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-            ) {
-                (1..7).forEach { day ->
-                    Text(
-                        text = if (LocalDensity.current.fontScale >= 1.3f) {
-                            java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.NARROW, locale)
-                        } else dayOfWeekShortName(day, locale),
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f).semantics { hideFromAccessibility() },
                     )
                 }
             }
 
-            val expandedFraction by animateFloatAsState(
-                if (monthExpanded) 1f else 0f,
-                animationSpec = if (animatorsEnabled) tween(300) else snap(),
-                label = "Calendar height",
-            )
-            val monthVisible by remember { derivedStateOf { expandedFraction > 0f } }
             val gridMonth = baseMonth.plusMonths((monthPagerState.currentPage - INITIAL_MONTH_PAGE).toLong())
             val gridWeeks = remember(gridMonth) { monthGridWeeks(gridMonth) }
             val selectedWeek = gridWeeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0)
-            Layout(
-                modifier = Modifier.fillMaxWidth().clipToBounds(),
-                content = {
-                    Box(Modifier.then(if (monthExpanded) Modifier.clearAndSetSemantics {} else Modifier)) {
-                        HorizontalPager(
-                            state = weekPagerState,
-                            userScrollEnabled = !monthExpanded,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_weekly_pager"),
-                        ) { page ->
-                            val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
-                            val days = remember(weekStart) { weekDates(weekStart) }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                            ) {
-                                days.forEach { date ->
-                                    CalendarDayCell(
-                                        date = date,
-                                        isSelected = date == selectedDate,
-                                        isToday = date == today,
-                                        hasClasses = smartIndex.hasActiveClasses(date),
-                                        hasPlans = smartIndex.hasPendingPlans(date),
-                                        isHoliday = smartIndex.isHoliday(date),
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { onSelectDate(date) },
-                                    )
-                                }
+            CalendarGridTransition(
+                monthExpanded, gridWeeks.size, selectedWeek,
+                monthModifier = Modifier.fillMaxWidth().testTag("home_month_grid_container"),
+                weekContent = {
+                    HorizontalPager(
+                        state = weekPagerState,
+                        userScrollEnabled = !monthExpanded,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_weekly_pager"),
+                    ) { page ->
+                        val weekStart = baseWeekStart.plusWeeks((page - INITIAL_WEEK_PAGE).toLong())
+                        val days = remember(weekStart) { weekDates(weekStart) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                        ) {
+                            days.forEach { date ->
+                                CalendarDayCell(
+                                    date = date,
+                                    isSelected = date == selectedDate,
+                                    isToday = date == today,
+                                    hasClasses = smartIndex.hasActiveClasses(date),
+                                    hasPlans = smartIndex.hasPendingPlans(date),
+                                    isHoliday = smartIndex.isHoliday(date),
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { onSelectDate(date) },
+                                )
                             }
                         }
                     }
-                    Box(
-                        Modifier.fillMaxWidth().testTag("home_month_grid_container")
-                            .then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {}),
-                    ) {
-                        // Keep the pager state, but skip measuring an invisible month on Home entry.
-                        if (monthExpanded || monthVisible) HorizontalPager(
-                            state = monthPagerState,
-                            userScrollEnabled = monthExpanded,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("home_month_pager"),
-                        ) { page ->
-                            val pageMonth = baseMonth.plusMonths((page - INITIAL_MONTH_PAGE).toLong())
-                            val weeks = remember(pageMonth) { monthGridWeeks(pageMonth) }
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                            ) {
-                                weeks.forEach { week ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
-                                    ) {
-                                        week.forEach { date ->
-                                            if (date == null) {
-                                                Spacer(
-                                                    Modifier
-                                                        .weight(1f)
-                                                        .height(MsritianButtonDefaults.MinTouchHeight),
-                                                )
-                                            } else {
-                                                CalendarDayCell(
-                                                    date = date,
-                                                    isSelected = date == selectedDate,
-                                                    isToday = date == today,
-                                                    hasClasses = smartIndex.hasActiveClasses(date),
-                                                    hasPlans = smartIndex.hasPendingPlans(date),
-                                                    isHoliday = smartIndex.isHoliday(date),
-                                                    modifier = Modifier.weight(1f),
-                                                    tagPrefix = "month_day",
-                                                    onClick = { onSelectDate(date) },
-                                                )
-                                            }
+                },
+                monthContent = {
+                    HorizontalPager(
+                        state = monthPagerState,
+                        userScrollEnabled = monthExpanded,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_month_pager"),
+                    ) { page ->
+                        val pageMonth = baseMonth.plusMonths((page - INITIAL_MONTH_PAGE).toLong())
+                        val weeks = remember(pageMonth) { monthGridWeeks(pageMonth) }
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                        ) {
+                            weeks.forEach { week ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+                                ) {
+                                    week.forEach { date ->
+                                        if (date == null) {
+                                            Spacer(
+                                                Modifier
+                                                    .weight(1f)
+                                                    .height(MsritianButtonDefaults.MinTouchHeight),
+                                            )
+                                        } else {
+                                            CalendarDayCell(
+                                                date = date,
+                                                isSelected = date == selectedDate,
+                                                isToday = date == today,
+                                                hasClasses = smartIndex.hasActiveClasses(date),
+                                                hasPlans = smartIndex.hasPendingPlans(date),
+                                                isHoliday = smartIndex.isHoliday(date),
+                                                modifier = Modifier.weight(1f),
+                                                tagPrefix = "month_day",
+                                                onClick = { onSelectDate(date) },
+                                            )
                                         }
                                     }
                                 }
@@ -1022,24 +928,7 @@ private fun CalendarScheduleCard(
                         }
                     }
                 },
-            ) { children, constraints ->
-                val measure = constraints.copy(minHeight = 0)
-                val week = children[0].measure(measure)
-                val month = children[1].measure(measure)
-                val rowGap = HomeSpacing.LabelGap.roundToPx()
-                val rowStep = (month.height + rowGap).toFloat() / gridWeeks.size
-                val frame = calendarCollapseFrame(
-                    week.height, month.height, rowStep * selectedWeek, expandedFraction,
-                )
-                layout(constraints.maxWidth, constraints.constrainHeight(frame.height)) {
-                    if (expandedFraction > 0f) {
-                        month.placeRelativeWithLayer(0, frame.monthTop) { alpha = expandedFraction }
-                    }
-                    if (expandedFraction < 1f) {
-                        week.placeRelativeWithLayer(0, 0) { alpha = 1f - expandedFraction }
-                    }
-                }
-            }
+            )
         }
 
         val extraHolidays = selectedSmartDay.holidays.filter { it.source != EntrySource.PORTAL }
@@ -1059,6 +948,154 @@ private fun CalendarScheduleCard(
                 extraHolidays.forEach {
                     Text(it.title, color = colors.warning)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CalendarHeader(
+    title: String,
+    tagPrefix: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    shortcut: String,
+    shortcutTag: String,
+    shortcutEnabled: Boolean,
+    onShortcut: () -> Unit,
+    arrow: @Composable (forward: Boolean) -> Unit,
+) {
+    val colors = MsritianTheme.colors
+    val locale = LocalLocale.current.platformLocale
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = if (expanded) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            arrow(false)
+            Text(
+                text = title,
+                textAlign = TextAlign.Center,
+                style = MsritianTheme.typography.headline,
+                color = colors.text,
+                modifier = Modifier.weight(1f, fill = false)
+                    .testTag("${tagPrefix}_month_label").semantics { heading() },
+            )
+            arrow(true)
+        }
+        Row(
+            modifier = if (expanded) Modifier.fillMaxWidth() else Modifier,
+            horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TertiaryButton(
+                onClick = onShortcut,
+                contentPadding = PaddingValues(8.dp),
+                modifier = Modifier.testTag(shortcutTag),
+                enabled = shortcutEnabled,
+            ) {
+                Text(shortcut, style = MsritianTheme.typography.action,
+                    color = if (shortcutEnabled) colors.accentText else colors.muted)
+            }
+            CalendarModeToggle(expanded, "${tagPrefix}_expand_button", onToggle)
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(HomeSpacing.LabelGap),
+    ) {
+        (1..7).forEach { day ->
+            Text(
+                text = if (LocalDensity.current.fontScale >= 1.3f) {
+                    java.time.DayOfWeek.of(day).getDisplayName(java.time.format.TextStyle.NARROW, locale)
+                } else dayOfWeekShortName(day, locale),
+                style = MsritianTheme.typography.captionMedium,
+                color = colors.muted,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.weight(1f).semantics { hideFromAccessibility() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalendarModeToggle(monthExpanded: Boolean, tag: String, onToggleMonth: () -> Unit) {
+    val colors = MsritianTheme.colors
+    TertiaryButton(
+        onClick = onToggleMonth,
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        modifier = Modifier.testTag(tag).semantics {
+            stateDescription = if (monthExpanded) "Month view" else "Week view"
+        },
+    ) {
+        Text(
+            text = if (monthExpanded) {
+                stringResource(R.string.home_calendar_week_toggle)
+            } else {
+                stringResource(R.string.home_calendar_month_toggle)
+            },
+            style = MsritianTheme.typography.action,
+            color = colors.accentText,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(4.dp))
+        ExpandChevronGlyph(
+            expanded = monthExpanded,
+            tint = colors.accentText,
+            modifier = Modifier.size(16.dp),
+        )
+    }
+}
+
+// Keep both grids during the height transition, then drop the hidden month on the week path.
+@Composable
+internal fun CalendarGridTransition(
+    monthExpanded: Boolean,
+    rowCount: Int,
+    selectedWeek: Int,
+    modifier: Modifier = Modifier,
+    monthModifier: Modifier = Modifier,
+    weekContent: @Composable () -> Unit,
+    monthContent: @Composable () -> Unit,
+) {
+    val expandedFraction by animateFloatAsState(
+        if (monthExpanded) 1f else 0f,
+        animationSpec = if (ValueAnimator.areAnimatorsEnabled()) tween(300) else snap(),
+        label = "Calendar height",
+    )
+    val monthVisible by remember { derivedStateOf { expandedFraction > 0f } }
+    Layout(
+        modifier = modifier.fillMaxWidth().clipToBounds(),
+        content = {
+            Box(Modifier.then(if (monthExpanded) Modifier.clearAndSetSemantics {} else Modifier)) {
+                weekContent()
+            }
+            Box(monthModifier.then(if (monthExpanded) Modifier else Modifier.clearAndSetSemantics {})) {
+                if (monthExpanded || monthVisible) monthContent()
+            }
+        },
+    ) { children, constraints ->
+        val measure = constraints.copy(minHeight = 0)
+        val week = children[0].measure(measure)
+        val month = children[1].measure(measure)
+        val rowGap = HomeSpacing.LabelGap.roundToPx()
+        val rowStep = (month.height + rowGap).toFloat() / rowCount
+        val frame = calendarCollapseFrame(
+            week.height, month.height, rowStep * selectedWeek, expandedFraction,
+        )
+        layout(constraints.maxWidth, constraints.constrainHeight(frame.height)) {
+            if (expandedFraction > 0f) {
+                month.placeRelativeWithLayer(0, frame.monthTop) { alpha = expandedFraction }
+            }
+            if (expandedFraction < 1f) {
+                week.placeRelativeWithLayer(0, 0) { alpha = 1f - expandedFraction }
             }
         }
     }

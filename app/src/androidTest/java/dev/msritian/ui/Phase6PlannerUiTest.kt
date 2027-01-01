@@ -7,6 +7,11 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.InputDevice
+import android.view.ViewTreeObserver
+import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import android.view.MotionEvent
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentDialog
@@ -383,6 +388,42 @@ class Phase6PlannerUiTest {
         }
     }
 
+    // Observe transformed bounds on the visible header. The live announcement alone
+    // would also pass if the animation still ran on the old inline button.
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    private fun assertArchiveFeedback(activity: MainActivity, complete: () -> Unit) {
+        val decor = activity.window.decorView
+        fun root(view: android.view.View): ViewRootForTest? {
+            if (view is ViewRootForTest) return view
+            if (view is android.view.ViewGroup) for (index in 0 until view.childCount) {
+                root(view.getChildAt(index))?.let { return it }
+            }
+            return null
+        }
+        fun glow(node: SemanticsNode): SemanticsNode? {
+            if (node.config.getOrNull(SemanticsProperties.TestTag) == "header_archive_glow") return node
+            return node.children.firstNotNullOfOrNull(::glow)
+        }
+        var peak = 0f
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val tree = root(decor)?.semanticsOwner?.unmergedRootSemanticsNode
+            val width = tree?.let(::glow)?.boundsInRoot?.width ?: 0f
+            peak = maxOf(peak, width / app.resources.displayMetrics.density)
+            true
+        }
+        runner.runOnMainSync { decor.viewTreeObserver.addOnPreDrawListener(listener) }
+        try {
+            complete()
+            awaitLabel("Archive, item archived")
+            SystemClock.sleep(500)
+        } finally {
+            runner.runOnMainSync { decor.viewTreeObserver.removeOnPreDrawListener(listener) }
+        }
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            check(peak > 44f) { "42 dp Archive glow did not expand. Peak was $peak dp" }
+        } else check(peak == 0f)
+    }
+
     @Test
     fun emptyPlannerGuideYieldsToFirstTaskAndReturnsAfterCompletionOrDeletion() {
         val clock = Clock.fixed(ZonedDateTime.of(2026, 12, 15, 9, 0, 0, 0, zone).toInstant(), zone)
@@ -429,11 +470,16 @@ class Phase6PlannerUiTest {
             assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
 
             addTask("First task")
-            click("Complete First task")
+            assertArchiveFeedback(activity) { click("Complete First task") }
             awaitLabel("Your first to-do")
             click("Archive")
             awaitLabel("Unarchive First task")
             click("Back to Planner")
+
+            addTask("Swipe task")
+            runner.uiAutomation.waitForIdle(350, 5000)
+            assertArchiveFeedback(activity) { swipeRow("Swipe task", left = false) }
+            awaitLabel("Your first to-do")
 
             addTask("Delete this task")
             click("Delete this task")
@@ -443,7 +489,18 @@ class Phase6PlannerUiTest {
             awaitLabel("Your first to-do")
             awaitLabel("Your agenda is clear")
             assertEquals(0, (runBlocking { HomeWidgetManager.resolveTodoSnapshot(app) } as TodoWidgetSnapshot.Todo).openCount)
-            assertEquals(listOf("First task"), runBlocking { repo.plans(profile.id).first().map { it.title } })
+            assertEquals(setOf("First task", "Swipe task"), runBlocking { repo.plans(profile.id).first().map { it.title }.toSet() })
+
+            val more = List(24) { PlanItem(profile.id, "extra-$it", PlanKind.STUDY, "Read chapter $it", "2026-12-15") }
+            runBlocking { DashboardModel.sharedDatabase(app).academicDao().upsertPlans(more) }
+            awaitLabel("Complete Read chapter 18")
+            runner.uiAutomation.waitForIdle(500, 5000)
+            assertArchiveFeedback(activity) { click("Complete Read chapter 18") }
+            awaitLabel("Archive")
+            val visible = findNodes { it.isVisibleToUser && it.text?.toString()?.startsWith("Read chapter ") == true }
+                .first { Rect().also(it::getBoundsInScreen).centerY() in
+                    app.resources.displayMetrics.heightPixels / 3..app.resources.displayMetrics.heightPixels * 2 / 3 }
+            assertArchiveFeedback(activity) { swipeRow(visible.text.toString(), left = false) }
         } finally {
             runner.runOnMainSync { if (!activity.isFinishing) activity.finish() }
             runner.waitForIdleSync()

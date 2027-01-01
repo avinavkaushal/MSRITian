@@ -91,7 +91,8 @@ private fun rememberAccountCreditsState(
 internal fun ProfileGpa(profileId: String?) {
     val colors = MsritianTheme.colors
     if (profileId != null) {
-        val account = rememberAccountCreditsState(profileId) ?: return
+        val account = if (LocalTour.current != null) AccountCreditsState("sample")
+            else rememberAccountCreditsState(profileId) ?: return
         val history = account.examHistory?.terms.orEmpty()
         val semesters = account.publishedSemesters.values.sortedBy { it.semester }
         val overall = account.examHistory?.overall ?: account.publishedSemesters[profileId]?.cgpa

@@ -229,7 +229,7 @@ internal fun FavouritesDestination(
     val firstGroup = if (showBookmarks) null else SavedGroup.entries.firstOrNull { it in groups }
     val top = if (controls == null) 8.dp else inset + headerHeight() + 8.dp
     LazyColumn(Modifier.fillMaxSize(), state = scroll, contentPadding = PaddingValues(
-        start = 20.dp, end = 20.dp, top = top, bottom = dockClearance + noticeClearance + 24.dp)) {
+        start = 20.dp, end = 20.dp, top = top, bottom = dockClearance + (if (showEmptyState) 0.dp else noticeClearance) + 24.dp)) {
         if (showImportHint) item { BelowAddHint("import a PDF", controls?.rightBounds ?: addButtonBounds) }
         if (importBusy) item {
             LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -247,7 +247,8 @@ internal fun FavouritesDestination(
                 title = "No favourites yet",
                 subtitle = "Star a file, bookmark a page, or import a PDF.",
                 motionKey = "favourites",
-                bottomClearance = dockClearance + noticeClearance,
+                bottomClearance = dockClearance,
+                centerBelow = top - 8.dp,
                 motion = emptyMotion,
                 testTag = "resources_empty_favourites",
             )

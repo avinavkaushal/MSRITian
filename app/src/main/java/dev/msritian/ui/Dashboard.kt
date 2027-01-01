@@ -658,8 +658,7 @@ fun Dashboard(
             androidx.compose.foundation.lazy.rememberLazyListState()
         }
         var greetingBottom by remember(homeScroll) { mutableFloatStateOf(Float.POSITIVE_INFINITY) }
-        val shared = tourStep == null
-        val controls = remember(tab, destination, dashboardProfileId, dashboardAccountId) { PageControls() }
+        val controls = remember(tab, destination, dashboardProfileId, dashboardAccountId, tourStep) { PageControls() }
         val courseScroll = key(destination, dashboardProfileId, dashboardAccountId) { rememberScrollState() }
         LaunchedEffect(handle, syncStage) {
             if (syncStage == PillStage.UPDATED) {
@@ -709,6 +708,10 @@ fun Dashboard(
             state.courses.firstOrNull()?.course?.profileId?.let { dev.msritian.credits.rememberCreditsView(it) }
         } else null
         val stage = remember(tourStep) { tourStep?.let(::TourStage) }
+        val tourScroll = if (stage != null) key(stage, stage.entering && !stage.tool) { rememberScrollState() } else null
+        val preview = if (stage == null) state else remember(state.appearance, state.accent, currentDate) {
+            tourDashboard(state.appearance, state.accent, currentDate)
+        }
         val profileOwnsDock = tab == Tab.PROFILE && stage == null
         val profileBackdrop = rememberGraphicsLayer()
         var profileDockHeight by remember { mutableIntStateOf(0) }
@@ -736,8 +739,8 @@ fun Dashboard(
                 },
             )
         }
-        CompositionLocalProvider(LocalPageControls provides controls.takeIf { shared },
-            LocalHeaderSyncActive provides (shared && syncStage != null),
+        CompositionLocalProvider(LocalPageControls provides controls,
+            LocalHeaderSyncActive provides (syncStage != null),
             LocalActionHaptics provides feedback, LocalTour provides stage, LocalSheetGuide provides guide) {
         val searchDestination = tab == Tab.ACADEMICS && academicsSection == AcademicsSection.RESOURCES &&
             resourcePage in listOf(ResourceDestination.SYLLABUS, ResourceDestination.PAPERS)
@@ -766,9 +769,10 @@ fun Dashboard(
                         focusedPlanId = id
                     }
                 }
-                if (!showRestored && tab == Tab.PLANNER && active != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
+                if (!showRestored && tab == Tab.PLANNER && preview.profile != null && !state.loadError && plannerView != PlannerView.ARCHIVE) {
                     PlannerGlassAddButton(backdrop, plannerView, showEmptyHint = stage == null &&
                         plannerView == PlannerView.AGENDA && state.plans.none { planDestination(it) == PlannerView.AGENDA }) {
+                        if (stage != null) return@PlannerGlassAddButton
                         if (plannerView == PlannerView.WEEK) {
                             model.clearTimetableError()
                             timetableEditorRequest = TimetableEditorRequest.Add(currentDate.dayOfWeek.value)
@@ -816,8 +820,7 @@ fun Dashboard(
                 val visiblePlannerView = if (inArchive && !showingArchive) PlannerView.AGENDA else plannerView
                 key(pageTab, detail?.course?.id, dashboardProfileId, dashboardAccountId, showingSettings, showingPredictor) {
                     val scroll = when {
-                        stage?.tool == true -> rememberScrollState()
-                        stage != null -> key(stage) { rememberScrollState() }
+                        tourScroll != null -> tourScroll
                         pageTab == Tab.ACADEMICS && detail == null && !showingPredictor ->
                             academicsScrolls.getValue(academicsSection)
                         pageTab == Tab.HOME -> homeScroll
@@ -826,7 +829,7 @@ fun Dashboard(
                         pageTab == Tab.PLANNER -> if (showingArchive) archiveScroll else plannerScroll
                         else -> courseScroll
                     }
-                    val inlineGreeting = shared && pageTab == Tab.HOME && !state.loadError &&
+                    val inlineGreeting = pageTab == Tab.HOME && !state.loadError &&
                         !state.accountLoadError && syncStage == null && !(active != null && semesterHistory.size > 1)
                     val swipe = when {
                         pageTab == Tab.ACADEMICS && detail == null && !showingPredictor -> Modifier.sectionSwipe { next ->
@@ -845,14 +848,13 @@ fun Dashboard(
                         modifier = Modifier
                             .fillMaxSize()
                             .then(swipe)
-                            .padding(top = if (shared) 0.dp else topInset)
                             .imePadding()
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                             .then(if (stage == null) Modifier else Modifier.onGloballyPositioned {
                                 stage.viewport = it.screenRect()
                             })
                             .verticalScroll(scroll)
-                            .then(if (shared && scroll === homeScroll) Modifier.layout { child, constraints ->
+                            .then(if (pageTab == Tab.HOME) Modifier.layout { child, constraints ->
                                 val page = child.measure(constraints)
                                 val bottom = page[GreetingBottom]
                                 greetingBottom = if (bottom == AlignmentLine.Unspecified) Float.POSITIVE_INFINITY
@@ -861,9 +863,8 @@ fun Dashboard(
                             } else Modifier)
                             .padding(top = when {
                                 inlineGreeting -> topInset
-                                shared && detail != null -> topInset + headerHeight(withSubtitle = true)
-                                shared -> topClearance
-                                else -> 0.dp
+                                detail != null -> topInset + headerHeight(withSubtitle = true)
+                                else -> topClearance
                             })
                             // Scroll content can pass under the glass. The end inset clears the dock.
                             .padding(bottom = when {
@@ -878,16 +879,14 @@ fun Dashboard(
                             .padding(start = 20.dp, end = 20.dp, top = when {
                                 inlineGreeting -> 8.dp
                                 // The header already includes 6 dp below its actions.
-                                shared && detail != null -> 8.dp
-                                detail != null || showingSettings || showingArchive || showingPredictor ->
-                                    if (shared) 10.dp else 0.dp
+                                detail != null -> 8.dp
+                                showingSettings || showingArchive || showingPredictor -> 10.dp
                                 pageTab == Tab.HOME -> 16.dp
                                 else -> 18.dp
                             }, bottom = if (pageTab == Tab.HOME) 16.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
                         if (state.loadError) {
-                            if (!shared) Title(stringResource(R.string.app_name))
                             Text(
                                 "Could not open local records. Reopen the app to try again.",
                                 color = MaterialTheme.colorScheme.error,
@@ -896,7 +895,6 @@ fun Dashboard(
                             when (pageTab) {
                                 Tab.HOME -> {
                                     if (state.accountLoadError) {
-                                        if (!shared) Title(stringResource(R.string.profile_locked_title))
                                         if (error != null) ErrorText(error.orEmpty())
                                         GroupedCard(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                             Text(
@@ -926,7 +924,7 @@ fun Dashboard(
                                             }
                                         }
                                     } else {
-                                        if (active != null && semesterHistory.size > 1) {
+                                        if (stage == null && active != null && semesterHistory.size > 1) {
                                             PreviousSemesterBanner(
                                                 active = active,
                                                 semesterHistory = semesterHistory,
@@ -937,15 +935,15 @@ fun Dashboard(
                                         }
                                         HomeScreen(
                                             onReuseChanged = home.onReuseChanged,
-                                            greetingModifier = if (!shared) null else Modifier
+                                            greetingModifier = Modifier
                                                 .padding(end = if (inlineGreeting) 60.dp else 0.dp)
-                                                .greetingFade(homeScroll) { greetingBottom }.layout { child, constraints ->
+                                                .greetingFade(scroll) { greetingBottom }.layout { child, constraints ->
                                                 val title = child.measure(constraints)
                                                 layout(title.width, title.height, mapOf(GreetingBottom to title.height)) {
                                                     title.place(0, 0)
                                                 }
                                             },
-                                            state = state,
+                                            state = preview,
                                             busy = busy,
                                             error = error,
                                             today = currentDate,
@@ -972,7 +970,7 @@ fun Dashboard(
                                 }
                                 Tab.ACADEMICS -> {
                                     if (showingPredictor) {
-                                        dev.msritian.credits.CreditsGpaPage(if (stage == null) state.courses else listOf(tourCourse), pageMotion::back)
+                                        dev.msritian.credits.CreditsGpaPage(preview.courses, pageMotion::back)
                                     } else if (detail != null && academicsSection == AcademicsSection.MARKS) {
                                         // Course IDs include the profile and semester. Tour selections are temporary.
                                         val methodKey = if (stage == null) "marks_method_${detail.course.id}" else null
@@ -1001,7 +999,7 @@ fun Dashboard(
                                             onBack = pageMotion::back,
                                         )
                                     } else {
-                                        if (active != null && semesterHistory.size > 1) {
+                                        if (stage == null && active != null && semesterHistory.size > 1) {
                                             PreviousSemesterBanner(
                                                 active = active,
                                                 semesterHistory = semesterHistory,
@@ -1011,8 +1009,8 @@ fun Dashboard(
                                             )
                                         }
                                         AcademicsOverviewScreen(
-                                            sharedHeader = shared,
-                                            state = if (stage == null) state else state.copy(courses = listOf(tourCourse)),
+                                            sharedHeader = true,
+                                            state = preview,
                                             gpaAnchor = Modifier.tourEntry(QuickTourStep.GPA),
                                             busy = busy,
                                             error = error,
@@ -1042,7 +1040,7 @@ fun Dashboard(
                                     }
                                 }
                                 Tab.PLANNER -> {
-                                    if (active != null && semesterHistory.size > 1 && visiblePlannerView != PlannerView.ARCHIVE) {
+                                    if (stage == null && active != null && semesterHistory.size > 1 && visiblePlannerView != PlannerView.ARCHIVE) {
                                         PreviousSemesterBanner(
                                             active = active,
                                             semesterHistory = semesterHistory,
@@ -1061,7 +1059,7 @@ fun Dashboard(
                                         onViewChange = ::changePlannerView,
                                         addingPlan = addingPlan,
                                         onAddHandled = { addingPlan = false },
-                                        state = state,
+                                        state = preview,
                                         today = currentDate,
                                         busy = busy,
                                         error = error,
@@ -1087,8 +1085,8 @@ fun Dashboard(
                                 Tab.PROFILE -> {
                                     if (showingSettings) {
                                         ProfileSettingsScreen(
-                                            state = state,
-                                            semesterHistory = semesterHistory,
+                                            state = preview,
+                                            semesterHistory = if (stage == null) semesterHistory else emptyList(),
                                             busy = busy || launchingSync,
                                             error = error,
                                             onBack = pageMotion::back,
@@ -1114,7 +1112,7 @@ fun Dashboard(
                                         )
                                     } else {
                                         ProfileScreen(
-                                            state = state,
+                                            state = preview,
                                             today = currentDate,
                                             error = error,
                                             onOpenSettings = {
@@ -1153,7 +1151,7 @@ fun Dashboard(
             }
 
             key(dashboardProfileId, dashboardAccountId) {
-                DashboardTabs(tab, home.retain, shared && academicsSection != AcademicsSection.RESOURCES && !state.loadError) { tab, visible ->
+                DashboardTabs(tab, home.retain, stage == null && academicsSection != AcademicsSection.RESOURCES && !state.loadError) { tab, visible ->
                     val motion = if (visible) pageMotion else remember {
                         PageMotion(navigationScope, false, {}, { null })
                     }
@@ -1257,8 +1255,8 @@ fun Dashboard(
                 }
             }
             // A sibling of the recorded page, outside the keyed tab and both sliding pages.
-            if (shared) {
-                val parentScroll = when (tab) {
+            key(stage) {
+                val parentScroll = tourScroll ?: when (tab) {
                     Tab.HOME -> homeScroll
                     Tab.ACADEMICS -> academicsScrolls.getValue(academicsSection)
                     Tab.PLANNER -> plannerScroll
@@ -1269,13 +1267,13 @@ fun Dashboard(
                 val usesList = resource != null ||
                     (tab == Tab.ACADEMICS && destination != null && !state.loadError &&
                         (destination == "predictor" || academicsSection == AcademicsSection.COURSES))
-                val childScroll = when (tab) {
+                val childScroll = tourScroll ?: when (tab) {
                     Tab.PLANNER -> archiveScroll
                     Tab.PROFILE -> settingsScroll
                     else -> courseScroll
                 }
                 val home = tab == Tab.HOME && !state.accountLoadError && !state.loadError
-                val agenda = tab == Tab.PLANNER && plannerView != PlannerView.WEEK && active != null
+                val agenda = tab == Tab.PLANNER && plannerView != PlannerView.WEEK && preview.profile != null
                 val parentTitle = when {
                     state.loadError -> stringResource(R.string.app_name)
                     tab == Tab.HOME && state.accountLoadError -> stringResource(R.string.profile_locked_title)
@@ -1307,7 +1305,8 @@ fun Dashboard(
                         })
                     else -> null
                 }
-                val parent = HeaderPage(parentTitle, left, right)
+                fun HeaderAction.inTour() = if (stage == null) this else copy(click = {})
+                val parent = HeaderPage(parentTitle, left?.inTour(), right?.inTour())
                 val count = when {
                     savedOpen -> selectedSaved.size
                     inArchive -> selection.ids.size
@@ -1316,6 +1315,16 @@ fun Dashboard(
                 fun back(label: String, tag: String = "header_back") =
                     HeaderAction(HeaderIcon.BACK, label, tag, click = pageMotion::back)
                 val child = when {
+                    stage != null -> when {
+                        stage.entering && !stage.tool -> null
+                        stage.step >= QuickTourStep.SYNC -> HeaderPage(stringResource(R.string.profile_settings_title),
+                            back("Back to Profile").inTour(), HeaderAction(HeaderIcon.THEME, "Theme", "theme_shortcut") {})
+                        stage.step == QuickTourStep.GPA -> HeaderPage(stringResource(R.string.phase11_card_title),
+                            back(stringResource(R.string.gpa_back_marks)).inTour(), null)
+                        stage.step in QuickTourStep.ATTENDANCE..QuickTourStep.MARKS ->
+                            HeaderPage(tourCourse.course.name, back("Back").inTour(), null, subtitle = tourCourse.course.code)
+                        else -> null
+                    }
                     destination == null || state.loadError -> null
                     count > 0 -> HeaderPage(if (inArchive) "Archive" else ResourceDestination.SAVED.title,
                         HeaderAction(HeaderIcon.DONE, "Done", "header_done", !inArchive || !selection.deleting,
@@ -1340,7 +1349,7 @@ fun Dashboard(
                         HeaderPage(it.course.name, action, controls.action, subtitle = it.course.code)
                     }
                 }
-                val fraction = { if (child == null) 0f else 1f - pageMotion.progress }
+                val fraction = { if (child == null) 0f else if (stage != null) 1f else 1f - pageMotion.progress }
                 GlassHeader(parent, child, syncStage, backdrop, topInset,
                     fraction = fraction,
                     progress = {
@@ -1354,7 +1363,7 @@ fun Dashboard(
                         start + (end - start) * fraction()
                     },
                     reveal = {
-                        if (home) ((homeScroll.value - greetingBottom) / range).coerceIn(0f, 1f) else 1f
+                        if (home) ((parentScroll.value - greetingBottom) / range).coerceIn(0f, 1f) else 1f
                     },
                     cancel = { if (handle?.stage != PillStage.SAVING && handle?.stage != PillStage.UPDATED)
                         handle?.cancel?.invoke() },
@@ -1371,9 +1380,6 @@ fun Dashboard(
                     })
             }
         }
-        }
-        if (!shared) SyncPill(syncStage, backdrop, onCancel = { handle?.cancel?.invoke() }) {
-            if (refresh === handle) refresh = null
         }
         val step = tourStep
         val homeReady = resumed == Lifecycle.State.RESUMED && tab == Tab.HOME && accountScreenMode == null &&
@@ -1537,16 +1543,20 @@ internal fun score(marks: Double?, maximum: Double?): String =
     }
 
 // Children get first claim on horizontal drags (task actions, charts and pagers).
-private fun Modifier.sectionSwipe(onSwipe: (Boolean) -> Unit) = pointerInput(Unit) {
-    val threshold = 48.dp.toPx()
-    var distance = 0f
-    detectHorizontalDragGestures(
-        onDragStart = { distance = 0f },
-        onHorizontalDrag = { _, delta -> distance += delta },
-        onDragEnd = {
-            if (kotlin.math.abs(distance) >= threshold) onSwipe(distance < 0f)
-        },
-    )
+@Composable
+internal fun Modifier.sectionSwipe(onSwipe: (Boolean) -> Unit): Modifier {
+    val latest by rememberUpdatedState(onSwipe)
+    return pointerInput(Unit) {
+        val threshold = 48.dp.toPx()
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onHorizontalDrag = { _, delta -> distance += delta },
+            onDragEnd = {
+                if (kotlin.math.abs(distance) >= threshold) latest(distance < 0f)
+            },
+        )
+    }
 }
 
 // Only prepare a single likely destination after the parent settles. A real navigation
