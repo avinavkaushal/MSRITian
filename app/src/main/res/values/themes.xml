@@ -16,11 +16,11 @@
     </style>
     <style name="MSRITianDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#346BF1</item>
-        <item name="android:colorBackground">@color/app_dark_surface_elevated</item>
+        <item name="android:colorBackground">@color/dialog_dark_surface</item>
         <item name="android:textColorPrimary">@color/app_dark_text_primary</item>
-        <item name="android:textColorSecondary">@color/app_dark_text_secondary</item>
-        <item name="android:colorBackgroundFloating">@color/app_dark_surface_elevated</item>
-        <item name="android:colorControlNormal">@color/app_dark_text_secondary</item>
+        <item name="android:textColorSecondary">@color/dialog_dark_secondary</item>
+        <item name="android:colorBackgroundFloating">@color/dialog_dark_surface</item>
+        <item name="android:colorControlNormal">@color/dialog_dark_secondary</item>
         <item name="android:fontFamily">@font/inter</item>
     </style>
     <style name="MSRITianShare" parent="MSRITianDialog" />

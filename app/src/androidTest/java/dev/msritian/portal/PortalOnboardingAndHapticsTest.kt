@@ -60,7 +60,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.msritian.MainActivity
 import dev.msritian.R
-import dev.msritian.ui.AccountSummary
 import dev.msritian.ui.ActionHapticKind
 import dev.msritian.ui.ActionHaptics
 import dev.msritian.ui.DashboardModel
@@ -128,6 +127,13 @@ class PortalOnboardingAndHapticsTest {
         error("Unreachable")
     }
 
+    private fun awaitSyncEnabled(enabled: Boolean) {
+        awaitNode("Sync semester enabled=$enabled") { node ->
+            node.text?.toString() == app.getString(R.string.onboarding_sync_semester) &&
+                generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.isEnabled == enabled
+        }
+    }
+
     private fun awaitLabel(label: String) {
         awaitNode(label) { it.text?.toString() == label || it.contentDescription?.toString() == label }
     }
@@ -180,7 +186,10 @@ class PortalOnboardingAndHapticsTest {
         val deadline = SystemClock.elapsedRealtime() + 20_000L
         while (SystemClock.elapsedRealtime() < deadline) {
             runner.uiAutomation.clearCache()
-            val editables = findNodes { it.isEditable }
+            // Accessibility traversal order differs from the visual form order.
+            val editables = findNodes { it.isEditable }.sortedBy { node ->
+                android.graphics.Rect().also(node::getBoundsInScreen).top
+            }
             if (index >= editables.size) scrollIntoView(null)
             val target = editables.getOrNull(index)
             if (target != null) {
@@ -894,29 +903,17 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
-    fun onboardingSaveAndSyncEmitsOneHapticInFreshAndEditAtLargeFontAndDark() {
+    fun onboardingSyncEmitsOneHapticAtLargeFontInLightAndDark() {
         PortalSyncEnvironment.configureTestEnvironment(testDb) { error("No browser expected") }
         resetEnv()
         val activity = launchMain()
         try {
             val haptics = mutableListOf<ActionHapticKind>()
             val spyHaptics = ActionHaptics { kind -> haptics += kind }
-            val submissions = mutableListOf<Triple<String, LocalDate, Boolean>>()
-            var mode by mutableStateOf(OnboardingMode.FRESH_INSTALL)
+            val submissions = mutableListOf<Triple<String, LocalDate, SecondaryVerification?>>()
             var dark by mutableStateOf(false)
             var busy by mutableStateOf(false)
-            var dismissed by mutableIntStateOf(0)
             val verification = SecondaryVerification("abc", "0" + (100..999).random())
-            var submittedVerification: SecondaryVerification? = null
-            val syntheticAccount = AccountSummary(
-                id = "0123456789abcdef0123456789abcdef",
-                account = PortalAccount(
-                    id = "0123456789abcdef0123456789abcdef",
-                    usn = "1MS24ZZ999",
-                    dob = LocalDate.of(2004, 3, 5),
-                    verification = verification,
-                ),
-            )
 
             runner.runOnMainSync {
                 activity.setContent {
@@ -927,22 +924,15 @@ class PortalOnboardingAndHapticsTest {
                             LocalDensity provides Density(baseDensity.density, fontScale = 1.6f),
                         ) {
                             PortalAccountScreen(
-                                mode = mode,
-                                dark = dark,
+                                mode = OnboardingMode.FRESH_INSTALL,
                                 busy = busy,
-                                initialAccount = if (mode == OnboardingMode.EDIT) syntheticAccount else null,
                                 storeError = null,
                                 onClearError = {},
-                                onSubmit = { usn, dob, saved, launchSync ->
-                                    submittedVerification = saved
-                                    submissions += Triple(usn, dob, launchSync)
+                                onSubmit = { usn, dob, saved ->
+                                    submissions += Triple(usn, dob, saved)
                                     busy = true
                                 },
-                                onDismiss = if (mode == OnboardingMode.FRESH_INSTALL) {
-                                    null
-                                } else {
-                                    { dismissed++ }
-                                },
+                                onDismiss = null,
                             )
                         }
                     }
@@ -950,30 +940,30 @@ class PortalOnboardingAndHapticsTest {
             }
 
             awaitLabel(app.getString(R.string.onboarding_fresh_title))
-            awaitLabel(app.getString(R.string.onboarding_fresh_subtitle))
-            clickLabel(app.getString(R.string.onboarding_privacy_info_desc))
-            awaitLabel(app.getString(R.string.onboarding_privacy_sheet_title))
-            awaitLabel(app.getString(R.string.onboarding_privacy_encrypted_title))
-            awaitLabel(app.getString(R.string.onboarding_privacy_portal_only_title))
-            awaitLabel(app.getString(R.string.onboarding_privacy_verification_title))
-            clickLabel(app.getString(R.string.onboarding_privacy_sheet_done))
+            awaitNoLabel("Sync your attendance and CIE marks.")
+            awaitLabel(app.getString(R.string.onboarding_login_details))
+            awaitLabel(app.getString(R.string.onboarding_encryption_note))
 
-            // Invalid click shows errors and produces 1 button tap haptic without submitting.
-            clickLabel(app.getString(R.string.onboarding_sync_semester))
-            awaitLabelContaining(app.getString(R.string.onboarding_usn_empty_error))
-            awaitLabelContaining(app.getString(R.string.onboarding_dob_empty_error))
-            assertEquals(1, haptics.size)
+            awaitSyncEnabled(false)
+            setEditableField(1, "05/03/2004")
+            awaitSyncEnabled(false)
+            setEditableField(1, "05/03/200")
+            setEditableField(0, " 1ms24zz999 ")
+            awaitSyncEnabled(false)
+            assertTrue(haptics.isEmpty())
             assertTrue(submissions.isEmpty())
 
-            // Valid submission normalizes USN/DOB, fires 1 haptic, and recomposing to busy emits 0 extra.
-            setEditableField(0, " 1ms24zz999 ")
+            // Manual verification needs no additional digits.
             setEditableField(1, "05/03/2004")
+            awaitSyncEnabled(true)
             clickLabel(app.getString(R.string.onboarding_sync_semester))
             awaitLabel(app.getString(R.string.onboarding_saving))
             assertEquals(1, submissions.size)
-            assertEquals(Triple("1MS24ZZ999", LocalDate.of(2004, 3, 5), true), submissions.single())
+            assertEquals("1MS24ZZ999", submissions.single().first)
+            assertEquals(LocalDate.of(2004, 3, 5), submissions.single().second)
+            assertTrue(submissions.single().third == null)
             assertEquals(
-                listOf(ActionHapticKind.PRIMARY_CTA, ActionHapticKind.PRIMARY_CTA),
+                listOf(ActionHapticKind.PRIMARY_CTA),
                 haptics,
             )
 
@@ -986,36 +976,27 @@ class PortalOnboardingAndHapticsTest {
             assertFalse(savingClickable?.isEnabled ?: false)
             savingClickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
             runner.waitForIdleSync()
-            assertEquals(2, haptics.size)
+            assertEquals(1, haptics.size)
 
-            // Switch to OLED Dark EDIT mode without touching haptics during recomposition/redirect.
             runner.runOnMainSync {
                 busy = false
                 dark = true
-                mode = OnboardingMode.EDIT
             }
-            awaitLabel(app.getString(R.string.onboarding_edit_title))
-            assertEquals(2, haptics.size)
-
-            clickLabel(app.getString(R.string.onboarding_save_and_sync))
-            assertTrue(submittedVerification?.method == verification.method)
-            assertTrue(submittedVerification?.digits == verification.digits)
+            awaitLabel(app.getString(R.string.onboarding_fresh_title))
+            assertEquals(1, haptics.size)
+            clickLabel(app.getString(R.string.onboarding_verification_manual))
+            clickLabel(app.getString(R.string.onboarding_verification_abc))
+            awaitSyncEnabled(false)
+            setEditableField(2, "12")
+            awaitSyncEnabled(false)
+            setEditableField(2, verification.digits)
+            awaitSyncEnabled(true)
+            clickLabel(app.getString(R.string.onboarding_sync_semester))
+            awaitLabel(app.getString(R.string.onboarding_saving))
             assertEquals(2, submissions.size)
-            assertEquals(Triple("1MS24ZZ999", LocalDate.of(2004, 3, 5), true), submissions[1])
-            assertEquals(
-                listOf(
-                    ActionHapticKind.PRIMARY_CTA,
-                    ActionHapticKind.PRIMARY_CTA,
-                    ActionHapticKind.SECONDARY_CTA,
-                ),
-                haptics,
-            )
-
-            // Back button is a minor TertiaryButton and stays silent.
-            runner.runOnMainSync { busy = false }
-            clickLabel(app.getString(R.string.onboarding_back))
-            assertEquals(1, dismissed)
-            assertEquals(3, haptics.size)
+            assertTrue(submissions.last().third?.method == verification.method)
+            assertTrue(submissions.last().third?.digits == verification.digits)
+            assertEquals(2, haptics.count { it == ActionHapticKind.PRIMARY_CTA })
         } finally {
             runner.runOnMainSync { activity.finish() }
             runner.waitForIdleSync()
@@ -1025,12 +1006,11 @@ class PortalOnboardingAndHapticsTest {
     }
 
     @Test
-    fun onboardingValidationVerificationAndPrivacySheetAt200PercentScale() {
+    fun onboardingSetupValidationAndVerificationAt200PercentScale() {
         PortalSyncEnvironment.configureTestEnvironment(testDb) { error("No browser expected") }
         resetEnv()
         val activity = launchMain()
         try {
-            var privacyPolicyClicks by mutableIntStateOf(0)
             var submittedVerification: SecondaryVerification? = null
             var submissions by mutableIntStateOf(0)
 
@@ -1043,17 +1023,14 @@ class PortalOnboardingAndHapticsTest {
                         ) {
                             PortalAccountScreen(
                                 mode = OnboardingMode.SETUP,
-                                dark = false,
                                 busy = false,
-                                initialAccount = null,
                                 storeError = null,
                                 onClearError = {},
-                                onSubmit = { _, _, verification, _ ->
+                                onSubmit = { _, _, verification ->
                                     submittedVerification = verification
                                     submissions++
                                 },
                                 onDismiss = {},
-                                onOpenPrivacyPolicy = { privacyPolicyClicks++ },
                             )
                         }
                     }
@@ -1061,11 +1038,7 @@ class PortalOnboardingAndHapticsTest {
             }
 
             awaitLabel(app.getString(R.string.onboarding_setup_title))
-            clickLabel(app.getString(R.string.onboarding_privacy_info_desc))
-            awaitLabel(app.getString(R.string.onboarding_privacy_sheet_title))
-            clickLabel(app.getString(R.string.onboarding_privacy_policy_action))
-            assertEquals(1, privacyPolicyClicks)
-            clickLabel(app.getString(R.string.onboarding_privacy_sheet_done))
+            awaitLabel(app.getString(R.string.onboarding_cancel))
 
             // Empty submit -> empty errors; invalid partial edits -> format errors; valid edits -> clear live.
             clickLabel(app.getString(R.string.onboarding_sync_semester))
@@ -1082,18 +1055,17 @@ class PortalOnboardingAndHapticsTest {
             setEditableField(1, "01012004")
             awaitNoLabel(app.getString(R.string.onboarding_dob_error))
 
-            // Verification dropdown -> ABC ID -> Last 4 digits error & live clear -> submit.
+            // Verification dropdown -> ABC ID -> Last 4 digits gating -> submit.
             clickLabel(app.getString(R.string.onboarding_verification_manual))
             clickLabel(app.getString(R.string.onboarding_verification_abc))
             awaitLabel(app.getString(R.string.onboarding_verification_pin_label))
 
             setEditableField(2, "12")
-            clickLabel(app.getString(R.string.onboarding_sync_semester))
-            awaitLabel(app.getString(R.string.onboarding_pin_error))
+            awaitSyncEnabled(false)
             assertEquals(0, submissions)
 
             setEditableField(2, "1234")
-            awaitNoLabel(app.getString(R.string.onboarding_pin_error))
+            awaitSyncEnabled(true)
             clickLabel(app.getString(R.string.onboarding_sync_semester))
             assertEquals(1, submissions)
             assertEquals("abc", submittedVerification?.method)

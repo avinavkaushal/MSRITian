@@ -24,7 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.ui.semantics.selected
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -390,6 +390,7 @@ private fun HomeWidgetConfigSheet(
         action = stringResource(R.string.widget_sheet_pin_action),
         actionEnabled = !busy,
         actionTag = "widget_pin_button",
+        doneOnLeft = true,
         onAction = {
             val requested = HomeWidgetManager.canRequestPin(context) && when (selectedKind) {
                 HomeWidgetPreviewKind.TIMETABLE -> HomeWidgetManager.requestPinWidget(context)
@@ -409,10 +410,17 @@ private fun HomeWidgetConfigSheet(
                 val chosen = selectedKind == kind
                 SheetRow(
                     if (kind == HomeWidgetPreviewKind.TIMETABLE) timetableTabLabel else todoTabLabel,
-                    modifier = Modifier.semantics { selected = chosen },
+                    modifier = Modifier.selectable(
+                        selected = chosen,
+                        enabled = !busy,
+                        role = Role.RadioButton,
+                        onClick = tactileClick { selectedKind = kind; pinFeedback = null },
+                    ),
                     enabled = !busy,
-                    onClick = { selectedKind = kind; pinFeedback = null },
-                    trailing = { if (chosen) Text("✓", color = colors.accentText, style = MsritianTheme.typography.headline) },
+                    trailing = {
+                        if (chosen) Icon(painterResource(R.drawable.ic_sheet_check), null,
+                            Modifier.size(18.dp), tint = colors.accentText)
+                    },
                 )
             }
         }

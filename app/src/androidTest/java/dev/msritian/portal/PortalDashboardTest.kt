@@ -382,9 +382,10 @@ class PortalDashboardTest {
                     awaitLabel(app.getString(R.string.onboarding_dob_picker_title))
                     click(app.getString(R.string.onboarding_dob_picker_cancel))
                     awaitLabel(app.getString(R.string.onboarding_fresh_title))
-                    click(app.getString(R.string.onboarding_sync_semester))
-                    awaitLabelContaining(app.getString(R.string.onboarding_usn_empty_error))
-                    awaitLabelContaining(app.getString(R.string.onboarding_dob_empty_error))
+                    awaitNode("Disabled first sign-in") { node ->
+                        node.text?.toString() == app.getString(R.string.onboarding_sync_semester) &&
+                            generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.isEnabled == false
+                    }
                     assertNull(store.current())
                     assertEquals(3, runBlocking { repo.profiles.first().size })
                 } finally {
@@ -731,10 +732,8 @@ class PortalDashboardTest {
             awaitLabel(semesterLabel)
             assertNoLabel(app.getString(R.string.profile_last_sync_never))
             click("Settings")
-            click(app.getString(R.string.profile_change_credentials))
-            awaitLabel(app.getString(R.string.onboarding_edit_title))
-            click(app.getString(R.string.onboarding_back))
-            awaitLabel("Edit login")
+            awaitLabel(app.getString(R.string.profile_sign_out))
+            assertNoLabel("Edit login")
             click("Back to Profile")
             awaitLabel("Mira Example")
 
@@ -1387,7 +1386,8 @@ class PortalDashboardTest {
             click(app.getString(R.string.profile_sign_out))
             awaitLabel(app.getString(R.string.profile_sign_out_dialog_title))
             click(app.getString(R.string.onboarding_cancel))
-            awaitLabel("Edit login")
+            awaitLabel(app.getString(R.string.profile_sign_out))
+            assertNoLabel("Edit login")
 
             click(app.getString(R.string.profile_sign_out))
             awaitLabel(app.getString(R.string.profile_sign_out_dialog_title))

@@ -2,6 +2,7 @@ package dev.msritian.ui
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -358,10 +359,63 @@ class Phase12RecoveryAndTourUiTest {
                     }
                 }
             }
+            val addLabel = context.getString(R.string.widget_sheet_pin_action)
+            val timetableTab = context.getString(R.string.widget_sheet_tab_timetable)
+            val todoTab = context.getString(R.string.widget_sheet_tab_todo)
+            fun awaitTabSelected(label: String, timeoutMs: Long = 10_000) {
+                val deadline = SystemClock.elapsedRealtime() + timeoutMs
+                while (SystemClock.elapsedRealtime() < deadline) {
+                    val node = allNodes().firstOrNull {
+                        it.isVisibleToUser && (it.text?.toString() == label || it.contentDescription?.toString() == label)
+                    }
+                    // Compose exposes a selected radio option as checked to Android.
+                    if (node != null && generateSequence(node) { it.parent }.any { it.isCheckable && it.isChecked }) return
+                    SystemClock.sleep(100)
+                }
+                error("Expected tab to be selected: $label")
+            }
+            fun assertDoneLeftAndAddRight(tab: String) {
+                runner.waitForIdleSync()
+                val doneNode = generateSequence(awaitNode("Done")) { it.parent }.first { it.isClickable }
+                val addNode = generateSequence(awaitNode(addLabel)) { it.parent }.first { it.isClickable }
+                assertEquals("$tab: Done and Add should share a window", doneNode.windowId, addNode.windowId)
+                val doneBounds = Rect().also(doneNode::getBoundsInScreen)
+                val addBounds = Rect().also(addNode::getBoundsInScreen)
+                val sheetBounds = Rect().also {
+                    generateSequence(doneNode) { it.parent }.last().getBoundsInScreen(it)
+                }
+                val centerX = sheetBounds.centerX()
+                assertFalse("$tab: Done bounds should be non-empty", doneBounds.isEmpty)
+                assertFalse("$tab: Add bounds should be non-empty", addBounds.isEmpty)
+                assertTrue(
+                    "$tab: Done ($doneBounds) should be physically left of Add ($addBounds)",
+                    doneBounds.right <= addBounds.left,
+                )
+                assertTrue(
+                    "$tab: Done ($doneBounds) should be on the left half of sheet ($sheetBounds)",
+                    doneBounds.centerX() < centerX,
+                )
+                assertTrue(
+                    "$tab: Add ($addBounds) should be on the right half of sheet ($sheetBounds)",
+                    addBounds.centerX() > centerX,
+                )
+                assertTrue(
+                    "$tab: Done ($doneBounds) and Add ($addBounds) should share the header row",
+                    doneBounds.top < addBounds.bottom && addBounds.top < doneBounds.bottom,
+                )
+            }
+
             click(context.getString(R.string.profile_widget_row_title))
-            awaitNode(context.getString(R.string.widget_sheet_pin_action))
+            awaitNode(addLabel)
+            awaitTabSelected(timetableTab)
+            assertDoneLeftAndAddRight(timetableTab)
+
+            click(todoTab)
+            awaitTabSelected(todoTab)
+            assertDoneLeftAndAddRight(todoTab)
+
             click("Done")
-            awaitNodeGone(context.getString(R.string.widget_sheet_pin_action))
+            awaitNodeGone(addLabel)
             awaitNode(context.getString(R.string.profile_widget_row_title))
         } finally {
             runner.runOnMainSync { host.finish() }

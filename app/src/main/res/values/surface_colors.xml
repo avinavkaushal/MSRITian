@@ -10,5 +10,7 @@
     <color name="app_light_surface_elevated">#FFFFFF</color>
     <color name="app_dark_text_primary">#FFFFFF</color>
     <color name="app_dark_text_secondary">#98989F</color>
-    <color name="app_dark_surface_elevated">#2C2C2E</color>
+    <color name="dialog_dark_surface">#28282A</color>
+    <color name="dialog_dark_control">#303032</color>
+    <color name="dialog_dark_secondary">#C7C7CC</color>
 </resources>

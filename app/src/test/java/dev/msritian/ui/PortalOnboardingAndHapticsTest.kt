@@ -10,6 +10,19 @@ import org.junit.Test
 
 class PortalOnboardingAndHapticsTest {
     @Test
+    fun automaticVerificationRequiresAllFourDigits() {
+        fun ready(method: String?, count: Int, busy: Boolean = false) = canSubmitPortalForm(
+            OnboardingMode.FRESH_INSTALL, busy, "DEMO01", "0".repeat(8), method, "0".repeat(count),
+        )
+        assertTrue(ready(null, 0))
+        for (method in listOf("father", "mother", "abc")) {
+            for (count in 0..3) assertFalse(ready(method, count))
+            assertTrue(ready(method, 4))
+            assertFalse(ready(method, 4, busy = true))
+        }
+    }
+
+    @Test
     fun primaryAndSecondaryPatternsAdaptToRichAndClassicHardwareWithoutIgnoreFlags() {
         val primaryRich = hapticPatternFor(ActionHapticKind.PRIMARY_CTA, supportsRichHaptics = true)
         assertEquals(HapticFeedbackType.Confirm, primaryRich.composeFallback)

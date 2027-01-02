@@ -186,7 +186,6 @@ internal fun ProfileSettingsScreen(
     onRestoreBackup: (Uri, CharArray, (Result<BackupRestoreSummary>) -> Unit) -> Unit,
     onExportPdf: (Uri, String, Boolean, (Result<PdfExportSummary>) -> Unit) -> Unit,
     onRetryAccount: () -> Unit,
-    onEditLogin: () -> Unit,
     onSignOut: () -> Unit,
 ) {
     val colors = MsritianTheme.colors
@@ -240,24 +239,15 @@ internal fun ProfileSettingsScreen(
             Phase12ToolsSection(state, semesterHistory, busy, onExportBackup, onRestoreBackup, onExportPdf)
         }
     }
-    if (state.accountLoadError || account != null) {
+    if (state.accountLoadError) {
         SettingsSection(stringResource(R.string.profile_account_title)) {
             GroupedListCard {
-                if (state.accountLoadError) {
-                    GroupedRow(stringResource(R.string.profile_locked_title),
-                        subtitle = stringResource(R.string.profile_locked_subtitle))
-                    HairlineDivider(startIndent = 16.dp)
-                    GroupedRow(stringResource(R.string.profile_retry_action),
-                        modifier = Modifier.testTag("profile_retry_button"),
-                        enabled = !busy, role = Role.Button, onClick = onRetryAccount)
-                } else {
-                    GroupedRow(stringResource(R.string.profile_change_credentials),
-                        modifier = Modifier.testTag("profile_change_credentials_button"),
-                        enabled = !busy, role = Role.Button, onClick = onEditLogin,
-                        trailing = {
-                            Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(14.dp))
-                        })
-                }
+                GroupedRow(stringResource(R.string.profile_locked_title),
+                    subtitle = stringResource(R.string.profile_locked_subtitle))
+                HairlineDivider(startIndent = 16.dp)
+                GroupedRow(stringResource(R.string.profile_retry_action),
+                    modifier = Modifier.testTag("profile_retry_button"),
+                    enabled = !busy, role = Role.Button, onClick = onRetryAccount)
             }
         }
     }

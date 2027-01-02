@@ -88,6 +88,12 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import kotlin.math.floor
@@ -409,6 +415,22 @@ private fun CountTile(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+// Keep a stable origin while dragging. The selected date restores both pagers.
+@Composable
+private fun coursePeriodPager(target: Int, active: Boolean, onSettled: (Int) -> Unit): PagerState {
+    val pager = remember { PagerState(currentPage = target, pageCount = { 200_001 }) }
+    val select by rememberUpdatedState(onSettled)
+    LaunchedEffect(pager, target, active) {
+        if (pager.settledPage != target) pager.scrollToPage(target)
+        if (active) {
+            snapshotFlow { pager.settledPage }.collect { page ->
+                if (page != target) select(page - target)
+            }
+        }
+    }
+    return pager
+}
+
 @Composable
 internal fun CourseCalendarCard(
     course: Course,
@@ -510,15 +532,38 @@ internal fun CourseCalendarCard(
             }
         }
         val weekStart = weekStartFor(selectedDate)
+        val origin = remember(course.id) { today }
+        val weekOrigin = weekStartFor(origin)
+        val monthOrigin = YearMonth.from(origin)
+        val center = 100_000
+        val weekPage = center + ChronoUnit.WEEKS.between(weekOrigin, weekStart).toInt()
+        val monthPage = center + ChronoUnit.MONTHS.between(monthOrigin, displayedMonth).toInt()
+        val weekPager = coursePeriodPager(weekPage, !expanded) { delta ->
+            selectedDateIso = selectedDate.plusWeeks(delta.toLong()).toString()
+        }
+        val monthPager = coursePeriodPager(monthPage, expanded) { delta ->
+            showMonth(displayedMonth.plusMonths(delta.toLong()))
+        }
         CalendarGridTransition(
             monthExpanded = expanded,
             rowCount = weeks.size,
             selectedWeek = weeks.indexOfFirst { selectedDate in it }.coerceAtLeast(0),
-            modifier = Modifier.testTag("course_calendar_grid").sectionSwipe { navigate(it) },
-            weekContent = { CalendarRow(remember(weekStart) { weekDates(weekStart) }) },
+            modifier = Modifier.testTag("course_calendar_grid"),
+            weekContent = {
+                HorizontalPager(weekPager, userScrollEnabled = !expanded) { page ->
+                    CalendarRow(remember(weekOrigin, page) {
+                        weekDates(weekOrigin.plusWeeks((page - center).toLong()))
+                    })
+                }
+            },
             monthContent = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    weeks.forEach { CalendarRow(it) }
+                HorizontalPager(monthPager, userScrollEnabled = expanded) { page ->
+                    val rows = remember(monthOrigin, page) {
+                        monthGridWeeks(monthOrigin.plusMonths((page - center).toLong()))
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        rows.forEach { CalendarRow(it) }
+                    }
                 }
             },
         )

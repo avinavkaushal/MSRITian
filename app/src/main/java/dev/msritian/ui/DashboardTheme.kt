@@ -116,9 +116,25 @@ internal fun MsritianColors.forOverlay(): MsritianColors =
     )
     else copy(inOverlay = true)
 
+internal fun MsritianColors.forDialog(): MsritianColors {
+    if (!isDark) return this
+    val button = Color(0xFF303032)
+    return copy(
+        surface = Color(0xFF28282A),
+        surfaceElevated = Color(0xFF28282A),
+        control = button,
+        textSecondary = Color(0xFFC7C7CC),
+        error = destructiveDialogText,
+        errorText = destructiveDialogText,
+        accentText = readableInk(accentText, button),
+        inOverlay = true,
+    )
+}
+
 @Composable
-internal fun ElevatedTheme(content: @Composable () -> Unit) {
-    val nested = MsritianTheme.colors.forOverlay()
+internal fun ElevatedTheme(dialog: Boolean = false, content: @Composable () -> Unit) {
+    val overlay = MsritianTheme.colors.forOverlay()
+    val nested = if (dialog) overlay.forDialog() else overlay
     val scheme = MaterialTheme.colorScheme
     CompositionLocalProvider(LocalMsritianColors provides nested) {
         MaterialTheme(

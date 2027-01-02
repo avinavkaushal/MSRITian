@@ -240,6 +240,35 @@ class Phase3CoursesUiTest {
                     (!selected || generateSequence(day) { it.parent }.any { it.isSelected })
             }
         }
+        fun checkDragTracksFinger(date: LocalDate) {
+            val before = bounds(cell(date, true))
+            val width = app.resources.displayMetrics.widthPixels
+            val start = SystemClock.uptimeMillis()
+            fun send(action: Int, step: Int) {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action,
+                    width * (.7f - .02f * step), before.exactCenterY(), 0)
+                event.source = InputDevice.SOURCE_TOUCHSCREEN
+                try { check(runner.uiAutomation.injectInputEvent(event, true)) } finally { event.recycle() }
+            }
+            send(MotionEvent.ACTION_DOWN, 0)
+            try {
+                for (step in 1..10) {
+                    SystemClock.sleep(16)
+                    send(MotionEvent.ACTION_MOVE, step)
+                }
+                SystemClock.sleep(150)
+                check(bounds(cell(date, true)).centerX() < before.centerX() - width / 10)
+                for (step in 9 downTo 0) {
+                    SystemClock.sleep(16)
+                    send(MotionEvent.ACTION_MOVE, step)
+                }
+                SystemClock.sleep(150)
+            } finally {
+                send(MotionEvent.ACTION_UP, 0)
+            }
+            runner.uiAutomation.waitForIdle(400, 5000)
+            cell(date, true)
+        }
         fun swipe(date: LocalDate, left: Boolean) {
             runner.uiAutomation.waitForIdle(400, 5000)
             val y = bounds(cell(date)).centerY()
@@ -288,6 +317,7 @@ class Phase3CoursesUiTest {
                 runner.runOnMainSync { extend.value = false }
                 runner.uiAutomation.waitForIdle(400, 5000)
                 captureResourceFrame("calendar-week-$attendance")
+                if (attendance) checkDragTracksFinger(today)
                 swipe(today, true)
                 cell(today.plusWeeks(1), true)
                 swipe(today.plusWeeks(1), false)
@@ -297,6 +327,7 @@ class Phase3CoursesUiTest {
                 // Wait for the 300 ms expansion before targeting a row that moves with the grid.
                 SystemClock.sleep(550)
                 captureResourceFrame("calendar-month-$attendance")
+                if (attendance) checkDragTracksFinger(today)
                 swipe(today.minusWeeks(2), true)
                 awaitLabelContaining("January 2024")
                 swipe(LocalDate.of(2024, 1, 15), true)
@@ -2394,7 +2425,7 @@ class Phase3CoursesUiTest {
                 assertNoLabel("Academics")
                 captureResourceFrame("polish-$theme-settings")
                 for (label in listOf("Data", "Home widget", "Local backup & restore", "Export PDF report",
-                    "Account", "Edit login", "About", "Replay quick tour", "Check for updates", "Send feedback",
+                    "About", "Replay quick tour", "Check for updates", "Send feedback",
                     "Sign out")) {
                     awaitLabel(label)
                 }
@@ -3219,21 +3250,7 @@ class Phase3CoursesUiTest {
             click("Export PDF report")
             awaitLabelContaining("DOB and login details are never included.")
             click("Done")
-            awaitLabel("Edit login")
-            // Let the sheet dismissal and any show-on-screen scroll finish before sampling.
-            runner.uiAutomation.waitForIdle(600, 5000)
-            val editTop = visibleTop("Edit login")
-            click("Edit login")
-            awaitLabel(app.getString(R.string.onboarding_edit_title))
-            setEditableField(0, "1MS24ZZ099")
-            cancelBack(dispatcher)
-            awaitNode("unchanged synthetic edit") { it.isEditable && it.text?.toString() == "1MS24ZZ099" }
-            runner.runOnMainSync {
-                check(activity.window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0)
-            }
-            click(app.getString(R.string.onboarding_back))
-            runner.uiAutomation.waitForIdle(600, 5000)
-            assertEquals(editTop, visibleTop("Edit login"))
+            assertNoLabel("Edit login")
             awaitLabel("Check for updates")
             runner.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             awaitLabel("EI · Semester 4")

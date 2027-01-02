@@ -61,17 +61,17 @@ internal fun AlertDialog.stylePrompt(dark: Boolean) {
     val width = dp((context.resources.configuration.screenWidthDp - 48).coerceIn(1, 320))
     val panel = GradientDrawable().apply {
         cornerRadius = dp(34).toFloat()
-        setColor(context.getColor(if (dark) R.color.app_dark_surface_elevated else R.color.app_light_surface_elevated))
+        setColor(context.getColor(if (dark) R.color.dialog_dark_surface else R.color.app_light_surface_elevated))
         setStroke((density * .5f).roundToInt().coerceAtLeast(1), 0x60FFFFFF)
-        alpha = 250
+        alpha = if (dark) 255 else 250
     }
     window.setBackgroundDrawable(panel)
     window.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
-    val remove = window.observePromptBlur { panel.alpha = if (it) 222 else 250 }
+    val remove = window.observePromptBlur { panel.alpha = if (dark) 255 else if (it) 222 else 250 }
     root.doOnDetach { remove() }
     val font = context.resources.getFont(R.font.inter)
     val primary = if (dark) Color.WHITE else Color.BLACK
-    val secondary = context.getColor(if (dark) R.color.app_dark_text_secondary else R.color.app_light_text_secondary)
+    val secondary = context.getColor(if (dark) R.color.dialog_dark_secondary else R.color.app_light_text_secondary)
     val allButtons = listOfNotNull(
         getButton(AlertDialog.BUTTON_NEGATIVE),
         getButton(AlertDialog.BUTTON_POSITIVE),
@@ -134,7 +134,7 @@ internal fun AlertDialog.stylePrompt(dark: Boolean) {
         button.setPadding(dp(12), dp(8), dp(12), dp(8))
         button.background = RippleDrawable(ColorStateList.valueOf(0x22000000), GradientDrawable().apply {
             cornerRadius = dp(100).toFloat()
-            setColor(if (dark) 0xFF454548.toInt() else 0xFFE5E5EA.toInt())
+            setColor(if (dark) context.getColor(R.color.dialog_dark_control) else 0xFFE5E5EA.toInt())
         }, null)
         val params = if (stack) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f)
         if (index > 0) {

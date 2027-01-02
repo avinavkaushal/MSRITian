@@ -65,7 +65,7 @@ private const val GLASS = """
 """
 
 @androidx.annotation.RequiresApi(33)
-private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean, frost: Float): RenderEffect {
+private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, dark: Boolean, frost: Float, blurRadiusDp: Float): RenderEffect {
     lens.apply {
         setFloatUniform("bounds", size.width.toFloat(), size.height.toFloat())
         setFloatUniform("dp", density)
@@ -74,7 +74,7 @@ private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, d
         val surface = if (dark) msritianDarkColors().surface else msritianLightColors().surface
         setFloatUniform("surfaceColor", surface.red, surface.green, surface.blue)
     }
-    val blur = 1.65f * density * frost
+    val blur = blurRadiusDp * density * frost
     return RenderEffect.createChainEffect(
         RenderEffect.createRuntimeShaderEffect(lens, "page"),
         RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.CLAMP),
@@ -82,18 +82,17 @@ private fun navigationLens(lens: RuntimeShader, size: IntSize, density: Float, d
 }
 
 @Composable
-internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float = 1f) {
+internal fun BoxScope.NavigationGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float = 1f, blurRadiusDp: Float = 1.65f) {
     if (android.os.Build.VERSION.SDK_INT < 33) {
-        // Also backs Quick Tour cues, where page text must not show through.
         Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surface))
         return
     }
-    ShaderGlass(backdrop, dark, frost)
+    ShaderGlass(backdrop, dark, frost, blurRadiusDp)
 }
 
 @androidx.annotation.RequiresApi(33)
 @Composable
-private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float) {
+private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean, frost: Float, blurRadiusDp: Float) {
     val colors = MaterialTheme.colorScheme
     var origin by remember { mutableStateOf(Offset.Zero) }
     var bounds by remember { mutableStateOf(IntSize.Zero) }
@@ -104,10 +103,10 @@ private fun BoxScope.ShaderGlass(backdrop: GraphicsLayer?, dark: Boolean, frost:
         if (hardware) runCatching { RuntimeShader(GLASS) }.getOrNull() else null
     }
     // Fade the composited lens. Its shader and blur stay constant while scrolling.
-    val effect by remember(shader, density, dark, frost) {
+    val effect by remember(shader, density, dark, frost, blurRadiusDp) {
         derivedStateOf {
             if (bounds == IntSize.Zero || shader == null) null else try {
-                navigationLens(shader, bounds, density, dark, frost).asComposeRenderEffect()
+                navigationLens(shader, bounds, density, dark, frost, blurRadiusDp).asComposeRenderEffect()
             } catch (_: IllegalArgumentException) {
                 null
             }

@@ -36,7 +36,6 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.msritian.R
 import kotlinx.coroutines.launch
@@ -104,7 +103,6 @@ internal fun DashboardTimeSheet(
     val period = rememberLazyListState(if (time.pm) 1 else 0)
     var editing by rememberSaveable { mutableStateOf<ClockWheel?>(null) }
     var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    val colors = MsritianTheme.colors
     val type = MsritianTheme.typography
     val row = with(LocalDensity.current) { maxOf(48.dp, type.title2.lineHeight.toDp() + 12.dp) }
     val rowPx = with(LocalDensity.current) { row.roundToPx() }
@@ -127,7 +125,8 @@ internal fun DashboardTimeSheet(
     }
     val hour = resolved(ClockWheel.Hour)
     val minute = resolved(ClockWheel.Minute)
-    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    PickerWindow(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val colors = MsritianTheme.colors
         Box(Modifier.fillMaxSize()) {
             Spacer(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })
             BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding().displayCutoutPadding().imePadding()
@@ -154,7 +153,7 @@ internal fun DashboardTimeSheet(
                             Text(stringResource(R.string.picker_time_end))
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TertiaryButton(onClick = dismiss) { Text(stringResource(R.string.picker_time_cancel)) }
+                            TertiaryButton(onClick = dismiss) { Text(stringResource(R.string.picker_time_cancel), color = colors.muted) }
                             TertiaryButton(hapticEnabled = true, enabled = hour != null && minute != null, onClick = {
                                 if (hour != null && minute != null) {
                                     onSelect(ClockTime(hour, minute, selected(ClockWheel.Period) == 1).minutes())

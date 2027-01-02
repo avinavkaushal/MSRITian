@@ -203,7 +203,6 @@ fun Dashboard(
     var focusedPlanId by rememberSaveable { mutableStateOf<String?>(null) }
     var timetableEditorRequest by remember { mutableStateOf<TimetableEditorRequest?>(null) }
     var showAccountSetup by rememberSaveable { mutableStateOf(false) }
-    var editingPortalAccount by rememberSaveable { mutableStateOf(false) }
     var showSemesterSwitcher by rememberSaveable { mutableStateOf(false) }
     var requestedHomeDate by remember { mutableStateOf<Pair<Long, LocalDate>?>(null) }
 
@@ -341,7 +340,6 @@ fun Dashboard(
             model.chooseProfile(reqProfileId)
         }
         showAccountSetup = false
-        editingPortalAccount = false
         timetableEditorRequest = null
         selectedCourseId = null
         showSemesterSwitcher = false
@@ -362,7 +360,6 @@ fun Dashboard(
         if (!state.loaded || !state.accountLoaded) return@LaunchedEffect
         onConsumeHomeTap()
         showAccountSetup = false
-        editingPortalAccount = false
         timetableEditorRequest = null
         selectedCourseId = null
         focusedPlanId = null
@@ -394,7 +391,6 @@ fun Dashboard(
         !state.accountLoadError
 
     val accountScreenMode = when {
-        editingPortalAccount -> OnboardingMode.EDIT
         showAccountSetup -> OnboardingMode.SETUP
         showFreshOnboarding -> OnboardingMode.FRESH_INSTALL
         else -> null
@@ -518,7 +514,6 @@ fun Dashboard(
         model.reloadAccount()
         launchingSync = false
         showAccountSetup = false
-        editingPortalAccount = false
         val handle = refresh
         if (handle != null) {
             if (result.resultCode == Activity.RESULT_OK) {
@@ -560,7 +555,6 @@ fun Dashboard(
                         context, dev.msritian.portal.cooldownText(context, accountId, wait),
                         Toast.LENGTH_SHORT,
                     ).also { it.show() }
-                    editingPortalAccount = false
                     showAccountSetup = false
                     return@launch
                 }
@@ -1133,10 +1127,6 @@ fun Dashboard(
                                                 model.clearError()
                                                 model.reloadAccount()
                                             },
-                                            onEditLogin = {
-                                                model.clearError()
-                                                editingPortalAccount = true
-                                            },
                                             onSignOut = { model.forgetAccount() },
                                         )
                                     } else {
@@ -1458,19 +1448,12 @@ fun Dashboard(
         fun AccountPage(mode: OnboardingMode, dismiss: (() -> Unit)?) {
             PortalAccountScreen(
                 mode = mode,
-                dark = dark,
                 busy = busy,
-                initialAccount = state.account,
                 storeError = error,
                 onClearError = model::clearError,
-                onSubmit = { usn, dob, verification, launchSync ->
+                onSubmit = { usn, dob, verification ->
                     model.configureAccount(usn, dob, verification, mode == OnboardingMode.FRESH_INSTALL) { saved, needsLogin ->
-                        if (launchSync || needsLogin) {
-                            launchPortalSync(saved.id, freshLogin = needsLogin)
-                        } else {
-                            editingPortalAccount = false
-                            showAccountSetup = false
-                        }
+                        launchPortalSync(saved.id, freshLogin = needsLogin)
                     }
                 },
                 onDismiss = dismiss,
@@ -1496,8 +1479,7 @@ fun Dashboard(
             intercept = if (busy) { {} } else null,
         ) {
             model.clearError()
-            if (accountScreenMode == OnboardingMode.EDIT) editingPortalAccount = false
-            else showAccountSetup = false
+            showAccountSetup = false
         }
 
         DashboardPageTransition(accountMotion, tagPages = false) { isAccount ->

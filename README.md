@@ -82,7 +82,7 @@ Choose **Later** to wait a day or **Update now** to download the APK. After veri
 
 Academic records stay on your device in a local Room database. MSRITian has no separate server account, advertising, or analytics. Use a personal device and sync only records you have permission to access.
 
-Open **Profile → Settings** to edit your login or manage **To-do notifications**. Sign-in details are encrypted on your device. To remove saved secondary verification details, choose **Edit login → Verification → Enter manually** and tap **Save changes**.
+After a successful sync, login details are encrypted on this device. To change accounts or verification details, sign out and reconnect. Choose **Enter manually** when reconnecting to stop saving verification details. You can manage **To-do notifications** in Settings.
 
 **Profile → Settings → Sign out** removes saved login details, resets your attendance target to 85% and lab batch to **All**, and hides your academic records. Records stay on this device. After signing out or switching accounts, complete an online semester sync for that account to see them again. Students who stay signed in can still reopen the app offline. PDFs and backups you already saved remain in their chosen locations. See [Privacy and security](SECURITY.md) for details.
 

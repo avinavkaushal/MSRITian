@@ -1,5 +1,45 @@
 # Testing MSRITian
 
+## Release 1.0.50 · 2 January 2027
+
+Production APK at `app/build/verified/1.0.50/MSRITian-v1.0.50.apk` with SHA-256 `8b0c96377a954058c75ae9ba1ba2094b4944f1b090f6cc534e83e871d8d762f9`. Compact packaging, pinned signer, 410 JVM, 53 JavaScript and 11 Python tests passed. Debug and release lint reported zero errors and 79 and 75 warnings respectively. On a disposable offline Android 17 ARM64 emulator, separate upgrades from 1.0.47 and 1.0.49 preserved first-install time and reopened successfully. Clean install and launch passed. No phone install, live portal or end-to-end updater check for this build.
+
+## Dialog palette and verification slots · 2 January 2027
+
+Check empty, partial and complete input, method changes, keyboard submission, manual mode, large text, matching dark button fills, red contrast, the date picker and secure flags. The compact unsigned release at `app/build/outputs/apk/release/app-release-unsigned.apk` passed packaging checks. Release lint reported zero errors, 75 warnings and 3 hints. The four capture test classes were absent from release DEX files. MainActivity, portal and DOB secure policies were retained. The archived signed 1.0.49 build predates this change. Gemini reported 410 passing JVM tests and zero debug lint errors (79 warnings). Offline Android 17 passed secure first launch, native prompts and dark dialog checks. Initial onboarding run passed 10/12. Two tests targeted DOB instead of verification using accessibility traversal order. The helper now sorts editable nodes by screen position. Gemini’s offline Android 17 rerun passed all 12 onboarding and haptics tests after the field-order fix, plus the dialog test. Both dark buttons measured #303032 across all three alert scenes. Delete measured #FF6961 at 4.67:1 contrast. See captures/portal-dialogs/index.html for synthetic evidence.
+
+## Local 1.0.49 (79) · 2 January 2027
+
+Compact offline build and packaging checks passed. Release lint reported zero errors, 75 warnings and 3 hints. Pinned production signer and checksum verified for `app/build/verified/1.0.49/MSRITian-v1.0.49.apk`, SHA-256 `9b20580fae9b2e71875a9aa22d55b7597273fc332eb08d5606ec28d0d6a9a988`. Mapping archived alongside the APK.
+
+Galaxy A52s, Android 14 · USB update from 1.0.48 succeeded. The installed digest matched and the first-install time and data directory inode stayed unchanged. No launch, sign-out or live sync.
+
+## Animated first sign-in · 2 January 2027
+
+First sign-in regression coverage now checks the missing subtitle, incomplete credentials, manual verification, busy state and haptics. Separate setup validation remains unchanged. Gemini reported 408 JVM tests passed, debug lint had zero errors and 82 warnings, and both debug APKs and the unsigned release built with the new font, license and wordmark packaged. On the disposable offline API 37 guest, 13/13 targeted checks passed at animation scale zero. At normal speed the continuously redrawn gradient coincided with instrumentation idle timeouts. Keyboard, calendar, verification and large-font bounds were checked via accessibility. Secure screens were not captured. After spacing gradient redraws, Gemini reported 13/13 targeted tests plus NavigationGlassTest passed with animations both on and off. 408 JVM tests passed, debug lint had zero errors and 79 warnings. Motion resumed after restoring the system scale. Backgrounding stopped draws. Some scale-zero recreations showed intermittent low-rate redraws of unknown origin. The 60 Hz guest rendered about 30 fps with median GPU time 13 ms and 92–100% missed frame deadlines in sampled windows despite low legacy jank. With a shared softened background Gemini reported 13/13 targeted tests passed in each animation mode, NavigationGlassTest passed with motion, 408 JVM tests passed, lint had zero errors and 79 warnings, and unsigned release packaging retained the font, license and wordmark. Both themes stopped at scale zero and resumed at about 30 fps. Median GPU time of 13–14 ms and 97–99.5% missed deadlines showed no clear performance gain. No sibling overlap or clipping was reported at the measured bounds. Contrast calculations flagged errors and disabled text. Gemini reported three focused emulator tests passed after the text corrections. Source calculations showed validation errors passed on the cards, but the translucent busy button could drop to 2.42:1 dark and 4.03:1 light over bright cyan.
+
+Final color-only recheck · Gemini reported both debug APKs assembled and all 409 JVM tests passed, including the new disabled button opacity and contrast regression. Source calculations for the disabled and busy label and spinner were 5.92:1 light and 9.10:1 dark. The enabled label was 6.04:1. Emulator, lint and release packaging were not repeated after the last color change. The redesign has no physical-device, older API, live portal or protected-screen pixel verification.
+
+## 1.0.48 refinements · 2 January 2027
+
+Gemini reported 38 of 41 distinct offline API 37 debug checks passed first try before the version bump. Course gestures and diagnostics passed in isolation after grouped timeouts. Widget selection failed twice before header assertions. Calendar drags, dialog contrast and onboarding assertions passed. Secure screens were not captured. Gemini observed text bleed in the unblurred Quick Tour fallback. Gemini reported all 23 targeted rechecks passed without retries on a disposable Android 17 API 37 emulator after corrections, including widget header placement, dismissal, both previous timeouts, onboarding and Quick Tour. It reported faint background ghosting and partial header occlusion at the widget tour step. Secure onboarding was not visually captured. No live portal, older emulator or full instrumentation run.
+
+Gemini reported 408 JVM, 53 JavaScript and 11 Python tests passed. Both lint variants had zero errors (79 debug and 75 release warnings). The compact unsigned build matched the reported hash. Production signing and pinned certificate verification passed for `app/build/verified/1.0.48/MSRITian-v1.0.48.apk` (78), SHA-256 `8336c748e19f50becd703fe02db186f01b93997c80fa5b8bcce142b7688a11cc`. R8 mapping archived alongside it.
+
+Physical device observation · The Android 14 Galaxy A52s accepted the USB in-place update from 1.0.47 (77) to 1.0.48 (78). The installed APK digest matched, and the original first-install time and data directory inode remained unchanged. No app content or live sync was inspected.
+
+## Connect your portal · 2 January 2027
+
+Header refinement · Offline debug and instrumentation APK assembly passed after the gradient change. The two-theme HTML mockup is design evidence only. Gemini emulator checks remain pending.
+
+Offline host checks · The debug and instrumentation APKs assembled. All 408 JVM, 53 JavaScript and 11 Python tests passed. Debug lint reported zero errors and 79 warnings. Unsigned release assembly passed and aapt2 confirmed the wordmark survived shrinking. Release lint reported 0 errors, 75 warnings, 3 hints. No device or portal was used for this redesign. The secure onboarding instrumentation now covers fresh sign-in, validation, optional verification, large text, setup cancellation availability and the absence of Edit login in Settings. Execution and visual checks remain pending with Gemini.
+
+## Course calendar and destructive dialogs · 2 January 2027
+
+Offline API 37 emulator · Phase3CoursesUiTest.calendarsSwipeAcrossYearAndLeapDayWithoutLosingSelection passed with synthetic data. Both course grids moved during held drags and retained selection after reversal. Vertical scrolling, year rollover, leap day and arrow navigation passed. This run preceded the dialog color edit.
+
+Before the dark surface revision both debug APKs built and 408 JVM tests passed. Gemini verification of the new dialog palette is pending. No physical phone, older API, live portal or release build checks.
+
 ## 1.0.47 physical upgrade
 
 Gemini High verified the signed candidate on an Android 14 ARM64 phone. The installed digest matched the candidate. The in-place upgrade preserved login, records and the data directory through three cold starts (median 254 ms). Profile bounds stayed stable. Question Papers and Syllabus searches cleared correctly. Widget previews and core navigation passed. Sampled jank ranged from 1.15% to 4.76%. No crashes or ANRs were observed. Live sync, PDF search on this phone, task edits, launcher pinning and the in-app updater were not tested.

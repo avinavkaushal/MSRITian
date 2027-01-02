@@ -1,5 +1,61 @@
 # Portal feasibility and decision log
 
+## Release 1.0.50 · 2 January 2027
+
+Stable 1.0.50 (80) follows public 1.0.47 and local 1.0.49. The update dialog suppresses the trailing Material progress marker in both themes. The production certificate is unchanged.
+
+## Dialog palette and verification slots · 2 January 2027
+
+User decision · Use the same neutral fill on both dark alert actions. Only destructive labels use red. Use the shared dialog palette for app alerts, pickers and native portal prompts. Preserve light mode, sheet styling and the glass tour overlay. Use a single masked numeric editor with four empty slots. Automatic methods require all four digits before button or keyboard submission. Keep manual entry available without digits. Capture synthetic previews in a test host only, with production secure windows unchanged.
+
+Emulator evidence · In the synthetic delete-to-do screenshot, the dominant interior color of both actions was #303032. An earlier Cancel sample of #454547 did not recur. The offline rerun measured #303032 for both actions over the screen and both sheet variants. The native Gecko date picker retains platform header styling. Production window protection stayed enabled.
+
+## Local 1.0.49 · 2 January 2027
+
+The signed 1.0.48 archive and phone installation predated the animated redesign. Used 1.0.49 (79) for the requested in-place USB update. Installed digest verified. No publication or physical sign-in test.
+
+## Animated first sign-in · 2 January 2027
+
+Use the resting composite color as an opaque fill for disabled and busy first sign-in buttons. This keeps the text and spinner contrast independent of scrolling, including short keyboard viewports. Gemini verified the opaque colors in source and reported 5.92:1 light and 9.10:1 dark for the label and spinner.
+
+Gemini found no measurable GPU improvement on the emulator. Keep the single softened layer for isolation from the navigation shader and consistent card shapes. Physical performance remains unknown. Use higher-contrast text for validation and busy states when scrolling over the bright gradient.
+
+Performance experiment · The dock shader version passed Gemini’s functional recheck but missed many emulator frame deadlines. Test one shared softened gradient at quarter width and height on hardware, with translucent cards and a shaped rim. Only the background is scaled. API 31+ uses platform blur with hardware acceleration. API 30 and software rendering use tint over the gradient. Increase the dark fade for contrast at the brightest cyan. The shared dock radius is unchanged.
+
+Gemini observed about 60 gradient frames per second alongside idle timeouts, plus inconsistent animation resumption after changing the system setting. Space redraws apart while preserving elapsed-time motion, and observe Compose’s duration scale without a second potentially stale animator check. Use button content color for the busy spinner, strengthen contrast over cyan, and match the lens radius to the 20 dp cards. Other glass callers retain 30 dp.
+
+User decision · Change Connect your portal only. Preserve setup, authentication, sync progress, error and dashboard behavior. The initial design used the dock shader on API 33+ and platform blur on API 31–32. Plus Jakarta Sans is bundled with its OFL license. Motion follows the resumed lifecycle and system animator scale. A nonempty USN and eight DOB digits enable both button and IME submission. Existing validation still checks the date, USN and optional verification.
+
+## 1.0.48 refinements · 2 January 2027
+
+Gemini reported all 23 targeted rechecks passed after corrections. The widget tour cue still partly obscures the sheet header, but its copy is readable. The signed upgrade was installed locally on the Galaxy A52s with the original data directory retained. No publication.
+
+Gemini reported visible text behind the Quick Tour in separate windows and a repeatable failure detecting the selected widget option. Keep live glass at 16% tint with 8 dp blur, raise only the unblurred fallback to 94%, and expose widget choices as radio options with decorative checkmarks. The exact original accessibility text was not captured. Also match picker Cancel labels and increase contrast for the light portal subtitle and dark status bar based on estimated composited colors.
+
+### Connect your portal · 2 January 2027
+
+Design decision · Fresh sign-in layers cyan and indigo over blue and fades to the theme background before the fields. The gradient follows the capped form width so opening the keyboard does not compress it. Setup retains its plain background.
+
+User decision · Redesign initial sign-in using the website wordmark, grouped fields and a single Sync semester action. Remove Edit login from Settings and remove the onboarding info button and sheet. Keep the separate setup route and Cancel action, the locked-account retry path and the existing sign-out and offline access rules.
+
+Source review · Both remaining form modes already requested sync on submission. They still use the same account configuration and portal launch functions. The shared fields stack at larger font scales and narrow widths. The wordmark is a transparent image rendered locally from the mockup’s Inter and Instrument Serif Italic fonts. No browser or downloaded fonts are needed at runtime.
+
+### Quick Tour glass · 2 January 2027
+
+User decision · Restore the 16% monochrome tint over live glass. Apply an 8 dp blur to the sampled backdrop only, retaining the 1.65 dp default for navigation. Separate sheet windows and devices without live glass use a translucent fallback (62% black or 76% white) because the earlier captures showed text behind cues. These values are design choices pending Gemini review.
+
+### Home widget sheet · 2 January 2027
+
+User decision · Reserve the physical right edge for Add and place Done on the left for both widget previews. Keep other sheets unchanged.
+
+### Destructive dialog actions · 2 January 2027
+
+User decision · Keep destructive color on the label only. Apple’s Dark Mode guidance describes brighter elevated surfaces above dimmer base layers. The exact colors here are app choices. Dark alerts use #343436 above #2C2C2E sheets, neutral #404042 buttons, #C0C0C6 body text and an 18% white rim. Preserve blur and dimming. Destructive labels use #FF8C80 in dark mode and #CD0000 in light mode. Date and time pickers use the raised dark surface. The full-screen PDF reader retains its own background.
+
+### Course attendance calendar · 2 January 2027
+
+Participant report · The calendar felt unresponsive during a drag. Source review of v1.0.47 confirmed that sectionSwipe accumulated horizontal distance and navigated only on release after 48 dp. Use HorizontalPager for both periods so the grid tracks the finger. Commit the selected date and attendance summary when scrolling settles. Keep the existing weekday and monthly date selection rules.
+
 ### Android UI audit integration · 2 January 2027
 
 **Source review.** Commit section changes before resetting scroll so cancellation cannot discard a selection. For widget completion, wait for confirmed Room writes before removing rows and reload shared data for all affected instances. Slow writes may keep a checked row visible longer. A launcher test is still needed to assess the visual timing.

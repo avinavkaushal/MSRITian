@@ -29,6 +29,38 @@ class ReadabilityTokensTest {
     }
 
     @Test
+    fun disabledPortalButtonKeepsContrastAcrossGradientPositions() {
+        for (dark in listOf(false, true)) {
+            val fill = portalDisabledFill(dark)
+            val ink = portalDisabledInk(dark)
+            assertEquals(1f, fill.alpha, 0f)
+            assertEquals(1f, ink.alpha, 0f)
+            assertTrue(contrastRatioUnrounded(ink, fill) >= 4.5)
+        }
+    }
+
+    @Test
+    fun destructiveDialogLabelsMeetContrastOnNeutralButtons() {
+        for (preset in AccentColor.entries) {
+            for (base in listOf(msritianLightColors(preset), msritianDarkColors(preset))) {
+                val overlay = base.forOverlay()
+                val dialog = overlay.forDialog()
+                if (base.isDark) {
+                    assertEquals(Color(0xFF28282A), dialog.surfaceElevated)
+                    assertEquals(Color(0xFF303032), dialog.control)
+                    assertEquals(Color(0xFFC7C7CC), dialog.textSecondary)
+                    assertEquals(Color(0xFFFF6961), dialog.destructiveDialogText)
+                    assertTrue(relativeLuminance(dialog.control) > relativeLuminance(dialog.surfaceElevated))
+                    assertTrue(contrastRatioUnrounded(dialog.textSecondary, dialog.surfaceElevated) >= 6.5)
+                    assertTrue(contrastRatioUnrounded(dialog.accentText, dialog.control) >= 4.5)
+                } else assertEquals(overlay, dialog)
+                val ratio = contrastRatioUnrounded(dialog.destructiveDialogText, dialog.control)
+                assertTrue("$preset dark=${base.isDark} contrast=$ratio", ratio >= 4.5)
+            }
+        }
+    }
+
+    @Test
     fun foregroundStatusTokensMeetStrictWcagAaAcrossAllPalettesAndOverlays() {
         for (preset in AccentColor.entries) {
             for (dark in listOf(false, true)) {

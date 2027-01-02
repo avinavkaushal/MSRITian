@@ -59,7 +59,12 @@ internal fun AppUpdateDialog(model: UpdateModel) {
                             style = MaterialTheme.typography.bodySmall)
                     }
                     is UpdateState.Downloading -> {
-                        LinearProgressIndicator(progress = { state.percent / 100f }, modifier = Modifier.fillMaxWidth(), trackColor = MsritianTheme.colors.control)
+                        LinearProgressIndicator(
+                            progress = { state.percent / 100f },
+                            modifier = Modifier.fillMaxWidth(),
+                            trackColor = MsritianTheme.colors.control,
+                            drawStopIndicator = {},
+                        )
                         Text("${state.percent}% · You can switch apps. After pausing, resume from Profile → Settings → About → Check for updates.")
                         if (!context.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) {
                             Text("Notifications are off. Return here to check progress.")

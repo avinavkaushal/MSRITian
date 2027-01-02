@@ -75,6 +75,7 @@ internal fun GroupedSheet(
     page: SheetPage? = null,
     fullHeight: Boolean = false,
     trailingDismiss: Boolean = closeLabel == "Done" && action == null,
+    doneOnLeft: Boolean = false,
     hideBeforeAction: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -159,12 +160,12 @@ internal fun GroupedSheet(
                 val label = children[2].measure(side.copy(maxWidth = if (stacked) w else available))
                 val row = maxOf(left.height, right.height, if (stacked) 0 else label.height)
                 layout(w, row + if (stacked) label.height else 0) {
-                    // Keep Done on the physical right, including sheets with a second action.
+                    // Some sheets reserve the physical right edge for their primary action.
                     if (page == null && closeLabel == "Done") {
                         val done = if (trailingDismiss) right else left
                         val other = if (trailingDismiss) left else right
-                        done.place(w - done.width, (row - done.height) / 2)
-                        other.place(0, (row - other.height) / 2)
+                        done.place(if (doneOnLeft) 0 else w - done.width, (row - done.height) / 2)
+                        other.place(if (doneOnLeft) w - other.width else 0, (row - other.height) / 2)
                     } else {
                         left.placeRelative(0, (row - left.height) / 2)
                         right.placeRelative(w - right.width, (row - right.height) / 2)

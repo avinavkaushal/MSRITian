@@ -48,6 +48,9 @@ internal fun Window.observePromptBlur(onChange: (Boolean) -> Unit): () -> Unit {
     return { manager.removeCrossWindowBlurEnabledListener(listener) }
 }
 
+internal val MsritianColors.destructiveDialogText: Color
+    get() = if (isDark) Color(0xFFFF6961) else Color(0xFFCD0000)
+
 @Composable
 internal fun DialogAction(
     onClick: () -> Unit,
@@ -61,7 +64,7 @@ internal fun DialogAction(
     val colors = MsritianTheme.colors
     val style = ButtonDefaults.buttonColors(
         containerColor = colors.control,
-        contentColor = if (destructive) colors.errorText else colors.textPrimary,
+        contentColor = if (destructive) colors.destructiveDialogText else colors.textPrimary,
     )
     val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
     if (primary) {
@@ -96,6 +99,18 @@ internal fun PromptActions(modifier: Modifier = Modifier, content: @Composable (
 }
 
 @Composable
+internal fun PickerWindow(
+    onDismissRequest: () -> Unit,
+    properties: DialogProperties,
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest, properties) {
+        if (MsritianTheme.colors.isDark) ElevatedTheme(dialog = true, content = content)
+        else content()
+    }
+}
+
+@Composable
 internal fun AppAlertDialog(
     onDismissRequest: () -> Unit,
     title: @Composable () -> Unit,
@@ -115,7 +130,7 @@ internal fun AppAlertDialog(
         }
         val entrance = remember { Animatable(if (ValueAnimator.areAnimatorsEnabled()) 0f else 1f) }
         LaunchedEffect(Unit) { entrance.animateTo(1f, spring(dampingRatio = .82f, stiffness = 460f)) }
-        ElevatedTheme {
+        ElevatedTheme(dialog = true) {
             val colors = MsritianTheme.colors
             Surface(
                 modifier = Modifier.width(width).graphicsLayer {
@@ -124,8 +139,8 @@ internal fun AppAlertDialog(
                     scaleY = scaleX
                 },
                 shape = RoundedCornerShape(34.dp),
-                color = colors.surfaceElevated.copy(alpha = if (blur) .87f else .98f),
-                border = BorderStroke(.5.dp, Color.White.copy(alpha = .38f)),
+                color = if (colors.isDark) colors.surfaceElevated else colors.surfaceElevated.copy(alpha = if (blur) .87f else .98f),
+                border = BorderStroke(.5.dp, Color.White.copy(alpha = if (colors.isDark) .18f else .38f)),
                 tonalElevation = 0.dp,
             ) {
                 BoxWithConstraints {

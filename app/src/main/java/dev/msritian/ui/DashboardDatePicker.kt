@@ -27,7 +27,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import dev.msritian.R
@@ -86,7 +85,6 @@ internal fun DashboardPickerDialog(
     cancel: String = "Cancel",
     onSelect: (LocalDate) -> Unit,
 ) {
-    val colors = MsritianTheme.colors
     // Keep secure drafts (including dates of birth) out of saved instance state.
     var draft by if (secure) remember { mutableStateOf<String?>(null) }
         else rememberSaveable { mutableStateOf<String?>(null) }
@@ -107,7 +105,7 @@ internal fun DashboardPickerDialog(
             draft = selected?.format(dateHeadline).orEmpty()
         }
     }
-    Dialog(
+    PickerWindow(
         onDismissRequest = dismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
@@ -115,6 +113,7 @@ internal fun DashboardPickerDialog(
             securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
         ),
     ) {
+        val colors = MsritianTheme.colors
         Box(Modifier.fillMaxSize()) {
             // Cover the margins too. The card above this sibling handles its own taps.
             Spacer(Modifier.matchParentSize().pointerInput(dismiss) { detectTapGestures { dismiss() } })

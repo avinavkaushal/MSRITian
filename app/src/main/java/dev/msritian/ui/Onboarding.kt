@@ -2,9 +2,13 @@ package dev.msritian.ui
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -12,30 +16,27 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePickerState
 import androidx.compose.material3.DropdownMenu
@@ -43,11 +44,9 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,23 +56,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -88,19 +91,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.SecureFlagPolicy
 import dev.msritian.R
 import dev.msritian.portal.SecondaryVerification
 import java.time.Instant
@@ -111,8 +112,17 @@ import java.util.Locale
 internal enum class OnboardingMode {
     FRESH_INSTALL,
     SETUP,
-    EDIT,
 }
+
+internal fun canSubmitPortalForm(
+    mode: OnboardingMode,
+    busy: Boolean,
+    usn: String,
+    dobDigits: String,
+    method: String?,
+    digits: String,
+): Boolean = !busy && (method == null || digits.length == 4) &&
+    (mode == OnboardingMode.SETUP || (usn.isNotBlank() && dobDigits.length == 8))
 
 internal fun filterUsnInput(raw: String): String =
     raw.uppercase(Locale.ROOT).filter { it in 'A'..'Z' || it in '0'..'9' }.take(20)
@@ -163,54 +173,36 @@ internal class DobVisualTransformation : VisualTransformation {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PortalAccountScreen(
     mode: OnboardingMode,
-    dark: Boolean,
     busy: Boolean,
-    initialAccount: AccountSummary?,
     storeError: String?,
     onClearError: () -> Unit,
-    onSubmit: (usn: String, dob: LocalDate, verification: SecondaryVerification?, launchSync: Boolean) -> Unit,
+    onSubmit: (usn: String, dob: LocalDate, verification: SecondaryVerification?) -> Unit,
     onDismiss: (() -> Unit)?,
-    onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val colors = MsritianTheme.colors
     val focusManager = LocalFocusManager.current
     val dobFocusRequester = remember { FocusRequester() }
 
     // Never persist credentials in rememberSaveable.
-    var usnInput by remember(mode, initialAccount?.id) {
-        mutableStateOf(if (mode == OnboardingMode.EDIT) filterUsnInput(initialAccount?.usn.orEmpty()) else "")
-    }
-    var dobDigits by remember(mode, initialAccount) {
-        mutableStateOf(
-            if (mode == OnboardingMode.EDIT) {
-                initialAccount?.dob?.let { filterDobDigits(formatDobInput(it)) }.orEmpty()
-            } else {
-                ""
-            },
-        )
-    }
-    val saved = initialAccount?.account?.verification.takeIf { mode == OnboardingMode.EDIT }
-    var method by remember(mode, initialAccount) { mutableStateOf(saved?.method) }
-    var digits by remember(mode, initialAccount) { mutableStateOf(saved?.digits.orEmpty()) }
-    var pinError by remember(mode, initialAccount) { mutableStateOf(false) }
+    var usnInput by remember(mode) { mutableStateOf("") }
+    var dobDigits by remember(mode) { mutableStateOf("") }
+    var method by remember(mode) { mutableStateOf<String?>(null) }
+    var digits by remember(mode) { mutableStateOf("") }
     var expanded by remember { mutableStateOf(false) }
-    var usnError by remember(mode, initialAccount?.id) { mutableStateOf<String?>(null) }
-    var dobError by remember(mode, initialAccount) { mutableStateOf<String?>(null) }
-    var submitAttempts by remember(mode, initialAccount?.id) { mutableIntStateOf(0) }
+    var usnError by remember { mutableStateOf<String?>(null) }
+    var dobError by remember { mutableStateOf<String?>(null) }
+    var submitAttempts by remember { mutableIntStateOf(0) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var showPrivacySheet by remember { mutableStateOf(false) }
 
     val usnEmptyErrorText = stringResource(R.string.onboarding_usn_empty_error)
     val usnErrorText = stringResource(R.string.onboarding_usn_error)
     val dobEmptyErrorText = stringResource(R.string.onboarding_dob_empty_error)
     val dobErrorText = stringResource(R.string.onboarding_dob_error)
-    val pinErrorText = stringResource(R.string.onboarding_pin_error)
     val pickerDesc = stringResource(R.string.onboarding_dob_picker_desc)
-    val privacyInfoDesc = stringResource(R.string.onboarding_privacy_info_desc)
 
     fun resolveUsnError(normalizedUsn: String): String? = when {
         normalizedUsn.isEmpty() -> usnEmptyErrorText
@@ -224,18 +216,20 @@ internal fun PortalAccountScreen(
         else -> null
     }
 
-    fun validateAndSubmit(launchSync: Boolean) {
-        if (busy) return
+    val fresh = mode == OnboardingMode.FRESH_INSTALL
+    val canSubmit = canSubmitPortalForm(mode, busy, usnInput, dobDigits, method, digits)
+
+    fun validateAndSubmit() {
+        if (!canSubmit) return
         val normalizedUsn = normalizeUsn(usnInput)
         val parsedDob = parseDobInput(formatDobDigits(dobDigits))
         val validUsn = isValidUsn(normalizedUsn)
         usnError = resolveUsnError(normalizedUsn)
         dobError = resolveDobError(dobDigits, parsedDob)
-        pinError = method != null && digits.length != 4
-        if (validUsn && parsedDob != null && !pinError) {
+        if (validUsn && parsedDob != null) {
             usnInput = normalizedUsn
             dobDigits = filterDobDigits(formatDobInput(parsedDob))
-            onSubmit(normalizedUsn, parsedDob, method?.let { SecondaryVerification(it, digits) }, launchSync)
+            onSubmit(normalizedUsn, parsedDob, method?.let { SecondaryVerification(it, digits) })
         } else {
             submitAttempts++
         }
@@ -289,13 +283,6 @@ internal fun PortalAccountScreen(
         }
     }
 
-    if (showPrivacySheet) {
-        PrivacySecuritySheet(
-            onDismiss = { showPrivacySheet = false },
-            onOpenPrivacyPolicy = onOpenPrivacyPolicy,
-        )
-    }
-
     val dobVisualTransformation = remember { DobVisualTransformation() }
     val verificationChoices = listOf(
         null to stringResource(R.string.onboarding_verification_manual),
@@ -306,387 +293,307 @@ internal fun PortalAccountScreen(
     val selectedVerificationLabel = verificationChoices.firstOrNull { it.first == method }?.second
         ?: stringResource(R.string.onboarding_verification_manual)
 
-    val cardBorderColor = colors.cardBorder
-    val focusRingColor = colors.focusRing
-    val errorLabelColor = if (colors.isDark) colors.error else colors.onErrorContainer
-    val showDismissButton = onDismiss != null && mode != OnboardingMode.FRESH_INSTALL
+    val focusRingColor = if (!fresh) colors.focusRing else if (colors.isDark) Color(0xFF99C7FF) else Color(0xFF1854CE)
+    // Scrolling with the IME open can put errors directly over the cyan highlight.
+    val errorLabelColor = if (!fresh && colors.isDark) colors.error else colors.onErrorContainer
+    val secondary = if (fresh) portalSecondary(colors.isDark) else colors.muted
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.background)
-            .safeDrawingPadding()
-            .imePadding(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val viewportHeight = maxHeight
-        Column(
+    PortalFormCanvas(fresh, busy) {
+        BoxWithConstraints(
             modifier = Modifier
-                .widthIn(max = 480.dp)
                 .fillMaxSize()
-                .verticalScroll(androidx.compose.runtime.key(mode) { rememberScrollState() })
-                .heightIn(min = viewportHeight)
-                .padding(vertical = 12.dp),
-            verticalArrangement = Arrangement.Top,
+                .background(if (fresh) Color.Transparent else colors.background)
+                .safeDrawingPadding()
+                .imePadding(),
+            contentAlignment = Alignment.TopCenter,
         ) {
-            // 1. Top bar: brand + privacy info / dismiss
-            FlowRow(
+            val viewportHeight = maxHeight
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = if (showDismissButton) 10.dp else 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
+                    .widthIn(max = 480.dp)
+                    .fillMaxSize()
+                    .verticalScroll(androidx.compose.runtime.key(mode) { rememberScrollState() })
+                    .heightIn(min = viewportHeight)
+                    .padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.Top,
             ) {
-                Text(
-                    text = stringResource(R.string.onboarding_brand_name),
-                    style = MsritianTheme.typography.headline,
-                    color = colors.text,
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                if (fresh) {
+                    Spacer(Modifier.height(60.dp))
+                    PortalWordmark(Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(.70f))
+                } else if (onDismiss != null) {
+                    TertiaryButton(
+                        onClick = onDismiss,
+                        enabled = !busy,
+                        modifier = Modifier.align(Alignment.End).padding(end = 10.dp).testTag("onboarding_cancel_button"),
+                    ) { Text(stringResource(R.string.onboarding_cancel)) }
+                }
+                Spacer(Modifier.height(42.dp))
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    IconButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            showPrivacySheet = true
-                        },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .testTag("onboarding_privacy_button")
-                            .semantics { contentDescription = privacyInfoDesc },
-                    ) {
-                        InfoCircleIcon(tint = colors.muted)
-                    }
-                    if (showDismissButton) {
-                        TertiaryButton(
-                            onClick = onDismiss,
-                            enabled = !busy,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier.testTag("onboarding_cancel_button"),
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    if (mode == OnboardingMode.SETUP) R.string.onboarding_cancel
-                                    else R.string.onboarding_back,
-                                ),
-                                color = if (busy) colors.muted else colors.accentText,
-                            )
-                        }
+                    Text(
+                        stringResource(if (fresh) R.string.onboarding_fresh_title else R.string.onboarding_setup_title),
+                        style = MsritianTheme.typography.title1.copy(fontSize = 25.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold),
+                        color = colors.text,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    if (!fresh) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.onboarding_setup_subtitle),
+                            style = MsritianTheme.typography.bodySecondary,
+                            color = colors.muted,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
-            }
-
-            Spacer(Modifier.height(if (mode == OnboardingMode.EDIT) 16.dp else 24.dp))
-
-            // 2. Title + single-line subtitle
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = when (mode) {
-                        OnboardingMode.FRESH_INSTALL -> stringResource(R.string.onboarding_fresh_title)
-                        OnboardingMode.SETUP -> stringResource(R.string.onboarding_setup_title)
-                        OnboardingMode.EDIT -> stringResource(R.string.onboarding_edit_title)
-                    },
-                    style = MsritianTheme.typography.largeTitle,
-                    color = colors.text,
-                    modifier = Modifier.semantics { heading() },
-                )
-                Text(
-                    text = when (mode) {
-                        OnboardingMode.FRESH_INSTALL -> stringResource(R.string.onboarding_fresh_subtitle)
-                        OnboardingMode.SETUP -> stringResource(R.string.onboarding_setup_subtitle)
-                        OnboardingMode.EDIT -> stringResource(R.string.onboarding_edit_subtitle)
-                    },
-                    style = MsritianTheme.typography.bodySecondary,
-                    color = colors.muted,
-                )
-            }
-
-            Spacer(Modifier.height(32.dp))
-
-            // 3. Separate credential cards
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CredentialTextCard(
-                    label = stringResource(R.string.onboarding_usn_label),
-                    value = usnInput,
-                    placeholder = stringResource(R.string.onboarding_usn_placeholder),
-                    onValueChange = { raw ->
-                        val filtered = filterUsnInput(raw)
-                        if (normalizeUsn(filtered) != normalizeUsn(usnInput)) {
-                            digits = ""
-                            pinError = false
-                        }
-                        usnInput = filtered
-                        if (usnError != null) {
-                            usnError = resolveUsnError(normalizeUsn(filtered))
-                        }
-                        onClearError()
-                    },
-                    enabled = !busy,
-                    error = usnError,
-                    shakeTrigger = submitAttempts,
-                    cardBorderColor = cardBorderColor,
-                    focusRingColor = focusRingColor,
-                    errorLabelColor = errorLabelColor,
-                    textStyle = MsritianTheme.typography.body,
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        keyboardType = KeyboardType.Ascii,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Next,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onNext = { dobFocusRequester.requestFocus() },
-                    ),
-                    fieldModifier = Modifier.testTag("onboarding_usn_field"),
-                )
-
-                CredentialTextCard(
-                    label = stringResource(R.string.onboarding_dob_label),
-                    value = dobDigits,
-                    placeholder = stringResource(R.string.onboarding_dob_placeholder),
-                    onValueChange = { raw ->
-                        val filtered = filterDobDigits(raw)
-                        dobDigits = filtered
-                        if (dobError != null) {
-                            dobError = resolveDobError(
-                                filtered,
-                                parseDobInput(formatDobDigits(filtered)),
-                            )
-                        }
-                        onClearError()
-                    },
-                    enabled = !busy,
-                    error = dobError,
-                    shakeTrigger = submitAttempts,
-                    cardBorderColor = cardBorderColor,
-                    focusRingColor = focusRingColor,
-                    errorLabelColor = errorLabelColor,
-                    textStyle = MsritianTheme.typography.body.tabularFigures(),
-                    visualTransformation = dobVisualTransformation,
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            focusManager.clearFocus()
-                            validateAndSubmit(launchSync = mode != OnboardingMode.EDIT)
-                        },
-                    ),
-                    fieldModifier = Modifier
-                        .focusRequester(dobFocusRequester)
-                        .testTag("onboarding_dob_field"),
-                    trailing = {
-                        IconButton(
-                            onClick = {
-                                if (!busy) {
-                                    focusManager.clearFocus()
-                                    showDatePicker = true
-                                }
-                            },
-                            enabled = !busy,
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .size(48.dp)
-                                .testTag("onboarding_dob_picker_button")
-                                .semantics { contentDescription = pickerDesc },
-                        ) {
-                            CalendarPickerIcon(
-                                tint = if (busy) colors.muted else colors.accentText,
-                            )
-                        }
-                    },
-                )
-
-                VerificationSelectorCard(
-                    label = stringResource(R.string.onboarding_verification_label),
-                    selectedLabel = selectedVerificationLabel,
-                    selectedKey = method,
-                    choices = verificationChoices,
-                    expanded = expanded,
-                    enabled = !busy,
-                    cardBorderColor = cardBorderColor,
-                    focusRingColor = focusRingColor,
-                    onExpandChange = { open ->
-                        if (open) focusManager.clearFocus()
-                        expanded = open
-                    },
-                    onSelect = { key ->
-                        if (method != key) {
-                            method = key
-                            digits = ""
-                            pinError = false
-                            onClearError()
-                        }
-                        expanded = false
-                    },
-                )
-
-                if (method != null) {
-                    CredentialTextCard(
-                        label = stringResource(R.string.onboarding_verification_pin_label),
-                        value = digits,
-                        placeholder = stringResource(R.string.onboarding_verification_pin_placeholder),
+                Spacer(Modifier.height(if (fresh) 40.dp else 34.dp))
+                LoginGroup(stringResource(R.string.onboarding_login_details)) {
+                    CredentialRow(
+                        shape = if (fresh) RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp) else MsritianTheme.shapes.card,
+                        label = stringResource(R.string.onboarding_usn_label),
+                        value = usnInput,
+                        placeholder = stringResource(R.string.onboarding_usn_placeholder),
                         onValueChange = { raw ->
-                            val filtered = raw.filter { it in '0'..'9' }.take(4)
-                            digits = filtered
-                            if (pinError && filtered.length == 4) {
-                                pinError = false
+                            val filtered = filterUsnInput(raw)
+                            if (normalizeUsn(filtered) != normalizeUsn(usnInput)) {
+                                digits = ""
+                            }
+                            usnInput = filtered
+                            if (usnError != null) {
+                                usnError = resolveUsnError(normalizeUsn(filtered))
                             }
                             onClearError()
                         },
                         enabled = !busy,
-                        error = if (pinError) pinErrorText else null,
+                        error = usnError,
                         shakeTrigger = submitAttempts,
-                        cardBorderColor = cardBorderColor,
                         focusRingColor = focusRingColor,
                         errorLabelColor = errorLabelColor,
-                        textStyle = MsritianTheme.typography.body.copy(letterSpacing = 4.sp),
-                        visualTransformation = PasswordVisualTransformation(),
+                        textStyle = MsritianTheme.typography.body,
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.NumberPassword,
+                            capitalization = KeyboardCapitalization.Characters,
+                            keyboardType = KeyboardType.Ascii,
+                            autoCorrectEnabled = false,
+                            imeAction = ImeAction.Next,
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onNext = { dobFocusRequester.requestFocus() },
+                        ),
+                        modifier = Modifier.testTag("onboarding_usn_field"),
+                    )
+
+                    HairlineDivider(startIndent = 16.dp)
+                    CredentialRow(
+                        shape = if (fresh) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp) else MsritianTheme.shapes.card,
+                        label = stringResource(R.string.onboarding_dob_label),
+                        value = dobDigits,
+                        placeholder = stringResource(R.string.onboarding_dob_placeholder),
+                        onValueChange = { raw ->
+                            val filtered = filterDobDigits(raw)
+                            dobDigits = filtered
+                            if (dobError != null) {
+                                dobError = resolveDobError(
+                                    filtered,
+                                    parseDobInput(formatDobDigits(filtered)),
+                                )
+                            }
+                            onClearError()
+                        },
+                        enabled = !busy,
+                        error = dobError,
+                        shakeTrigger = submitAttempts,
+                        focusRingColor = focusRingColor,
+                        errorLabelColor = errorLabelColor,
+                        textStyle = MsritianTheme.typography.body.tabularFigures(),
+                        visualTransformation = dobVisualTransformation,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
                             autoCorrectEnabled = false,
                             imeAction = ImeAction.Done,
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
                                 focusManager.clearFocus()
-                                validateAndSubmit(launchSync = mode != OnboardingMode.EDIT)
+                                validateAndSubmit()
                             },
                         ),
-                        fieldModifier = Modifier.testTag("verification_pin"),
+                        modifier = Modifier
+                            .focusRequester(dobFocusRequester)
+                            .testTag("onboarding_dob_field"),
+                        trailing = {
+                            IconButton(
+                                onClick = {
+                                    if (!busy) {
+                                        focusManager.clearFocus()
+                                        showDatePicker = true
+                                    }
+                                },
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .padding(end = 2.dp)
+                                    .size(48.dp)
+                                    .testTag("onboarding_dob_picker_button")
+                                    .semantics { contentDescription = pickerDesc },
+                            ) {
+                                CalendarPickerIcon(
+                                    tint = if (busy) secondary else colors.accentText,
+                                )
+                            }
+                        },
                     )
                 }
-            }
-
-            if (!storeError.isNullOrBlank()) {
-                Spacer(Modifier.height(12.dp))
-                NoticeBanner(
-                    tone = NoticeTone.ERROR,
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                ) {
-                    Text(storeError)
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(20.dp))
-
-            // 4. Primary / Edit actions
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (mode == OnboardingMode.EDIT) {
-                    PrimaryButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            validateAndSubmit(launchSync = false)
-                        },
+                Spacer(Modifier.height(24.dp))
+                LoginGroup(stringResource(R.string.onboarding_verification_label)) {
+                    VerificationSelectorRow(
+                        label = stringResource(R.string.onboarding_verification_label),
+                        selectedLabel = selectedVerificationLabel,
+                        selectedKey = method,
+                        choices = verificationChoices,
+                        expanded = expanded,
                         enabled = !busy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .testTag("profile_save_account_button"),
-                        shape = MsritianTheme.shapes.button,
-                        colors = MsritianButtonDefaults.primaryColors(),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.onAction,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.onboarding_saving),
-                                textAlign = TextAlign.Center,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.onboarding_save_changes),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                        focusRingColor = focusRingColor,
+                        onExpandChange = { open ->
+                            if (open) focusManager.clearFocus()
+                            expanded = open
+                        },
+                        onSelect = { key ->
+                            if (method != key) {
+                                method = key
+                                digits = ""
+                                onClearError()
+                            }
+                            expanded = false
+                        },
+                    )
+
+                    if (method != null) {
+                        HairlineDivider(startIndent = 16.dp)
+                        VerificationDigits(
+                            digits = digits,
+                            onDigits = { digits = it; onClearError() },
+                            enabled = !busy,
+                            onDone = {
+                                if (canSubmit) {
+                                    focusManager.clearFocus()
+                                    validateAndSubmit()
+                                }
+                            },
+                        )
                     }
-                    SecondaryButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            validateAndSubmit(launchSync = true)
-                        },
-                        enabled = !busy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("profile_save_and_sync_button"),
-                        shape = MsritianTheme.shapes.button,
-                        colors = MsritianButtonDefaults.secondaryAccentColors(),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            color = if (!busy) colors.accent.copy(alpha = 0.55f) else colors.border,
-                        ),
+                }
+
+                if (!storeError.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    NoticeBanner(
+                        tone = NoticeTone.ERROR,
+                        modifier = Modifier.padding(horizontal = 20.dp),
                     ) {
+                        Text(storeError)
+                    }
+                }
+
+                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(20.dp))
+
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PrivacyLockIcon(secondary, Modifier.size(16.dp))
+                    Text(stringResource(R.string.onboarding_encryption_note), style = MsritianTheme.typography.caption,
+                        color = secondary, textAlign = TextAlign.Center)
+                }
+                Spacer(Modifier.height(14.dp))
+                PrimaryButton(
+                    onClick = {
+                        focusManager.clearFocus()
+                        validateAndSubmit()
+                    },
+                    enabled = canSubmit,
+                    modifier = Modifier
+                        .fillMaxWidth().padding(horizontal = 20.dp)
+                        .heightIn(min = 54.dp)
+                        .testTag("onboarding_save_and_sync_button"),
+                    shape = CircleShape,
+                    colors = if (fresh) MsritianButtonDefaults.primaryColors(
+                        containerColor = Color(0xFF205AD4),
+                        contentColor = Color.White,
+                        disabledContainerColor = portalDisabledFill(colors.isDark),
+                        disabledContentColor = portalDisabledInk(colors.isDark),
+                    ) else MsritianButtonDefaults.primaryColors(),
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = if (fresh) androidx.compose.material3.LocalContentColor.current else colors.onAction,
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = stringResource(R.string.onboarding_save_and_sync),
+                            text = stringResource(R.string.onboarding_saving),
+                            style = if (fresh) MsritianTheme.typography.action else androidx.compose.material3.LocalTextStyle.current,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(R.string.onboarding_sync_semester),
+                            style = if (fresh) MsritianTheme.typography.action else androidx.compose.material3.LocalTextStyle.current,
                             textAlign = TextAlign.Center,
                         )
                     }
-                } else {
-                    PrimaryButton(
-                        onClick = {
-                            focusManager.clearFocus()
-                            validateAndSubmit(launchSync = true)
-                        },
-                        enabled = !busy,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 54.dp)
-                            .testTag("onboarding_save_and_sync_button"),
-                        shape = MsritianTheme.shapes.button,
-                        colors = MsritianButtonDefaults.primaryColors(),
-                    ) {
-                        if (busy) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = colors.onAction,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = stringResource(R.string.onboarding_saving),
-                                textAlign = TextAlign.Center,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(R.string.onboarding_sync_semester),
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                    }
                 }
+                Spacer(Modifier.height(10.dp))
             }
         }
     }
 }
 
 @Composable
-private fun CredentialTextCard(
+private fun PortalWordmark(modifier: Modifier) {
+    val dark = MsritianTheme.colors.isDark
+    val entrance = remember { Animatable(if (ValueAnimator.areAnimatorsEnabled()) .95f else 1f) }
+    LaunchedEffect(Unit) { entrance.animateTo(1f, spring(.79f, 225f)) }
+    // Alpha mask from the website wordmark (Inter 630 and Instrument Serif Italic).
+    Image(
+        painterResource(R.drawable.portal_wordmark),
+        contentDescription = stringResource(R.string.onboarding_brand_name),
+        modifier = modifier.aspectRatio(1056f / 210f)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                scaleX = entrance.value
+                scaleY = entrance.value
+            }
+            .drawWithCache {
+                val gradient = Brush.verticalGradient(
+                    if (dark) listOf(Color.White, Color(0xFFDEECFF), Color(0xFFA8CBFF))
+                    else listOf(Color(0xFF061431), Color(0xFF143D8D), Color(0xFF275FB7)),
+                )
+                onDrawWithContent {
+                    drawContent()
+                    drawRect(gradient, blendMode = BlendMode.SrcIn)
+                }
+            },
+    )
+}
+
+@Composable
+private fun LoginGroup(title: String, content: @Composable () -> Unit) {
+    val colors = MsritianTheme.colors
+    Column(Modifier.padding(horizontal = 20.dp)) {
+        Text(title, style = MsritianTheme.typography.captionMedium,
+            color = if (!LocalPortalGlass.current) colors.muted else portalSecondary(colors.isDark),
+            modifier = Modifier.padding(start = 14.dp, bottom = 8.dp).semantics { heading() })
+        PortalCard(content)
+    }
+}
+
+@Composable
+private fun CredentialRow(
+    shape: Shape,
     label: String,
     value: String,
     placeholder: String,
@@ -694,13 +601,12 @@ private fun CredentialTextCard(
     enabled: Boolean,
     error: String?,
     shakeTrigger: Int,
-    cardBorderColor: Color,
     focusRingColor: Color,
     errorLabelColor: Color,
     textStyle: TextStyle,
     keyboardOptions: KeyboardOptions,
     keyboardActions: KeyboardActions,
-    fieldModifier: Modifier = Modifier,
+    modifier: Modifier = Modifier,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -708,7 +614,11 @@ private fun CredentialTextCard(
     val density = LocalDensity.current
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val glass = LocalPortalGlass.current
+    val hint = if (glass) portalSecondary(colors.isDark) else colors.muted
     val hasError = error != null
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val stacked = density.fontScale > 1.15f || windowWidth < with(density) { 360.dp.roundToPx() }
     val shakeOffset = remember { Animatable(0f) }
 
     LaunchedEffect(hasError, shakeTrigger) {
@@ -728,8 +638,8 @@ private fun CredentialTextCard(
         }
     }
 
-    val effectiveLabelColor = if (hasError) errorLabelColor else colors.muted
-    val effectiveBorderColor = if (hasError) colors.error else cardBorderColor
+    val ring by animateFloatAsState(if (isFocused && enabled) 1f else 0f, spring(.85f, 650f), label = "Field focus")
+    val effectiveLabelColor = if (hasError) errorLabelColor else colors.text
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -738,18 +648,17 @@ private fun CredentialTextCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .graphicsLayer { translationX = shakeOffset.value }
-                .outerFocusRing(
-                    visible = isFocused && enabled,
-                    color = focusRingColor,
-                ),
-            shape = MsritianTheme.shapes.card,
-            color = colors.control,
+                .heightIn(min = 58.dp)
+                .graphicsLayer { translationX = shakeOffset.value },
+            shape = shape,
+            color = Color.Transparent,
             contentColor = colors.text,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, effectiveBorderColor),
+            border = when {
+                hasError -> BorderStroke(1.dp, if (glass) errorLabelColor else colors.error)
+                glass && ring > 0f -> BorderStroke(2.dp, focusRingColor.copy(alpha = ring.coerceIn(0f, 1f)))
+                !glass && isFocused && enabled -> BorderStroke(2.dp, focusRingColor)
+                else -> null
+            },
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -758,52 +667,48 @@ private fun CredentialTextCard(
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
-                    modifier = fieldModifier
+                    modifier = modifier
                         .weight(1f)
-                        .heightIn(min = 64.dp)
+                        .heightIn(min = 58.dp)
                         .semantics {
                             contentDescription = label
                             if (error != null) error(error)
                         },
                     enabled = enabled,
                     singleLine = true,
-                    textStyle = textStyle.copy(color = if (enabled) colors.text else colors.muted),
-                    cursorBrush = SolidColor(if (hasError) colors.error else colors.accent),
+                    textStyle = textStyle.copy(
+                        color = if (enabled) colors.text else hint,
+                        textAlign = if (stacked) TextAlign.Start else TextAlign.End,
+                    ),
+                    cursorBrush = SolidColor(when {
+                            hasError -> if (glass) errorLabelColor else colors.error
+                            glass -> focusRingColor
+                            else -> colors.accent
+                        }),
                     visualTransformation = visualTransformation,
                     keyboardOptions = keyboardOptions,
                     keyboardActions = keyboardActions,
                     interactionSource = interactionSource,
                     decorationBox = { innerTextField ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    start = 16.dp,
-                                    end = if (trailing == null) 16.dp else 4.dp,
-                                    top = 10.dp,
-                                    bottom = 10.dp,
-                                ),
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Text(
-                                text = label,
-                                style = MsritianTheme.typography.captionMedium,
-                                color = effectiveLabelColor,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Box(
-                                modifier = Modifier.fillMaxWidth(),
-                                contentAlignment = Alignment.CenterStart,
-                            ) {
-                                if (value.isEmpty()) {
-                                    Text(
-                                        text = placeholder,
-                                        style = textStyle,
-                                        color = colors.text.copy(alpha = 0.55f),
-                                        maxLines = 1,
-                                    )
-                                }
+                        val padding = Modifier.fillMaxWidth().padding(
+                            start = 16.dp, end = if (trailing == null) 16.dp else 4.dp, top = 10.dp, bottom = 10.dp,
+                        )
+                        val input: @Composable (Modifier) -> Unit = { modifier ->
+                            Box(if (glass && !stacked) modifier.padding(end = 6.dp) else modifier, contentAlignment = if (stacked) Alignment.CenterStart else Alignment.CenterEnd) {
+                                if (value.isEmpty()) Text(placeholder, style = textStyle, color = hint, maxLines = 1)
                                 innerTextField()
+                            }
+                        }
+                        if (stacked) {
+                            Column(padding, verticalArrangement = Arrangement.Center) {
+                                Text(label, style = MsritianTheme.typography.captionMedium, color = effectiveLabelColor)
+                                input(Modifier.fillMaxWidth())
+                            }
+                        } else {
+                            Row(padding, verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(label, style = MsritianTheme.typography.body, color = effectiveLabelColor)
+                                input(Modifier.weight(1f))
                             }
                         }
                     },
@@ -819,7 +724,7 @@ private fun CredentialTextCard(
                 style = MsritianTheme.typography.caption,
                 color = errorLabelColor,
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
+                    .padding(horizontal = if (glass) 16.dp else 4.dp, vertical = if (glass) 6.dp else 0.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
@@ -827,14 +732,13 @@ private fun CredentialTextCard(
 }
 
 @Composable
-private fun VerificationSelectorCard(
+private fun VerificationSelectorRow(
     label: String,
     selectedLabel: String,
     selectedKey: String?,
     choices: List<Pair<String?, String>>,
     expanded: Boolean,
     enabled: Boolean,
-    cardBorderColor: Color,
     focusRingColor: Color,
     onExpandChange: (Boolean) -> Unit,
     onSelect: (String?) -> Unit,
@@ -842,6 +746,11 @@ private fun VerificationSelectorCard(
     val colors = MsritianTheme.colors
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
+    val turn by animateFloatAsState(
+        if (expanded && LocalPortalGlass.current) 180f else 0f,
+        spring(.86f, 500f), label = "Verification choices",
+    )
+    val secondary = if (LocalPortalGlass.current) portalSecondary(colors.isDark) else colors.muted
     val menuContainer = colors.surfaceElevated
     val menuDividerColor = colors.divider
 
@@ -851,22 +760,23 @@ private fun VerificationSelectorCard(
             enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 64.dp)
-                .outerFocusRing(
-                    visible = (isFocused || expanded) && enabled,
-                    color = focusRingColor,
-                )
+                .heightIn(min = 58.dp)
                 .semantics {
+                    contentDescription = label
                     role = Role.DropdownList
                     stateDescription = selectedLabel
                 }
                 .testTag("verification_method"),
-            shape = MsritianTheme.shapes.card,
-            color = colors.control,
+            shape = when {
+                !LocalPortalGlass.current -> MsritianTheme.shapes.card
+                selectedKey == null -> RoundedCornerShape(20.dp)
+                else -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+            },
+            color = Color.Transparent,
             contentColor = colors.text,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
-            border = BorderStroke(1.dp, cardBorderColor),
+            border = if ((isFocused || expanded) && enabled) BorderStroke(2.dp, focusRingColor) else null,
             interactionSource = interactionSource,
         ) {
             Row(
@@ -876,22 +786,9 @@ private fun VerificationSelectorCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = label,
-                        style = MsritianTheme.typography.captionMedium,
-                        color = colors.muted,
-                    )
-                    Text(
-                        text = selectedLabel,
-                        style = MsritianTheme.typography.body,
-                        color = if (enabled) colors.text else colors.muted,
-                    )
-                }
-                UpDownChevronIcon(tint = colors.muted)
+                Text(selectedLabel, Modifier.weight(1f), style = MsritianTheme.typography.body,
+                    color = if (enabled) colors.text else secondary)
+                UpDownChevronIcon(if (enabled || !LocalPortalGlass.current) colors.accentText else secondary, Modifier.graphicsLayer { rotationZ = turn })
             }
         }
 
@@ -944,237 +841,6 @@ private fun VerificationSelectorCard(
                 }
             }
         }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PrivacySecuritySheet(
-    onDismiss: () -> Unit,
-    onOpenPrivacyPolicy: (() -> Unit)?,
-) {
-    val colors = MsritianTheme.colors
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    AppBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = MsritianTheme.shapes.sheet.copy(
-            bottomStart = CornerSize(0.dp),
-            bottomEnd = CornerSize(0.dp),
-        ),
-        scrimColor = colors.scrim,
-        dragHandle = {
-            BottomSheetDefaults.DragHandle(
-                color = colors.muted.copy(alpha = 0.35f),
-            )
-        },
-        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            SheetCenteredHeader(
-                title = stringResource(R.string.onboarding_privacy_sheet_title),
-                doneLabel = stringResource(R.string.onboarding_privacy_sheet_done),
-                onDone = onDismiss,
-            )
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                PrivacyDetailRow(
-                    title = stringResource(R.string.onboarding_privacy_encrypted_title),
-                    body = stringResource(R.string.onboarding_privacy_encrypted_body),
-                    icon = { PrivacyLockIcon(tint = colors.onAccentContainer) },
-                )
-                PrivacyDetailRow(
-                    title = stringResource(R.string.onboarding_privacy_portal_only_title),
-                    body = stringResource(R.string.onboarding_privacy_portal_only_body),
-                    icon = { PrivacyGlobeIcon(tint = colors.onAccentContainer) },
-                )
-                PrivacyDetailRow(
-                    title = stringResource(R.string.onboarding_privacy_verification_title),
-                    body = stringResource(R.string.onboarding_privacy_verification_body),
-                    icon = { PrivacyShieldCheckIcon(tint = colors.onAccentContainer) },
-                )
-            }
-
-            if (onOpenPrivacyPolicy != null) {
-                TertiaryButton(
-                    onClick = onOpenPrivacyPolicy,
-                    modifier = Modifier.align(Alignment.CenterHorizontally),
-                    colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accentText),
-                ) {
-                    Text(
-                        text = stringResource(R.string.onboarding_privacy_policy_action),
-                        style = MsritianTheme.typography.bodySecondary.copy(
-                            fontSize = 15.sp,
-                        ),
-                        color = colors.accentText,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SheetCenteredHeader(
-    title: String,
-    doneLabel: String,
-    onDone: () -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    Layout(
-        modifier = Modifier.fillMaxWidth(),
-        content = {
-            Text(
-                text = title,
-                style = MsritianTheme.typography.headline,
-                color = colors.text,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.semantics { heading() },
-            )
-            TertiaryButton(
-                onClick = onDone,
-                colors = MsritianButtonDefaults.tertiaryColors(contentColor = colors.accentText),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = doneLabel,
-                    color = colors.accentText,
-                )
-            }
-        },
-    ) { measurables, constraints ->
-        val gapPx = 8.dp.roundToPx()
-        val donePlaceable = measurables[1].measure(constraints.copy(minWidth = 0, minHeight = 0))
-        val titleMaxWidth = (constraints.maxWidth - donePlaceable.width - gapPx).coerceAtLeast(0)
-        val titlePlaceable = measurables[0].measure(
-            constraints.copy(minWidth = 0, maxWidth = titleMaxWidth, minHeight = 0),
-        )
-        val layoutWidth = constraints.maxWidth
-        val layoutHeight = maxOf(titlePlaceable.height, donePlaceable.height)
-        val titleY = (layoutHeight - titlePlaceable.height) / 2
-        val doneY = (layoutHeight - donePlaceable.height) / 2
-        val centeredTitleX = (layoutWidth - titlePlaceable.width) / 2
-        val maxTitleX = (layoutWidth - donePlaceable.width - gapPx - titlePlaceable.width).coerceAtLeast(0)
-
-        layout(layoutWidth, layoutHeight) {
-            if (layoutDirection == LayoutDirection.Rtl) {
-                donePlaceable.placeRelative(x = 0, y = doneY)
-                titlePlaceable.placeRelative(
-                    x = centeredTitleX.coerceIn(donePlaceable.width + gapPx, layoutWidth - titlePlaceable.width),
-                    y = titleY,
-                )
-            } else {
-                donePlaceable.placeRelative(x = layoutWidth - donePlaceable.width, y = doneY)
-                titlePlaceable.placeRelative(
-                    x = centeredTitleX.coerceIn(0, maxTitleX),
-                    y = titleY,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrivacyDetailRow(
-    title: String,
-    body: String,
-    icon: @Composable () -> Unit,
-) {
-    val colors = MsritianTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(colors.accentContainer, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            icon()
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = MsritianTheme.typography.subheadline.copy(
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                ),
-                color = colors.text,
-            )
-            Text(
-                text = body,
-                style = MsritianTheme.typography.bodySecondary.copy(
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                ),
-                color = colors.muted,
-            )
-        }
-    }
-}
-
-private fun Modifier.outerFocusRing(
-    visible: Boolean,
-    color: Color,
-): Modifier = drawBehind {
-    if (!visible) return@drawBehind
-    val ringPx = 3.dp.toPx()
-    val halfRing = ringPx / 2f
-    val cornerPx = 16.dp.toPx() + halfRing
-    drawRoundRect(
-        color = color,
-        topLeft = Offset(-halfRing, -halfRing),
-        size = Size(size.width + ringPx, size.height + ringPx),
-        cornerRadius = CornerRadius(cornerPx, cornerPx),
-        style = Stroke(width = ringPx),
-    )
-}
-
-@Composable
-private fun InfoCircleIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .size(20.dp)
-            .clearAndSetSemantics {},
-    ) {
-        val w = size.width
-        val h = size.height
-        val stroke = 1.65.dp.toPx()
-        drawCircle(
-            color = tint,
-            radius = w * 0.43f,
-            center = Offset(w * 0.50f, h * 0.50f),
-            style = Stroke(width = stroke),
-        )
-        drawCircle(
-            color = tint,
-            radius = stroke * 0.58f,
-            center = Offset(w * 0.50f, h * 0.32f),
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.50f, h * 0.46f),
-            end = Offset(w * 0.50f, h * 0.70f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
     }
 }
 
@@ -1259,74 +925,6 @@ private fun PrivacyLockIcon(tint: Color, modifier: Modifier = Modifier) {
             color = tint,
             radius = stroke * 0.65f,
             center = Offset(w * 0.50f, h * 0.65f),
-        )
-    }
-}
-
-@Composable
-private fun PrivacyGlobeIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .size(20.dp)
-            .clearAndSetSemantics {},
-    ) {
-        val w = size.width
-        val h = size.height
-        val stroke = 1.65.dp.toPx()
-        drawCircle(
-            color = tint,
-            radius = w * 0.38f,
-            center = Offset(w * 0.50f, h * 0.50f),
-            style = Stroke(width = stroke),
-        )
-        drawOval(
-            color = tint,
-            topLeft = Offset(w * 0.33f, h * 0.12f),
-            size = Size(w * 0.34f, h * 0.76f),
-            style = Stroke(width = stroke * 0.85f),
-        )
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.13f, h * 0.50f),
-            end = Offset(w * 0.87f, h * 0.50f),
-            strokeWidth = stroke * 0.85f,
-        )
-    }
-}
-
-@Composable
-private fun PrivacyShieldCheckIcon(tint: Color, modifier: Modifier = Modifier) {
-    Canvas(
-        modifier
-            .size(20.dp)
-            .clearAndSetSemantics {},
-    ) {
-        val w = size.width
-        val h = size.height
-        val stroke = 1.75.dp.toPx()
-        val shield = Path().apply {
-            moveTo(w * 0.50f, h * 0.10f)
-            lineTo(w * 0.84f, h * 0.23f)
-            lineTo(w * 0.84f, h * 0.50f)
-            cubicTo(w * 0.84f, h * 0.71f, w * 0.68f, h * 0.84f, w * 0.50f, h * 0.90f)
-            cubicTo(w * 0.32f, h * 0.84f, w * 0.16f, h * 0.71f, w * 0.16f, h * 0.50f)
-            lineTo(w * 0.16f, h * 0.23f)
-            close()
-        }
-        drawPath(
-            path = shield,
-            color = tint,
-            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        val check = Path().apply {
-            moveTo(w * 0.36f, h * 0.51f)
-            lineTo(w * 0.46f, h * 0.61f)
-            lineTo(w * 0.65f, h * 0.40f)
-        }
-        drawPath(
-            path = check,
-            color = tint,
-            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
         )
     }
 }

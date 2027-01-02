@@ -552,16 +552,11 @@ open class PortalSyncActivity : ComponentActivity() {
                             Text(label)
                         }
                     }
-                    androidx.compose.material3.OutlinedTextField(
-                        colors = dev.msritian.ui.MsritianInputDefaults.colors(),
-                        value = digits,
-                        onValueChange = { if (it.length <= 4 && it.all { c -> c in '0'..'9' }) digits = it },
-                        label = { Text("Last four digits") },
-                        singleLine = true,
-                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
-                        ),
-                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+                    dev.msritian.ui.VerificationDigits(
+                        digits = digits,
+                        onDigits = { digits = it },
+                        onDone = { focus.clearFocus() },
                     )
                 }
             },

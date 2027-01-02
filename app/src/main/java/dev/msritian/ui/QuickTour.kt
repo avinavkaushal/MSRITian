@@ -262,10 +262,11 @@ internal fun QuickTourCard(
                         Box {
                             val liveGlass = backdrop != null && android.os.Build.VERSION.SDK_INT >= 33 &&
                                 LocalView.current.isHardwareAccelerated
-                            if (liveGlass) NavigationGlass(backdrop, dark)
-                            // The card can sit directly above other labels, even in a separate sheet window.
-                            val panel = MsritianTheme.colors.surfaceElevated
-                            Box(Modifier.matchParentSize().background(panel.copy(alpha = if (liveGlass) .9f else .97f)))
+                            if (liveGlass) NavigationGlass(backdrop, dark, blurRadiusDp = 8f)
+                            // Separate sheet windows have no backdrop to blur. Shield their labels.
+                            val tint = if (dark) GlassBlack else GlassWhite
+                            val opacity = if (liveGlass) .16f else .94f
+                            Box(Modifier.matchParentSize().background(tint.copy(alpha = opacity)))
                             Column(Modifier.padding(horizontal = 21.dp, vertical = 10.dp)) {
                                 key(step) {
                                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
